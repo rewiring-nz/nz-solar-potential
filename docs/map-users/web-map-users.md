@@ -86,9 +86,13 @@ The stack, from top to bottom, is:
    and the heat map can both be enabled. Roof facets and obstructions from the
    analysis dataset also toggle independently. The simple rooftop map retains
    its existing mutually exclusive Heat Map and Panel Layout modes.
-2. **Derived datasets**: available intermediate calculation outputs.
-3. **Source datasets**: available dataset footprints. A faint fill and dashed
-   outline show a cached file's extent, not guaranteed valid-data coverage.
+2. **Derived datasets**: calculation outputs grouped by function, not by build
+   region or run. For example, every available regional building solar-potential
+   file is loaded through one **Building solar potential** toggle.
+3. **Source datasets**: input datasets grouped by function. This includes council
+   areas/build regions, building outlines, LiDAR and DSM models, aerial and
+   reference imagery, and the 8 m national DEM. A faint fill and dashed outline
+   show a cached file's extent, not guaranteed valid-data coverage.
 4. **Basemap**.
 
 **Details** explains each layer; **Zoom** fits the map to its extent when

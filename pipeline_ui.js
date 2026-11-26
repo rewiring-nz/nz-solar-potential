@@ -533,6 +533,7 @@
     document.querySelectorAll("#targets button").forEach((b) => b.classList.toggle("active", b.dataset.target === name));
     Object.keys(TARGETS).forEach((t) => document.body.classList.toggle("target-" + t, t === name));
     if (changed) {
+      if (build) closeBuild();
       remote.clear();
       remoteMeta = "";
       if (name !== "local") {
@@ -1359,8 +1360,8 @@
     }
   });
 
-  // ---- build dialog ----------------------------------------------------
-  let build = null;  // {ids, combine, revision, estimates, batches}
+  // ---- build card in the queue -----------------------------------------
+  let build = null;  // {ids, combine, imageryChoices, target, estimates}
   let buildRevision = 0;
   async function refreshImageryIndex() {
     if (!build || !build.estimates || target !== "local") return;
@@ -1369,6 +1370,7 @@
     $("start-btn").disabled = true;
     $("imagery-preview-refresh").disabled = true;
     $("estimate").innerHTML = "<p class='muted'>Refreshing imagery survey index…</p><progress></progress>";
+    $("build-summary").textContent = "Refreshing imagery…";
     try {
       const started = await api("imagery-preview", { method: "POST",
         body: { estimate_ids: estimateIds, refresh: true } });
@@ -1391,20 +1393,38 @@
     }
   }
 
+  function syncBuildLayout() {
+    const panel = $("build-dialog");
+    $("activity").classList.toggle("build-expanded", !panel.hidden && panel.open);
+  }
+
+  function closeBuild() {
+    buildRevision++;
+    build = null;
+    $("build-dialog").open = false;
+    $("build-dialog").hidden = true;
+    syncBuildLayout();
+  }
+
   function openBuild(ids, { combine }) {
     if (!writable || !ids.length) return;
-    build = { ids, combine: !!combine, imageryChoices: {} };
+    build = { ids, combine: !!combine, imageryChoices: {}, target };
     $("imagery-options").hidden = target !== "local";
     $("build-title").textContent = combine
       ? `Combine ${tree.leaves.get(ids[0]).name}: build it whole`
-      : `Build ${ids.length} selected area(s) · ${TARGETS[target].label}`;
+      : `Build ${ids.length} selected area(s)`;
+    $("build-summary").textContent = "Planning…";
+    $("build-target").textContent = TARGETS[target].label;
+    $("build-target").className = "pill " + target;
     $("build-grid").hidden = target !== "local" || combine || !ids.some((id) => (tree.leaves.get(id) || {}).kind === "locality");
     if (combine) $("opt-grid").value = "off";
-    // Paid options start off every time the dialog opens; browsers may restore old form state.
+    // Paid options start off every time the build card opens; browsers may restore old form state.
     $("opt-referee").checked = false;
     $("opt-referee").disabled = !$("opt-imagery").checked;
-    const dialog = $("build-dialog");
-    if (!dialog.open) dialog.showModal();
+    $("build-dialog").hidden = false;
+    $("build-dialog").open = true;
+    $("stage-queue").open = true;
+    syncBuildLayout();
     estimateBuild();
   }
 
@@ -1413,8 +1433,8 @@
     $("opt-referee").disabled = !$("opt-imagery").checked;
     if (build) estimateBuild();
   }));
-  $("build-cancel").addEventListener("click", () => { buildRevision++; $("build-dialog").close(); });
-  $("build-dialog").addEventListener("close", () => { buildRevision++; build = null; });
+  $("build-cancel").addEventListener("click", closeBuild);
+  $("build-dialog").addEventListener("toggle", syncBuildLayout);
   $("imagery-preview-refresh").addEventListener("click", refreshImageryIndex);
   $("estimate").addEventListener("change", (event) => {
     const input = event.target.closest("select[data-imagery-region]");
@@ -1464,7 +1484,10 @@
     $("build-foot-note").textContent = "";
     const options = { target, include_imagery: $("opt-imagery").checked, paid_referee: $("opt-referee").checked };
     if (target === "local" && options.include_imagery) options.imagery_choices = build.imageryChoices;
-    const progress = (text) => { $("estimate").innerHTML = `<p class="muted">${esc(text)}</p><progress></progress>`; };
+    const progress = (text) => {
+      $("estimate").innerHTML = `<p class="muted">${esc(text)}</p><progress></progress>`;
+      $("build-summary").textContent = "Planning…";
+    };
     progress("Planning…");
     const estimates = [];
     const errors = [];
@@ -1595,6 +1618,8 @@
       ${estimates.flatMap((e) => e.blockers || []).map((w) => `<div class="block">${esc(w)}</div>`).join("")}
       ${blocked ? `<p class="block">${blocked} batch(es) are blocked and will not be queued.</p>` : ""}`;
     $("build-foot-note").textContent = jobs ? `${fmtInt(jobs)} job(s), run one after another; each can be cancelled.` : "";
+    $("build-summary").textContent = jobs ? `${fmtInt(jobs)} job(s) ready` :
+      (errors.length || blocked ? "Blocked" : "No startable jobs");
     $("start-btn").textContent = TARGETS[target].start;
     const yes = $("cost-yes");
     const update = () => { $("start-btn").disabled = !jobs ||
@@ -1630,7 +1655,7 @@
       $("estimate").insertAdjacentHTML("beforeend", errors.map((e) => `<p class="block">${esc(e)}</p>`).join(""));
       $("start-btn").disabled = false;
     } else {
-      $("build-dialog").close();
+      closeBuild();
     }
     if (queued) {
       $("act-notes").textContent = `Queued ${queued} job(s).`;

@@ -74,7 +74,7 @@
   .btn:disabled { opacity: .45; cursor: default; }
   .btn.primary, button.primary { background: var(--sel); color: #fff; border: 1px solid var(--sel); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
   button.primary:disabled { background: #9db5d3; border-color: #9db5d3; cursor: not-allowed; }
-  body.target-published dialog button.primary { background: var(--bad); border-color: var(--bad); }
+  body.target-published dialog button.primary, body.target-published .build-plan button.primary { background: var(--bad); border-color: var(--bad); }
   button.small { font-size: 12px; padding: 1px 8px; cursor: pointer; }
   #mapwrap { position: relative; flex: 1; min-width: 0; }
   #map { position: absolute; inset: 0; }
@@ -83,7 +83,8 @@
   #status-legend { position: absolute; left: 10px; bottom: 28px; background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; font-size: 12px; z-index: 2; }
   #status-legend .item { display: flex; align-items: center; gap: 6px; cursor: pointer; padding: 1px 2px; border-radius: 4px; border: 0; background: none; width: 100%; text-align: left; }
   #status-legend .item.off { opacity: .35; }
-  #activity { position: absolute; left: 10px; top: 10px; width: 360px; max-height: calc(100% - 210px); overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; z-index: 2; }
+  #activity { position: absolute; left: 10px; top: 10px; width: 360px; max-width: calc(100% - 20px); max-height: calc(100% - 210px); overflow: auto; background: #fff; border: 1px solid var(--line); border-radius: 8px; z-index: 2; }
+  #activity.build-expanded { width: min(720px, calc(100% - 20px)); }
   .stage > summary { padding: 6px 10px; cursor: pointer; font-weight: 600; }
   .stage-body { padding: 0 10px 8px; }
   .stage + .stage { border-top: 1px solid var(--line); }
@@ -118,8 +119,15 @@
   .qrow > summary:hover { background: #f8fafc; }
   .qrow .qname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .qrow .qsum { color: var(--muted); font-size: 11px; white-space: nowrap; }
-  .qrow.running .qname { font-weight: 600; }
+  .qrow.running .qname, .qrow.build-plan .qname { font-weight: 600; }
   .qbody { padding: 2px 6px 8px 16px; background: #fafbfc; }
+  .build-plan[hidden] { display: none; }
+  .build-plan .qbody { display: grid; gap: 8px; padding: 8px 10px 10px 16px; }
+  .build-plan fieldset { border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
+  .build-plan label { display: block; margin: 3px 0; }
+  .build-plan .foot { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding-top: 4px; border-top: 1px solid var(--line); }
+  .build-plan .foot .spacer { flex: 1; }
+  .build-plan #estimate { min-width: 0; overflow-x: auto; }
   .stage-council { border-bottom: 1px solid var(--line); }
   .stage-council > summary { padding: 5px 2px; min-height: 22px; cursor: pointer; }
   .stage-council-areas { padding-left: 10px; }
@@ -213,6 +221,44 @@
             developer and published builds share the one VM.</p>
           <div id="queue-updates" class="warn" role="status"></div>
           <div id="map-action-status" class="warn" role="status"></div>
+          <details class="qrow build-plan" id="build-dialog" hidden>
+            <summary>
+              <span class="qname" id="build-title">Build</span>
+              <span class="qsum" id="build-summary">Planning…</span>
+              <span class="pill" id="build-target"></span>
+            </summary>
+            <div class="qbody">
+              <fieldset id="build-options">
+                <legend>Options (apply to every selected area)</legend>
+                <label><input type="checkbox" id="opt-imagery" checked> Include aerial imagery (free; improves alignment and image-based checks)</label>
+                <label><input type="checkbox" id="opt-referee" autocomplete="off"> Use the paid AI referee (only with imagery)</label>
+                <div class="muted" id="imagery-options">
+                  Each area's imagery selector below controls its build. The recommended survey is preselected.
+                  <button class="small" id="imagery-preview-refresh" type="button">Refresh imagery index</button>
+                </div>
+              </fieldset>
+              <fieldset id="build-grid">
+                <legend>Grid (local builds only)</legend>
+                <label for="opt-grid">Split each locality into grid cells
+                  <select id="opt-grid">
+                    <option value="off">Off: build whole areas</option>
+                    <option value="auto">Auto: only localities over 12,000 buildings</option>
+                    <option value="2">2 × 2</option><option value="3">3 × 3</option><option value="4">4 × 4</option>
+                    <option value="5">5 × 5</option><option value="6">6 × 6</option><option value="8">8 × 8</option>
+                    <option value="10">10 × 10</option>
+                  </select></label>
+                <div class="muted">Cells build one after another; when every cell has built, use <b>Combine</b> on the
+                  locality to build it whole; it reuses the downloaded sources but reruns geometry and yields. Cells are never staged or published.</div>
+              </fieldset>
+              <div id="estimate" aria-live="polite"></div>
+              <div class="foot">
+                <span class="muted" id="build-foot-note"></span>
+                <span class="spacer"></span>
+                <button class="btn" id="build-cancel">Close</button>
+                <button class="primary" id="start-btn" disabled>Add to queue</button>
+              </div>
+            </div>
+          </details>
           <div id="queue-list"></div>
         </div>
       </details>
@@ -305,40 +351,6 @@
   <div class="foot">
     <button class="small" id="cloud-confirm-cancel" type="button">Cancel</button>
     <button class="primary" id="cloud-confirm-upload" type="button">Upload</button>
-  </div>
-</dialog>
-
-<dialog id="build-dialog" aria-labelledby="build-title">
-  <div class="head" id="build-title">Build</div>
-  <div class="body">
-    <fieldset id="build-options">
-      <legend>Options (apply to every selected area)</legend>
-      <label><input type="checkbox" id="opt-imagery" checked> Include aerial imagery (free; improves alignment and image-based checks)</label>
-      <label><input type="checkbox" id="opt-referee" autocomplete="off"> Use the paid AI referee (only with imagery)</label>
-      <div class="muted" id="imagery-options">
-        Each area's imagery selector below controls its build. The recommended survey is preselected.
-        <button class="small" id="imagery-preview-refresh" type="button">Refresh imagery index</button>
-      </div>
-    </fieldset>
-    <fieldset id="build-grid">
-      <legend>Grid (local builds only)</legend>
-      <label for="opt-grid">Split each locality into grid cells
-        <select id="opt-grid">
-          <option value="off">Off: build whole areas</option>
-          <option value="auto">Auto: only localities over 12,000 buildings</option>
-          <option value="2">2 × 2</option><option value="3">3 × 3</option><option value="4">4 × 4</option>
-          <option value="5">5 × 5</option><option value="6">6 × 6</option><option value="8">8 × 8</option>
-          <option value="10">10 × 10</option>
-        </select></label>
-      <div class="muted">Cells build one after another; when every cell has built, use <b>Combine</b> on the
-        locality to build it whole; it reuses the downloaded sources but reruns geometry and yields. Cells are never staged or published.</div>
-    </fieldset>
-    <div id="estimate" aria-live="polite"></div>
-  </div>
-  <div class="foot">
-    <span class="muted" id="build-foot-note"></span>
-    <button class="btn" id="build-cancel">Close</button>
-    <button class="primary" id="start-btn" disabled>Add to queue</button>
   </div>
 </dialog>
 

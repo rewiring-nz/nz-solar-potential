@@ -125,9 +125,13 @@
     }
     const ids = new Set();
     for (const layer of catalogue.layers) {
+      const endpointCount = ["data", "url", "urls", "tiles"].filter(key => layer[key] != null).length;
       if (!layer.id || ids.has(layer.id) || typeof layer.label !== "string" ||
           !["analysis", "source", "derived"].includes(layer.group) ||
-          !["footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation)) {
+          !["footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation) ||
+          endpointCount !== 1 ||
+          (layer.urls && (!Array.isArray(layer.urls) || !layer.urls.length ||
+            !layer.urls.every(url => typeof url === "string")))) {
         throw new Error("Invalid map-layer catalogue entry");
       }
       ids.add(layer.id);
@@ -389,7 +393,19 @@
         if (spec.maxzoom != null) source.maxzoom = spec.maxzoom;
       } else {
         let data = spec.data;
-        if (!data) {
+        if (!data && spec.urls) {
+          const collections = await Promise.all(spec.urls.map(async url => {
+            const response = await fetch(safeURL(url, base));
+            if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+            const collection = await response.json();
+            if (!collection || collection.type !== "FeatureCollection" ||
+                !Array.isArray(collection.features)) {
+              throw new Error(`${url}: expected GeoJSON FeatureCollection`);
+            }
+            return collection;
+          }));
+          data = { type: "FeatureCollection", features: collections.flatMap(item => item.features) };
+        } else if (!data) {
           const response = await fetch(safeURL(spec.url, base));
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           data = await response.json();

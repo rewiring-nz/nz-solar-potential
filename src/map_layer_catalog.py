@@ -298,7 +298,7 @@ def _pointcloud_layer(data: Path, warnings: list[str]) -> dict | None:
     )
 
 
-def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
+def _raster_layer(data: Path, warnings: list[str]) -> list[dict]:
     import rasterio
 
     candidates: dict[Path, tuple[Path, set[str]]] = {}
@@ -328,7 +328,7 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
                 region = path.parent.parent.relative_to(regions).as_posix() if path.parent.name == "pack" \
                     else path.parent.relative_to(regions).as_posix()
                 add_candidate(path, region)
-    dsm_features, imagery_features, terrain_features = [], [], []
+    dsm_features, imagery_features, reference_imagery_features, terrain_features = [], [], [], []
     region_bounds: dict[str, list[float]] = {}
     ordered = sorted(candidates.values(), key=lambda item: (not bool(item[1]), str(item[0])))
     for path, path_regions in ordered:
@@ -356,6 +356,9 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
         if "dsm" in path.name.lower():
             target = dsm_features
             source_type = "dsm"
+        elif path.name.startswith("reference_imagery"):
+            target = reference_imagery_features
+            source_type = "reference_imagery"
         elif "imagery" in path.name.lower():
             target = imagery_features
             source_type = "imagery"
@@ -372,12 +375,19 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
 
     result = []
     for layer in (
-        _layer("source-dsm", "DSM rasters", "source", "footprint", dsm_features,
-               _COLOURS["raster"], "Raster header extents, not valid-data coverage."),
-        _layer("source-imagery", "Aerial imagery rasters", "source", "footprint", imagery_features,
-               _COLOURS["imagery"], "Prepared regional photos. Raster header extents, not valid-data coverage."),
-        _layer("source-terrain-dem", "Terrain DEM rasters", "source", "footprint", terrain_features,
-               _COLOURS["raster"], "Raster header extents, not valid-data coverage."),
+        _layer("source-dsm", "LiDAR / DSM surface models", "source", "footprint", dsm_features,
+               _COLOURS["raster"], "Regional elevation rasters used for roof and obstruction analysis. "
+               "Raster header extents, not valid-data coverage."),
+        _layer("source-imagery", "Aerial imagery", "source", "footprint", imagery_features,
+               _COLOURS["imagery"], "Aerial photos used for obstruction and roof-line analysis. "
+               "Raster header extents, not valid-data coverage."),
+        _layer("source-reference-imagery", "Reference aerial imagery", "source", "footprint",
+               reference_imagery_features, _COLOURS["imagery"],
+               "Reference photos used to align imagery and elevation. Raster header extents, not "
+               "valid-data coverage."),
+        _layer("source-terrain-dem", "8 m national DEM", "source", "footprint", terrain_features,
+               _COLOURS["raster"], "LINZ's national 8 m elevation model used for distant-terrain horizons. "
+               "Raster header extents, not valid-data coverage."),
     ):
         if layer:
             result.append(layer)
@@ -487,6 +497,36 @@ def _authority_regions(data: Path, authority: str) -> list[str]:
         if key == authority_key:
             result.append(region)
     return sorted(set(result))
+
+
+def _region_layer(data: Path, warnings: list[str]) -> dict | None:
+    root = data / "regions"
+    if not root.is_dir():
+        return None
+    features = []
+    for path in sorted(root.rglob("locality.json")):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            region = str(doc.get("region") or path.parent.relative_to(root).as_posix())
+            bounds = _valid_bounds(doc.get("bbox"))
+            if bounds is None:
+                raise ValueError("invalid locality bounds")
+            linz = doc.get("linz") if isinstance(doc.get("linz"), dict) else {}
+            label = str(linz.get("name") or region)
+            features.append(_feature(
+                f"region:{region}", label, bounds, [region], source="linz_locality",
+                status="cached", extent_kind="locality_bbox", linz_id=linz.get("id"),
+                territorial_authority=linz.get("territorial_authority"),
+                region_id=region, cached_path=_relative(path, data),
+            ))
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            _warn(warnings, path, data, f"could not read region metadata ({type(exc).__name__})")
+    return _layer(
+        "source-council-areas", "Council areas / build regions", "source", "footprint",
+        features, "#14b8a6",
+        "LINZ suburb/locality bounding areas used to define regional builds. These boxes are build "
+        "regions, not exact council boundaries or source-feature coverage.",
+    )
 
 
 def _council_outline_layer(data: Path, warnings: list[str]) -> dict | None:
@@ -698,6 +738,7 @@ def build_local_catalog(data_dir: Path, *, raster_cache_dir: Path | None = None)
         _pointcloud_layer(data, warnings),
         *(_native_raster_layers(raster_cache_dir, data, warnings) if raster_cache_dir is not None else []),
         *_raster_layer(data, warnings),
+        _region_layer(data, warnings),
         _council_outline_layer(data, warnings),
     ):
         if layer:
@@ -710,6 +751,8 @@ def build_local_catalog(data_dir: Path, *, raster_cache_dir: Path | None = None)
     layers.extend(analysis)
 
     out_root = data / "out"
+    derived_features = []
+    derived_urls = []
     if out_root.is_dir():
         for cells_path in sorted(out_root.rglob("cells.json")):
             region = cells_path.parent.relative_to(out_root).as_posix()
@@ -728,18 +771,23 @@ def build_local_catalog(data_dir: Path, *, raster_cache_dir: Path | None = None)
             if not _SAFE_FILE.fullmatch(url):
                 _warn(warnings, vector_path, data, "unsafe vector URL omitted")
                 continue
-            feature = _feature(f"solar-potential:{region}", region, bounds, [region],
-                               source="solar_potential", status="built",
-                               cached_path=_relative(vector_path, data))
-            layer = _layer(
-                f"derived-solar-potential:{region}",
-                f"Solar potential: {region}", "derived", "vector",
-                [feature], _COLOURS["buildings"],
-                "Per-building solar-potential GeoJSON in EPSG:4326.",
-                url=url,
-            )
-            if layer:
-                layers.append(layer)
+            derived_urls.append(url)
+            derived_features.append(_feature(
+                f"solar-potential:{region}", region, bounds, [region],
+                source="solar_potential", status="built",
+                cached_path=_relative(vector_path, data),
+            ))
+
+    derived = _layer(
+        "derived-solar-potential", "Building solar potential", "derived", "vector",
+        derived_features, _COLOURS["buildings"],
+        "Per-building solar-potential results. One functional layer combines all available regional "
+        "GeoJSON outputs in EPSG:4326.",
+    )
+    if derived:
+        derived.pop("data", None)
+        derived["urls"] = derived_urls
+        layers.append(derived)
 
     return {
         "version": 1,

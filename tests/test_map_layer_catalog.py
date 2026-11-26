@@ -36,7 +36,7 @@ def _assert_contract(catalogue: dict) -> None:
         assert layer["colour"].startswith("#")
         assert len(layer["bounds"]) == 4
         assert layer["defaultVisible"] is (layer["id"] in {"source-native-raster", "source-native-imagery"})
-        endpoints = sum(key in layer for key in ("data", "url", "tiles"))
+        endpoints = sum(key in layer for key in ("data", "url", "urls", "tiles"))
         assert endpoints == 1
         if "data" in layer:
             assert layer["data"]["type"] == "FeatureCollection"
@@ -47,8 +47,9 @@ def _assert_contract(catalogue: dict) -> None:
                 path = properties.get("cached_path", "")
                 assert not path.startswith("/") and ".." not in path.split("/")
         elif layer["representation"] == "vector":
-            assert not layer["url"].startswith(("/", "http:", "https:"))
-            assert ".." not in layer["url"].split("/")
+            urls = layer.get("urls") or [layer["url"]]
+            assert all(not url.startswith(("/", "http:", "https:")) for url in urls)
+            assert all(".." not in url.split("/") for url in urls)
         elif layer["representation"] == "vector-tiles":
             assert layer["sourceLayer"] and layer["kind"]
         else:
@@ -107,7 +108,9 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
             _write_laz(pack / "points" / "partial.laz", [1250012, 1250018], [5000012, 5000018])
             (pack / "pack.json").write_text('{"tiles":["partial.laz"]}', encoding="utf-8")
 
+        _write_raster(data / "dem_wide_mosaic.tif")
         _write_raster(regions / "alpha" / "dsm_mosaic.tif")
+        _write_raster(regions / "alpha" / "reference_imagery_mosaic.tif")
         (regions / "beta" / "dsm_mosaic.tif").symlink_to(regions / "alpha" / "dsm_mosaic.tif")
         bad_raster = regions / "beta" / "imagery_mosaic.tif"
         bad_raster.write_text("not a raster", encoding="utf-8")
@@ -128,7 +131,9 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         }), encoding="utf-8")
         for region in ("alpha", "beta"):
             (regions / region / "locality.json").write_text(json.dumps({
-                "linz": {"territorial_authority": "Council"},
+                "region": region,
+                "bbox": [168.65, -45.05, 168.68, -45.02],
+                "linz": {"territorial_authority": "Council", "name": region.title()},
             }), encoding="utf-8")
 
         _cells(data / "out" / "alpha" / "cells.json")
@@ -173,15 +178,21 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         dsm = layers["source-dsm"]["data"]["features"]
         assert len(dsm) == 1
         assert dsm[0]["properties"]["regions"] == ["alpha", "beta"]
+        reference = layers["source-reference-imagery"]["data"]["features"]
+        assert len(reference) == 1 and reference[0]["properties"]["regions"] == ["alpha"]
+        assert layers["source-terrain-dem"]["label"] == "8 m national DEM"
         outlines = layers["source-council-outlines"]["data"]["features"]
         assert len(outlines) == 1
         assert outlines[0]["properties"]["regions"] == ["alpha", "beta"]
         assert outlines[0]["properties"]["linz_layer"] == 7
         assert outlines[0]["properties"]["extent_kind"] == "gpkg_metadata_extent"
         assert {feature["properties"]["status"] for feature in subsets} == {"cached_subset"}
-        derived = layers["derived-solar-potential:alpha"]
+        derived = layers["derived-solar-potential"]
         assert derived["representation"] == "vector"
-        assert derived["url"] == "data/regions/alpha/solar_potential.geojson"
+        assert derived["urls"] == ["data/regions/alpha/solar_potential.geojson"]
+        assert derived["regions"] == ["alpha"]
+        assert not any(layer["id"].startswith("derived-solar-potential:") for layer in catalogue["layers"])
+        assert layers["source-council-areas"]["data"]["features"][0]["properties"]["territorial_authority"] == "Council"
         assert layers["analysis-panels"]["url"] == "data/panel_layouts.pmtiles"
         assert layers["analysis-panels"]["sourceLayer"] == "layout"
         assert layers["analysis-panels"]["kind"] == "panel"

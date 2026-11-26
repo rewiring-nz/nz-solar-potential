@@ -600,8 +600,13 @@ Basemap selection switches between the existing Esri/LINZ aerial combination
 and OpenStreetMap without resetting overlays.
 
 For **Local**, the dataset catalogue checks actual files in the checkout,
-including shared cached sources and available intermediate outputs. A cached
-extent is drawn as a faint fill with a dashed boundary; it is not a claim
+including shared cached sources and available intermediate outputs. Source and
+derived entries are functional layers rather than a checkbox for every region or
+run: all available regional solar-potential files are loaded by the single
+**Building solar potential** layer. Council/build-region boxes, cached building
+outlines, LiDAR, DSM, aerial imagery, reference imagery and the 8 m national DEM
+have separate source entries when available. A cached extent is drawn as a faint
+fill with a dashed boundary; it is not a claim
 that every pixel contains usable data. Missing requested LiDAR tiles are not
 shown as cached. Layer data is loaded on demand when enabled.
 The experimental native raster cache defaults to `data/raster_cache`. If

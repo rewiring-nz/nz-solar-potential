@@ -199,6 +199,12 @@ def test_static_files_keep_pipeline_serve_rules():
             assert b"pipeline_raster_preview.js" in body
             assert b"<title>Build data</title>" in body
             assert b'id="stage-build"' in body and b'id="stage-queue"' in body and b'id="stage-jobs"' in body
+            queue_start = body.index(b'id="stage-queue"')
+            jobs_start = body.index(b'id="stage-jobs"')
+            build_start = body.index(b'id="build-dialog"')
+            assert queue_start < build_start < jobs_start
+            assert b'<details class="qrow build-plan" id="build-dialog" hidden>' in body
+            assert b'<dialog id="build-dialog"' not in body
             assert b'id="map-action-status"' in body
             assert b'data-tab="regions"' not in body and b'id="region-list"' not in body
             status, progress = c.request("GET", "/pipeline_progress.js", token=None)
@@ -207,6 +213,8 @@ def test_static_files_keep_pipeline_serve_rules():
             assert status == 200 and b"renderAssetList" in raster_preview
             status, ui = c.request("GET", "/pipeline_ui.js", token=None)
             assert status == 200 and ui.count(b"renderAreaTitles(") >= 1
+            assert b'$("build-dialog").showModal()' not in ui
+            assert b'$("build-dialog").addEventListener("toggle", syncBuildLayout)' in ui
             assert b'$("job-list").querySelectorAll("[data-map-region]")' in ui
             assert c.request("GET", "/.env", token=None)[0] == 404
             assert c.request("GET", "/api/health", token=None, headers={"Host": "evil.example"})[0] == 404

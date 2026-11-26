@@ -732,7 +732,10 @@ figure for the same thing. Code enforces this:
   is panels above solar-analysis building outlines above the heat map. Build
   data catalogue layers toggle independently and support feature-attribute
   queries. `rooftop-solar.html` retains the simple map's analysis modes;
-  `preview.html` redirects to it.
+  `preview.html` redirects to it. Source and derived catalogue entries are
+  grouped by function, not by region or run; one layer can combine several
+  regional files. The source inventory includes council/build regions,
+  building outlines, LiDAR, DSM, aerial/reference imagery and the 8 m DEM.
   The shared facet style encodes aspect as hue and slope as saturation, with a
   compass legend in both catalogue-based layers and the rooftop map.
 

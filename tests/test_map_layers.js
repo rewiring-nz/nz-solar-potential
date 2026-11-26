@@ -188,6 +188,27 @@
       assert(failed && !control.datasets.get("bad").visible && !control.map.sources.size, "failure appeared successful");
     } finally { globalThis.fetch = fetch0; }
   });
+  await test("one functional vector layer combines regional GeoJSON files", async () => {
+    const control = legend();
+    const fetch0 = globalThis.fetch;
+    const requested = [];
+    globalThis.fetch = async url => {
+      requested.push(url);
+      const id = url.endsWith("one.geojson") ? "one" : "two";
+      return { ok: true, json: async () => ({ type: "FeatureCollection", features: [
+        { type: "Feature", id, properties: {}, geometry: null },
+      ] }) };
+    };
+    try {
+      control.setCatalogue(catalogue([{ id: "derived", label: "Derived", group: "derived",
+        representation: "vector", colour: "#111111", urls: ["data/one.geojson", "data/two.geojson"] }]),
+        "https://example.org/");
+      await control.datasets.get("derived").entry.setVisible(true);
+      const data = control.map.sources.get("dataset-derived").data;
+      assert(data.features.map(feature => feature.id).join() === "one,two", "regional features were not combined");
+      assert(requested.length === 2, "not every regional file was loaded");
+    } finally { globalThis.fetch = fetch0; }
+  });
   await test("basemap radio switching preserves overlays and aerial composite", async () => {
     const map = new MapStub();
     const entries = M.basemaps(map);
