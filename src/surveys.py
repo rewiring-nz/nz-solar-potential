@@ -24,10 +24,12 @@ DATA_DIR = ROOT / "data"
 API = "https://data.linz.govt.nz/services/api/v1.x"
 CACHE_NAME = "survey_layer_catalog.json"
 CACHE_TTL_S = 7 * 24 * 60 * 60
+NATIONAL_DSM_LAYER = 122082
 KEYS = (
-    "dsm_layer", "dem_layer", "imagery_layer", "lidar_tile_index_layer",
+    "dsm_layer", "raster_dsm_layer", "dem_layer", "imagery_layer", "lidar_tile_index_layer",
     "pointcloud_bulk_url", "pointcloud_tile_year", "reference_imagery_layer",
     "elevation", "dsm_s3", "imagery_s3", "reference_imagery_s3",
+    "imagery_index_layer", "imagery_partial",
 )
 _CACHE_LOCK = threading.RLock()
 
@@ -98,7 +100,8 @@ def _layer_detail(layer: dict, catalog: dict, path: Path, get_json, now: float) 
     return metadata
 
 
-def _pinned_layer(layer_id, bbox, predicate, catalog, path, get_json, now) -> dict | None:
+def _pinned_layer(layer_id, bbox, predicate, catalog, path, get_json, now, *,
+                  allow_partial: bool = False) -> dict | None:
     if layer_id is None:
         return None
     if isinstance(layer_id, bool):
@@ -111,7 +114,9 @@ def _pinned_layer(layer_id, bbox, predicate, catalog, path, get_json, now) -> di
     metadata = _layer_detail(layer, catalog, path, get_json, now)
     title = str(metadata.get("title") or "")
     bounds = _extent_bounds(metadata)
-    if not predicate(title) or not _covers(bounds, bbox):
+    intersects = (bounds is not None and bounds[0] < bbox[2] and bounds[2] > bbox[0]
+                  and bounds[1] < bbox[3] and bounds[3] > bbox[1])
+    if not predicate(title) or not (_covers(bounds, bbox) or (allow_partial and intersects)):
         raise LookupError(f"pinned LINZ layer {layer_id} no longer covers this area")
     return {"id": layer_id, "title": title, "bounds": bounds, "metadata": metadata}
 
@@ -244,9 +249,30 @@ def _select_imagery(bbox, terms, dsm_years, catalog, path, get_json, now) -> tup
     return current, reference
 
 
+def environment_overrides(environ=None) -> dict:
+    """Read region-specific source pins, honoring the encoded form first."""
+    environ = os.environ if environ is None else environ
+    encoded = environ.get("SOLAR_SURVEY_OVERRIDES_B64")
+    raw = environ.get("SOLAR_SURVEY_OVERRIDES")
+    if encoded:
+        try:
+            raw = base64.b64decode(encoded, validate=True).decode("utf-8")
+        except (ValueError, UnicodeError) as exc:
+            raise LookupError("encoded source overrides are invalid") from exc
+    if not raw:
+        return {}
+    try:
+        configured = json.loads(raw)
+    except json.JSONDecodeError as exc:
+        raise LookupError("source overrides are not valid JSON") from exc
+    if not isinstance(configured, dict):
+        raise LookupError("source overrides must be a region-to-layers object")
+    return configured
+
+
 def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
                get_json=None, now: float | None = None,
-               overrides: dict | None = None) -> dict:
+               overrides: dict | None = None, prefer_national: bool | None = None) -> dict:
     """Resolve the newest covering LINZ surface and compatible aerial photos.
 
     Metadata is cached locally for seven days. If no LiDAR layer covers the
@@ -257,24 +283,25 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
     now = time.time() if now is None else now
     path = _catalog_path(Path(data_dir))
     if overrides is None:
-        encoded_overrides = os.environ.get("SOLAR_SURVEY_OVERRIDES_B64")
-        raw_overrides = os.environ.get("SOLAR_SURVEY_OVERRIDES")
-        if encoded_overrides:
-            try:
-                raw_overrides = base64.b64decode(encoded_overrides, validate=True).decode("utf-8")
-            except (ValueError, UnicodeError) as exc:
-                raise LookupError("encoded source overrides are invalid") from exc
-        if raw_overrides:
-            try:
-                configured = json.loads(raw_overrides)
-            except json.JSONDecodeError as exc:
-                raise LookupError("source overrides are not valid JSON") from exc
-            if not isinstance(configured, dict):
-                raise LookupError("source overrides must be a region-to-layers object")
-            overrides = configured.get(str(name))
-    overrides = overrides or {}
+        overrides = environment_overrides().get(str(name))
+    if overrides is None:
+        overrides = {}
     if not isinstance(overrides, dict):
         raise LookupError("pinned source layers must be an object")
+    partial = overrides.get("imagery_partial", False)
+    if partial is None:
+        partial = False
+    if type(partial) is not bool:
+        raise LookupError("pinned imagery partial-coverage choice must be boolean")
+    if partial and not overrides.get("imagery_index_layer"):
+        raise LookupError("partial imagery requires an indexed source")
+    if prefer_national is None:
+        preference = os.environ.get("SOLAR_PREFER_NATIONAL_DSM", "0")
+        if preference not in ("0", "1"):
+            raise LookupError("SOLAR_PREFER_NATIONAL_DSM must be 0 or 1")
+        prefer_national = preference == "1"
+    elif type(prefer_national) is not bool:
+        raise LookupError("national DSM preference must be a boolean")
     with _CACHE_LOCK:
         catalog = _read_catalog(path)
         terms = _place_terms(str(name or ""))
@@ -286,12 +313,23 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
             )
         else:
             dsm = _select_dsm(bbox, terms, catalog, path, get_json, now)
+        raster_layer = (overrides["raster_dsm_layer"] if "raster_dsm_layer" in overrides else
+                        NATIONAL_DSM_LAYER if prefer_national and dsm is not None else None)
+        raster_dsm = None
+        if raster_layer is not None:
+            if dsm is None:
+                raise LookupError("a raster DSM override cannot replace synthetic elevation")
+            raster_dsm = _pinned_layer(
+                raster_layer, bbox,
+                lambda title: "lidar" in title.casefold() and "dsm" in title.casefold(),
+                catalog, path, get_json, now,
+            )
         years = _years(dsm["title"]) if dsm else []
         if "imagery_layer" in overrides:
             imagery = _pinned_layer(
                 overrides["imagery_layer"], bbox,
                 lambda title: "aerial" in title.casefold() and "photo" in title.casefold(),
-                catalog, path, get_json, now,
+                catalog, path, get_json, now, allow_partial=partial,
             )
             reference = _pinned_layer(
                 overrides.get("reference_imagery_layer"), bbox,
@@ -309,6 +347,7 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
         "bbox": dsm["bounds"] if dsm else None,
         "elevation": "lidar" if dsm else "synthetic",
         "dsm_layer": dsm["id"] if dsm else None,
+        "raster_dsm_layer": raster_dsm["id"] if raster_dsm else None,
         "dem_layer": (overrides.get("dem_layer") if "dem_layer" in overrides else
                       _layer_id(dsm["metadata"].get("description_html")
                                 or dsm["metadata"].get("description", ""),
@@ -325,6 +364,8 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
                                  str(max(years)) if years else None),
         "imagery_layer": imagery["id"] if imagery else None,
         "reference_imagery_layer": reference["id"] if reference else None,
+        "imagery_index_layer": overrides.get("imagery_index_layer"),
+        "imagery_partial": partial,
     })
     if dsm and not out["pointcloud_bulk_url"]:
         out["warning"] = (

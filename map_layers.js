@@ -125,9 +125,13 @@
     }
     const ids = new Set();
     for (const layer of catalogue.layers) {
+      const endpointCount = ["data", "url", "urls", "tiles"].filter(key => layer[key] != null).length;
       if (!layer.id || ids.has(layer.id) || typeof layer.label !== "string" ||
           !["analysis", "source", "derived"].includes(layer.group) ||
-          !["footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation)) {
+          !["footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation) ||
+          endpointCount !== 1 ||
+          (layer.urls && (!Array.isArray(layer.urls) || !layer.urls.length ||
+            !layer.urls.every(url => typeof url === "string")))) {
         throw new Error("Invalid map-layer catalogue entry");
       }
       ids.add(layer.id);
@@ -139,6 +143,7 @@
       this.options = options;
       this.entries = [];
       this.datasets = new Map();
+      this.visibilityPreferences = new Map();
       this.messages = [];
       this.generation = 0;
       this.queryId = null;
@@ -355,6 +360,7 @@
             }
             if (generation !== this.generation) return;
             dataset.visible = on;
+            this.visibilityPreferences.set(spec.id, on);
             dataset.layers.forEach(id => this.map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
           },
         });
@@ -363,7 +369,10 @@
       this.setMessages(catalogue.warnings || []);
       // Refreshes preserve visibility without keeping stale geometry or URLs.
       for (const dataset of this.datasets.values()) {
-        if (visible.has(dataset.entry.id) || dataset.entry.defaultVisible) {
+        const enabled = this.visibilityPreferences.has(dataset.entry.id)
+          ? this.visibilityPreferences.get(dataset.entry.id)
+          : visible.has(dataset.entry.id) || dataset.entry.defaultVisible;
+        if (enabled) {
           dataset.entry.setVisible(true).then(() => this.refresh()).catch(error =>
             this.setMessages([...this.messages, `${dataset.entry.label}: ${error.message}`]));
         }
@@ -384,7 +393,19 @@
         if (spec.maxzoom != null) source.maxzoom = spec.maxzoom;
       } else {
         let data = spec.data;
-        if (!data) {
+        if (!data && spec.urls) {
+          const collections = await Promise.all(spec.urls.map(async url => {
+            const response = await fetch(safeURL(url, base));
+            if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+            const collection = await response.json();
+            if (!collection || collection.type !== "FeatureCollection" ||
+                !Array.isArray(collection.features)) {
+              throw new Error(`${url}: expected GeoJSON FeatureCollection`);
+            }
+            return collection;
+          }));
+          data = { type: "FeatureCollection", features: collections.flatMap(item => item.features) };
+        } else if (!data) {
           const response = await fetch(safeURL(spec.url, base));
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           data = await response.json();
