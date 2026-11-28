@@ -507,8 +507,9 @@ figure for the same thing. Code enforces this:
   surface. `?SOLAR_3D_ROOF=faces` draws every face regardless, `=lidar` draws
   the survey everywhere; `Buildings3D.fitAll()` reports each drawn roof's
   distance from the DSM. The camera button under 3D
-  (`Buildings3D.setDrape`) drapes the LINZ aerial photo over the 3D roofs
-  and hides the panels, for checking the drawn shape against the photo.
+  (`Buildings3D.setDrape`) drapes the LINZ aerial photo over the 3D roofs,
+  for checking the drawn shape against the photo; the panels stay on unless
+  the page's overlay is switched off.
 - Two prepare steps in `src/build_plan.py` (every engine), both on by default
   (`=0` turns either off). `SOLAR_OUTLINE_FIT`: `src/outline_fit.py` slides an outline that is
   clearly offset from the roof the LiDAR sees onto it (writes
