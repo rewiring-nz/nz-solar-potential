@@ -462,6 +462,27 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Every face where panels fit takes them (29 Nov, ba71b956).** A face
+  under `SUN_SIDE_ABS` (65% of the best sun at the site) took no panels;
+  it is now laid out like the rest of the shady side, ranked after every
+  sunny-side panel, so the density slider reaches it last (owner: "panels
+  should go on any side of the roof where they will fit"). The second pass
+  (sunny side empty: use the next-best side) counts only sunny-side panels.
+  Layout A/B on 200 roofs each in pilot and kelvin_heights (`~/shadyab`):
+  panels 14,744 -> 15,416 and 8,399 -> 8,808, all gains on shady faces; the
+  sunny-side count unchanged on 387 of 395 roofs; 66 roofs gain, 1 loses
+  one panel. Raw layout output ranks a shady panel before a sunny one on
+  30 roofs (19 + 5 before the change); the build's rerank stage is meant to
+  put the shady side last, checked on B4's built layouts.
+  Open: on Auto the map shows every panel on a non-home and a home's best
+  28 (`withinSize`), so shady panels show by default there; the layouts do
+  not ship the `shady_side` flag to the tiles.
+- **Candidate B4 building (29 Nov, VM `~/qt_B4.sh`).** B3 plus the change
+  above plus the reading-frame drawing shift, four areas, gate against live
+  v88. v89 (v88 with only the drawing shift, pilot re-emitted) passed the
+  gate against v88 with no changes in panels; publishing it was refused by
+  the session's permission check and waits for the owner.
+
 - **Drawing shift of readings traced on the survey-year photo (29 Nov, 435b5341).**
   Owner's B3 notes (r08, r09, r14, r25, r30): outlines and lines "not
   aligned with clearly where the rooftop is". #4750959 (pilot) was drawn by
