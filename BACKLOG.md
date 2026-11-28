@@ -462,6 +462,42 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Drawing shift of readings traced on the survey-year photo (29 Nov, 435b5341).**
+  Owner's B3 notes (r08, r09, r14, r25, r30): outlines and lines "not
+  aligned with clearly where the rooftop is". #4750959 (pilot) was drawn by
+  its paid reading's slide (-0.75, -0.75) while its measured lean is
+  (1.3, 0.1) at sharpness 6.2: about 2 m west of the roof; at the lean it
+  sits on it. The readers trace on the region photo, which in pilot is the
+  reference photo (both names link to one file), so the slide is tracing
+  error, not lean. Rule: a reading traced on the region photo takes the
+  measured lean where that photo is the reference; the roof-line reader
+  traces on the map's tiles and keeps its slide (`drawing_shifts`,
+  `tests/test_reading_shift_frame.py`). Moves 270 pilot roofs by more than
+  0.5 m, none elsewhere. Measured on the 207 with faces: mean photo
+  gradient under the drawn face edges (map tiles, 0.05 m) higher on 144,
+  lower on 56, median x1.44 (a random 1.5 m offset gives x0.55); own lean
+  126 / 51, borrowed 18 / 5. Not the cause of #5370954 (frankton_arm, lean
+  measured short on a hillside building): open.
+- **B3's drops traced, and the owner's blind picks (29 Nov).** The 56
+  flagged roofs laid out again on the VM with each B switch removed in turn
+  (`~/dropab`): identical panels in every arm, so none of
+  `SOLAR_POINT_MERGE_LOOSE`, `SOLAR_ROOF_EDGE=survey`, `SOLAR_POINT_GAP_SEAMS`
+  makes the drops. With the point roof off they total 2,916 panels against
+  2,361 (v85 4,056); with v85's photo-model readings back, unchanged. So
+  the drops come from the point roof leading and the readings that changed
+  since v85. Owner's picks on 30 roofs, blind
+  (`data/blind_check/owner_B3_28nov.json`): outline B3 12 / v85 8 / same 8;
+  lines 12 / 7 / 9; obstructions 16 / 4 / 7; panels 15 / 4 / 9. On the 18
+  largest drops panels B3 11, v85 2. The 2 zeroed: v85 better on lines on
+  both. Agent's calls on 2 roofs: agreed on #4741658, not #5372656. Faces
+  overlapping in plan by over 1 m2 in the four areas: v85 303 roofs, B3 14
+  (`~/ov_B3.json`). Published as v88 past the gate on these picks.
+  Owner's notes to work on: panels on balconies (r03, r07, r18), panels on
+  the shady side when the sunny side fits (r15, r21, r25), doubled or
+  overlapping lines (r12, r15, r17, r22), missed obstructions (r10, r12,
+  r13). r17 (#4735154) and r18 (#4735276): "a great example of a very
+  terrible roof we should get right".
+
 - **Candidate B3 gate result (28 Nov).** B2's switches plus gap seams
   (`SOLAR_POINT_MERGE_LOOSE=1 SOLAR_ROOF_EDGE=survey
   SOLAR_POINT_GAP_SEAMS=1`, acdaabd4), four Queenstown areas, `--force`
