@@ -686,6 +686,15 @@ figure for the same thing. Code enforces this:
   wall and panel fragment below it is shaded, as is any face turned from the
   sun. `tests/test_sun_shadows.js` checks shadow lengths, building-on-building
   shade, hill shade through the level edge and the solstice sun altitude.
+- Phone layout (under 700 px wide, `rooftop-solar.html`): search across the
+  top, the Heat Map / Panel Layout switch, panel density and More along the
+  bottom, and the roof card as a bottom sheet resting at peek (address, kW,
+  MWh/yr and the card's own saving figure), half or full height. The map
+  moves so the selected roof stays above the sheet. More holds the corner
+  buttons and the disclaimer; Edit panels and Export video are not offered.
+  Controls are 42 px or more and text fields 16 px (iOS zooms the page on
+  focus below that). The assumptions and report dialogs live in
+  `.dashboard-stack`, so a phone hides its children, never the stack.
 - The selection spotlight (the dimming around a selected building) fades
   out while every selected building is off screen and returns when one is
   back in view (`focusBox` in `rooftop-solar.html`).

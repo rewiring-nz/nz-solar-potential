@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <title>NZ rooftop solar potential — pilot preview</title>
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
 <script src="map_layers.js"></script>
 <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
@@ -993,8 +993,7 @@
   .side-panel .tuning-summary { background: rgba(255,255,255,0.08); color: #eee; }
   .side-panel .tuning-reset { background: rgba(255,255,255,0.08); color: #fff; border-color: #666; }
   .side-panel .slider-row label { color: #ccc; }
-  .mobile-details-tab { display: none; }
-  #m-top, #m-bottom, .m-sheet { display: none; }
+  #m-bottom, .m-sheet { display: none; }
   #zoom-hint {
     display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     z-index: 5; background: rgba(20,20,20,0.9); color: #fff; padding: 10px 18px;
@@ -1002,80 +1001,144 @@
     box-shadow: 0 2px 12px rgba(0,0,0,0.5);
   }
   #zoom-hint.show { display: block; }
+  #m-peek, #m-scrim, .m-more-head { display: none; }
   @media (max-width: 700px) {
-    /* Desktop chrome off; mobile chrome on. */
-    .dashboard-stack, .legend, .legend-facet, .facet-geometry-legend.rooftop,
-    .mobile-details-tab { display: none !important; }
-    #m-top {
-      display: flex; flex-direction: column; gap: 6px;
-      position: absolute; top: 8px; left: 8px; right: 8px; z-index: 6;
-    }
-    /* Full width on a phone, and the stat boxes step down to make room rather
-       than sitting underneath it. */
-    /* The whole-view totals stay out of the way on a phone too (Josh, 20 Oct:
-       the region dashboard should not show by default; the Heat Map / Panel
-       Layout buttons along the bottom do). */
-    #m-box-all { display: none; }
-    .m-box {
-      background: rgba(0,0,0,0.74); border: 2px solid #ffe600; border-radius: 10px;
-      padding: 6px 10px; text-align: center; color: #ffe600;
-      backdrop-filter: blur(2px);
-    }
-    .m-label { font-size: 9.5px; font-weight: 700; color: #bbb; letter-spacing: 0.3px; text-transform: uppercase; }
-    .m-power { font-size: 18px; font-weight: 800; line-height: 1.15; }
-    .m-energy { font-size: 10.5px; font-weight: 700; color: #fff; opacity: 0.85; }
-    .m-addr { font-size: 11px; font-weight: 700; color: #fff; margin-bottom: 1px; }
-    .m-empty { font-size: 12px; color: #c4cad1; font-style: italic; padding: 3px 0; }
-    #m-bottom {
-      display: flex; flex-direction: column; align-items: center; gap: 8px;
-      position: absolute; left: 8px; right: 8px; bottom: 10px; z-index: 6;
-    }
-    .m-pillrow { display: flex; gap: 8px; align-items: center; }
-    .m-pill {
-      background: rgba(20,20,20,0.92); color: #fff; border: 1px solid #666;
-      border-radius: 999px; padding: 6px 16px; font-size: 12px; font-weight: 700;
-      cursor: pointer; box-shadow: 0 2px 10px rgba(0,0,0,0.45);
-    }
-    .m-pill.m-icon { padding: 6px 12px; font-size: 15px; line-height: 1; }
-    .m-modes { display: flex; gap: 8px; width: 100%; }
-    .m-modes .toggle-btn { flex: 1; padding: 10px 8px; font-size: 13px; }
-    .m-sheet {
-      position: absolute; left: 8px; right: 8px; bottom: 10px; z-index: 8;
-      background: rgba(20,20,20,0.97); border: 1px solid #555; border-radius: 12px;
-      padding: 10px 12px; color: #fff; box-shadow: 0 4px 20px rgba(0,0,0,0.6);
-    }
+    /* PHONE LAYOUT. Rules it follows:
+       - the map is the content: nothing sits on it that is not in use;
+       - search across the top, the view switch along the bottom edge where a
+         thumb reaches, everything occasional behind one More button;
+       - a tapped roof answers in a bottom sheet that rests at a peek (the
+         roof stays visible), half or full height;
+       - every control is at least 44 px (Apple) / 48 dp (Material) across,
+         and text fields are 16 px so iOS does not zoom the page on focus;
+       - bars keep clear of the notch and the home indicator (safe areas). */
+    .legend, .legend-facet, .facet-geometry-legend.rooftop, #dashboard-inview { display: none !important; }
+    /* The stack also holds the assumptions and report-an-issue dialogs, so
+       it cannot be hidden whole: hidden, neither opened on a phone. Unplaced,
+       it makes no layer of its own and the dialogs sit over the phone bars. */
+    .dashboard-stack { position: static; display: block; }
+    #bug-report-panel { width: min(320px, calc(100vw - 52px)) !important; }
+    #bug-drag span { display: none; }
+    #corner-actions .disclaimer-card { margin-top: 0; font-size: 13px; }
+    :root { --m-top: calc(8px + env(safe-area-inset-top, 0px)); --m-bot: calc(10px + env(safe-area-inset-bottom, 0px)); }
+    body { --m-sheet-h: 0px; overscroll-behavior: none; }
+
+    /* Search: always open, full width. */
+    .addr-search { top: var(--m-top); left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
+      z-index: 7; align-items: stretch; background: var(--surface); border: 1px solid var(--line);
+      border-radius: 14px; box-shadow: 0 2px 12px rgba(0,0,0,.35); }
+    html.light .addr-search { background: #fff; }
+    #addr-search #addr-toggle, html.light #addr-search #addr-toggle { width: 46px; height: 46px; background: none !important; border: 0 !important;
+      color: var(--ink-2); font-size: 17px; box-shadow: none; }
+    #addr-search input, html.light #addr-search input {
+      flex: 1; min-width: 0; width: auto; height: 46px; margin: 0; padding: 0 12px 0 0; opacity: 1; pointer-events: auto;
+      border: 0 !important; background: none !important; color: var(--ink); font-size: 16px; outline: none; }
+    .addr-search:focus-within { border-color: var(--accent); }
+    .addr-results { top: 52px; left: 0; right: 0; width: auto; max-height: min(50vh, 50dvh); border-radius: 12px;
+      box-shadow: 0 8px 24px rgba(0,0,0,.4); }
+    .addr-results div { padding: 13px 14px; font-size: 15px; }
+    .addr-results div + div { border-top: 1px solid var(--line); }
+    #zoom-hint { top: calc(var(--m-top) + 58px); }
+
+    /* Map buttons: under the search, thumb-sized. Pinch zooms, so the
+       +/- pair goes; north, 3D and "where am I" stay. */
+    .maplibregl-ctrl-top-right, body.panel-open .maplibregl-ctrl-top-right { top: calc(var(--m-top) + 54px); right: env(safe-area-inset-right, 0px); }
+    .maplibregl-ctrl-zoom-in, .maplibregl-ctrl-zoom-out { display: none !important; }
+    .maplibregl-ctrl-top-right .maplibregl-ctrl-group button, #btn-3d { width: 44px; height: 44px; }
+    #btn-3d { font-size: 14px; }
+    .maplibregl-ctrl-top-right .maplibregl-ctrl-group { border-radius: 10px; overflow: hidden; }
+    .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left {
+      bottom: calc(var(--m-bot) + 52px + var(--m-sheet-h)); transition: bottom .25s ease; }
+
+    /* Bottom bar: the view switch and two round buttons, one row. */
+    #m-bottom { display: flex; align-items: center; gap: 8px; position: absolute; z-index: 6;
+      left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
+      bottom: calc(var(--m-bot) + var(--m-sheet-h)); transition: bottom .25s ease; }
+    .m-modes { display: flex; flex: 1; min-width: 0; padding: 3px; gap: 3px; border-radius: 14px;
+      background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 12px rgba(0,0,0,.35); }
+    html.light .m-modes, html.light .m-round { background: #fff; }
+    .m-modes .toggle-btn, html.light .m-modes .toggle-btn { flex: 1; min-height: 42px; padding: 0 8px; font-size: 15px;
+      border-radius: 11px; border-color: transparent; background: none; color: var(--ink-2); }
+    .m-modes .toggle-btn.active, html.light .m-modes .toggle-btn.active { background: #0a1f44; color: #fff; }
+    .m-round { flex: none; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; padding: 0;
+      background: var(--surface); color: var(--ink); border: 1px solid var(--line); cursor: pointer;
+      box-shadow: 0 2px 12px rgba(0,0,0,.35); }
+
+    /* Small sheets: the density slider and More. */
+    .m-sheet, #corner-actions {
+      position: fixed; left: 8px; right: 8px; bottom: var(--m-bot); top: auto; z-index: 31; display: none;
+      background: #16181d; color: var(--ink); border: 1px solid var(--line); border-radius: 16px;
+      padding: 10px 14px 14px; box-shadow: 0 8px 30px rgba(0,0,0,.5); }
+    html.light .m-sheet, html.light #corner-actions { background: #fff; }
+    .m-sheet { z-index: 8; position: absolute; }
     .m-sheet.open { display: block; }
     .m-sheet-head { display: flex; justify-content: space-between; align-items: center;
-      font-size: 13px; font-weight: 700; margin-bottom: 4px; }
-    .m-close { background: none; border: none; color: var(--ink-3); font-size: 20px; line-height: 1; cursor: pointer; }
-    /* Building detail sheet: no thumbnail on mobile (user request). */
+      font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+    .m-close { background: var(--surface-2); border: none; color: var(--ink-2); font-size: 22px; line-height: 1; cursor: pointer;
+      width: 44px; height: 44px; border-radius: 22px; margin-right: -6px; }
+    #m-settings input[type=range] { margin: 12px 0 8px; }
+    body.m-more #corner-actions { display: flex; align-items: stretch; gap: 8px; max-height: min(78vh, 78dvh); overflow-y: auto; }
+    body.m-more #m-scrim { display: block; position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.45); }
+    .m-more-head { display: flex; margin-bottom: 0; }
+    #corner-actions #advanced-menu > summary { display: none; }
+    #corner-actions #advanced-menu .adv-items, html.light #corner-actions #advanced-menu .adv-items {
+      align-items: stretch; gap: 8px; padding: 0; margin: 0; border: 0; }
+    #corner-actions .corner-btn { min-height: 46px; font-size: 15px; padding: 0 14px; border-radius: 12px;
+      display: flex; align-items: center; gap: 8px; }
+    #corner-actions #econ-row .corner-btn:first-child { flex: 1; }
+    #corner-actions #toggle-money { min-width: 46px; justify-content: center; }
+    #corner-actions #page-navigation nav { font-size: 15px; gap: 0; padding: 4px 14px; border-radius: 12px; }
+    #corner-actions #page-navigation a { padding: 12px 0; }
+    /* Hand panel editing and the video export are pointer-and-keyboard tools. */
+    #corner-actions #toggle-edit-panels, #corner-actions #export-video { display: none; }
+
+    /* The roof sheet. */
     .side-panel .tuning, .side-panel #layout-details, .side-panel .live-view { display: none; }
-    /* Keep MapLibre's own chrome clear of the mobile bars. */
-    .maplibregl-ctrl-bottom-right, .maplibregl-ctrl-bottom-left { bottom: 104px; }
-    /* The corner buttons sit above the map credits (104px + 24px tall), so
-       neither the mobile pills nor the Heat Map / Panel Layout bar cover
-       the Advanced menu. */
-    #corner-actions { bottom: 136px; }
-    .maplibregl-ctrl-top-right { top: 150px; }
-    .side-panel {
-      top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none;
-      height: 75vh; border-radius: 14px 14px 0 0;
-      transform: translateY(100%); transition: transform 0.25s ease;
-    }
-    .side-panel.visible.expanded { transform: translateY(0); }
-    /* An open sheet owns the bottom of the screen: the mode bar, the
-       Building details pill and the corner buttons sat on top of its last
-       rows (or showed through it). The sheet's own x closes it. */
-    body:has(#side-panel.visible.expanded) #m-bottom,
-    body:has(#side-panel.visible.expanded) #corner-actions { display: none; }
-    #side-panel.visible + .mobile-details-tab { display: block; }
-    #side-panel.visible.expanded + .mobile-details-tab { display: none; }
-    .mobile-details-tab {
-      position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%);
-      z-index: 6; background: #0a1f44; color: #fff; border: none; padding: 10px 22px;
-      border-radius: 20px; font-size: 13px; font-weight: 600; cursor: pointer;
-      box-shadow: 0 2px 12px rgba(0,0,0,0.5);
-    }
+    .side-panel { top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none; padding: 0;
+      height: auto; max-height: calc(100vh - 64px); max-height: calc(100dvh - 64px);
+      border-radius: 18px 18px 0 0; border-bottom: 0; overflow: hidden;
+      background: #16181d; box-shadow: 0 -6px 28px rgba(0,0,0,.4); transition: height .28s cubic-bezier(.2,.8,.2,1); }
+    html.light .side-panel { background: #fff; }
+    .side-panel.visible { display: flex; flex-direction: column; animation: m-sheet-in .25s ease-out; }
+    .side-panel.dragging { transition: none; }
+    .side-panel[data-detent="half"] { height: 56vh; height: 56dvh; }
+    .side-panel[data-detent="full"] { height: calc(100vh - 64px); height: calc(100dvh - 64px); }
+    @keyframes m-sheet-in { from { transform: translateY(100%); } to { transform: none; } }
+    #m-peek { display: block; flex: none; position: relative; cursor: grab; touch-action: none; user-select: none;
+      -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+      padding: 18px 104px calc(12px + env(safe-area-inset-bottom, 0px)) 16px; min-height: 26px; }
+    #m-peek:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+    .m-grab { position: absolute; top: 7px; left: 50%; width: 40px; height: 5px; margin-left: -20px; border-radius: 3px;
+      background: var(--ink-3); opacity: .55; }
+    .m-addr { font-size: 17px; font-weight: 700; color: var(--ink); line-height: 1.25;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .m-peek-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; margin-right: -88px; }
+    .m-power { font-size: 15px; font-weight: 700; color: var(--ink); }
+    .m-energy { font-size: 14px; color: var(--ink-2); }
+    .m-save { margin-left: auto; font-size: 14px; font-weight: 700; color: #fff; padding: 6px 11px; border-radius: 999px;
+      background: linear-gradient(135deg, #15803d 0%, #0e6b47 100%); white-space: nowrap; }
+    .m-save.neg { background: linear-gradient(135deg, #3d4654 0%, #2b323d 100%); }
+    /* Open, the card below carries the address and figures: the handle keeps only its grip. */
+    .side-panel.expanded #m-peek { padding-bottom: 4px; }
+    .side-panel.expanded .m-peek-body { display: none; }
+    .side-panel:not(.expanded) #side-panel-content { display: none; }
+    #side-panel-content { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+      padding: 0 var(--s5) calc(var(--s4) + env(safe-area-inset-bottom, 0px)); }
+    .side-panel-close { top: 10px; right: 10px; width: 40px; height: 40px; border-radius: 20px; font-size: 20px; z-index: 2; }
+    .side-panel-share { right: 56px; }
+    .share-note { top: 56px; }
+    .side-panel input[type=number], .side-panel input[type=text], .side-panel select, .side-panel textarea,
+    #bug-note { font-size: 16px; }
+    /* An open sheet owns the bottom of the screen. */
+    body:has(#side-panel.visible.expanded) #m-bottom { display: none; }
+  }
+  /* Fingers: slider thumbs big enough to grab. */
+  @media (pointer: coarse) {
+    #bldg-sys-slider::-webkit-slider-thumb { width: 28px; height: 28px; }
+    #bldg-sys-slider::-moz-range-thumb { width: 26px; height: 26px; }
+    #settings-modal input[type=range]::-webkit-slider-thumb, .econ-inputs input[type=range]::-webkit-slider-thumb { width: 26px; height: 26px; }
+    #settings-modal input[type=range]::-moz-range-thumb, .econ-inputs input[type=range]::-moz-range-thumb { width: 24px; height: 24px; }
+    #m-slider { accent-color: #ffb000; }
   }
 
   .settings-tab { flex:1; background:none; border:none; border-bottom:2px solid transparent;
@@ -1222,15 +1285,8 @@
   html.light .side-panel .tuning-reset { color: var(--ink); background: rgba(15,20,30,0.08); border-color: rgba(15,20,30,0.15); }
   html.light .side-panel .slider-row label { color: var(--ink-2); }
   html.light #zoom-hint { color: var(--ink); background: #f3f5f8; }
-  html.light .m-box { color: var(--ink); background: #f3f5f8; }
-  html.light .m-empty { color: var(--ink-2); }
-  html.light .m-label { color: var(--ink-2); }
-  html.light .m-energy { color: var(--ink); }
-  html.light .m-addr { color: var(--ink); }
-  html.light .m-pill { color: var(--ink); background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
   html.light .m-sheet { color: var(--ink); background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
   html.light .m-close { color: var(--ink-2); }
-  html.light .mobile-details-tab { color: var(--ink); background: #f3f5f8; }
   /* The dialog's ground is set inline (dark); the light rules recoloured its
      text but not the ground, leaving labels at 2.1:1. !important beats the
      inline style. */
@@ -1328,6 +1384,8 @@
   <div class="addr-results" id="addr-results"></div>
 </div>
 <div id="corner-actions">
+  <div class="m-sheet-head m-more-head"><span>More</span>
+    <button class="m-close" id="m-more-close" aria-label="Close">&times;</button></div>
   <!-- ADVANCED: the less-used switches, folded away so the corner stays
        short. The corner is anchored at the bottom, so opening it pushes the
        Advanced button up and its items appear under it. -->
@@ -1561,6 +1619,19 @@
   </form>
 </div>
 <div class="side-panel" id="side-panel">
+  <!-- PHONES: the sheet's handle. Resting, it carries the roof's headline
+       (address, size, saving); dragged or tapped it opens the card below. -->
+  <div class="m-peek" id="m-peek" role="button" tabindex="0" aria-controls="side-panel-content" aria-expanded="false" aria-label="Show this roof's details">
+    <span class="m-grab" aria-hidden="true"></span>
+    <div class="m-peek-body" id="m-sel-vals">
+      <div class="m-addr" id="m-sel-addr"></div>
+      <div class="m-peek-row">
+        <span class="m-power" id="m-sel-power">&ndash;</span>
+        <span class="m-energy" id="m-sel-energy">&ndash;</span>
+        <span class="m-save" id="m-sel-save" hidden></span>
+      </div>
+    </div>
+  </div>
   <!-- ONE CARD: the second column (the expanded view) is gone; its controls
        live in the card, collapsed. The button stays for the scripts, hidden. -->
   <button class="side-panel-close" id="side-panel-expand" hidden style="display:none" aria-hidden="true" tabindex="-1">&#8599;</button>
@@ -1569,38 +1640,19 @@
   <div class="share-note" id="share-note" role="status" hidden></div>
   <div id="side-panel-content"></div>
 </div>
-<button class="mobile-details-tab" id="mobile-details-tab">Building details &#9650;</button>
 
-<!-- Mobile chrome. Hidden entirely on desktop; the desktop dashboard is
-     hidden on mobile. Values are mirrored into these from the same
-     update paths so there is one source of truth per number. -->
-<div id="m-top">
-  <div class="m-box" id="m-box-all">
-    <div class="m-label">All buildings in view</div>
-    <div class="m-power" id="m-all-power">&ndash;</div>
-    <div class="m-energy" id="m-all-energy">&ndash;</div>
-  </div>
-  <div class="m-box" id="m-box-sel">
-    <div class="m-label">Selected building</div>
-    <div class="m-empty" id="m-sel-empty">No building selected</div>
-    <div id="m-sel-vals" style="display:none;">
-      <div class="m-addr" id="m-sel-addr"></div>
-      <div class="m-power" id="m-sel-power">&ndash;</div>
-      <div class="m-energy" id="m-sel-energy">&ndash;</div>
-    </div>
-  </div>
-</div>
+<!-- Phone controls. Hidden on desktop; the desktop dashboard is hidden on a
+     phone. Both drive the same state, so there is one source per number. -->
 <div id="zoom-hint">Zoom in to see panel layouts</div>
 <div id="m-bottom">
-  <div class="m-pillrow">
-    <button class="m-pill" id="m-details-btn" style="display:none;">Building details</button>
-    <button class="m-pill m-icon" id="m-settings-btn" aria-label="Settings">&#9881;</button>
-  </div>
-  <div class="m-modes">
+  <div class="m-modes" role="group" aria-label="Map view">
     <button class="toggle-btn" id="m-heatmap-btn">Heat Map</button>
     <button class="toggle-btn" id="m-layout-btn">Panel Layout</button>
   </div>
+  <button class="m-round" id="m-settings-btn" aria-label="Panel density" aria-controls="m-settings"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/></svg></button>
+  <button class="m-round" id="m-more-btn" aria-label="More: tools, assumptions, how this map is made" aria-controls="corner-actions" aria-expanded="false"><svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="19" cy="12" r="2.2"/></svg></button>
 </div>
+<div id="m-scrim" hidden></div>
 <div id="m-settings" class="m-sheet">
   <div class="m-sheet-head"><span id="m-settings-title">Settings</span>
     <button class="m-close" id="m-settings-close" aria-label="Close settings">&times;</button></div>
@@ -2755,13 +2807,8 @@ function selectBuilding(id) {
 }
 
 function clearSelection() {
-  const mse = document.getElementById("m-sel-empty");
-  if (mse) {
-    mse.style.display = "";
-    document.getElementById("m-sel-vals").style.display = "none";
-    document.getElementById("m-details-btn").style.display = "none";
-    document.getElementById("m-settings").classList.remove("open");
-  }
+  const mset = document.getElementById("m-settings");
+  if (mset) mset.classList.remove("open");
   selectedBuildingId = -1;
   selectedIds = [];
   selectedPropsById = {};
@@ -4949,9 +4996,141 @@ map.on("load", async () => {
   if (mHeat) {
     mHeat.addEventListener("click", () => setMode("heatmap"));
     mLayout.addEventListener("click", () => setMode("layout"));
-    document.getElementById("m-details-btn").addEventListener("click", () => {
-      document.getElementById("side-panel").classList.add("expanded");
+    // --- The roof sheet on a phone -------------------------------------
+    // Three resting heights: "peek" (the headline over the map, so the roof
+    // stays in view), "half" and "full". A tapped roof opens at peek; the
+    // handle is dragged or tapped to open it. `expanded` (half or full) is
+    // the class the CSS hides the bottom bar on.
+    const sheetEl = document.getElementById("side-panel");
+    const peekEl = document.getElementById("m-peek");
+    const phone = window.matchMedia("(max-width: 700px)");
+    const DETENTS = ["peek", "half", "full"];
+    const detentPx = (d) => {
+      const vh = window.innerHeight;
+      if (d === "peek") return peekEl.offsetHeight;
+      return Math.round(d === "half" ? vh * 0.56 : vh - 64);
+    };
+    // The selected roof stays in the part of the map the sheet leaves free.
+    const keepRoofInView = (sheetH) => {
+      const p = selectedBuildingProps;
+      if (!phone.matches || !p || !isFinite(p._sx)) return;
+      const pt = map.project([p._sx, p._sy]);
+      const top = 70, bottom = window.innerHeight - sheetH - 40;
+      const inX = pt.x >= 40 && pt.x <= window.innerWidth - 40;
+      if (bottom - top < 80 || (inX && pt.y >= top && pt.y <= bottom)) return;
+      map.easeTo({ center: [p._sx, p._sy], offset: [0, (top + bottom) / 2 - window.innerHeight / 2], duration: 300 });
+    };
+    const setDetent = (d) => {
+      if (!sheetEl.classList.contains("visible")) return;
+      sheetEl.dataset.detent = d;
+      sheetEl.classList.toggle("expanded", d !== "peek");
+      sheetEl.style.height = "";
+      peekEl.setAttribute("aria-expanded", String(d !== "peek"));
+      const h = detentPx(d);
+      document.body.style.setProperty("--m-sheet-h", (d === "peek" ? h : 0) + "px");
+      if (d !== "full") keepRoofInView(h);
+      // the card's chart is sized from its container
+      if (d !== "peek" && selectedPanelBuildingId !== -1) setTimeout(() => renderSeasonCurves(selectedPanelBuildingId), 280);
+    };
+    window.__setSheetDetent = setDetent;
+    // Selecting opens at peek; a second roof keeps the height the sheet is at.
+    const onSheetClass = () => {
+      const vis = sheetEl.classList.contains("visible");
+      if (vis && !sheetEl.dataset.detent) setDetent("peek");
+      if (!vis && sheetEl.dataset.detent) {
+        delete sheetEl.dataset.detent;
+        sheetEl.style.height = "";
+        document.body.style.setProperty("--m-sheet-h", "0px");
+      }
+    };
+    new MutationObserver(onSheetClass).observe(sheetEl, { attributes: true, attributeFilter: ["class"] });
+    // The headline saving is the card's own green-box figure, copied as text.
+    const saveEl = document.getElementById("m-sel-save");
+    const syncPeek = () => {
+      const v = sheetEl.querySelector("#bldg-saving .rs-v");
+      const behind = sheetEl.querySelector("#bldg-saving .roof-saving.behind");
+      const txt = v ? v.textContent.trim() : "";
+      saveEl.hidden = !txt;
+      saveEl.textContent = txt ? (behind ? txt : "Saves about " + txt) : "";
+      saveEl.classList.toggle("neg", !!behind);
+      if (sheetEl.dataset.detent === "peek") {
+        document.body.style.setProperty("--m-sheet-h", peekEl.offsetHeight + "px");
+      }
+    };
+    new MutationObserver(syncPeek).observe(document.getElementById("side-panel-content"),
+      { childList: true, subtree: true, characterData: true });
+    // Drag the handle: the sheet follows the finger and settles on the
+    // nearest height, or the next one in the direction of a quick flick.
+    let drag = null;
+    peekEl.addEventListener("pointerdown", (e) => {
+      if (!phone.matches) return;
+      drag = { y: e.clientY, h: sheetEl.getBoundingClientRect().height, moved: false, t: e.timeStamp, lastY: e.clientY, v: 0 };
+      peekEl.setPointerCapture(e.pointerId);
     });
+    peekEl.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      const dy = drag.y - e.clientY;
+      if (!drag.moved && Math.abs(dy) < 6) return;
+      if (!drag.moved) { drag.moved = true; sheetEl.classList.add("dragging"); sheetEl.classList.add("expanded"); }
+      const dt = Math.max(1, e.timeStamp - drag.t);
+      drag.v = (drag.lastY - e.clientY) / dt; drag.t = e.timeStamp; drag.lastY = e.clientY;
+      const h = Math.max(detentPx("peek"), Math.min(detentPx("full"), drag.h + dy));
+      sheetEl.style.height = h + "px";
+    });
+    const endDrag = (e) => {
+      if (!drag) return;
+      const d = drag; drag = null;
+      sheetEl.classList.remove("dragging");
+      const cur = sheetEl.dataset.detent || "peek";
+      if (!d.moved) {             // a tap: peek opens, an open sheet folds back
+        if (e.type === "pointerup") setDetent(cur === "peek" ? "half" : "peek");
+        return;
+      }
+      const h = sheetEl.getBoundingClientRect().height;
+      let best = DETENTS.reduce((a, b) => Math.abs(detentPx(b) - h) < Math.abs(detentPx(a) - h) ? b : a);
+      if (Math.abs(d.v) > 0.5) {  // px per ms
+        const i = DETENTS.indexOf(cur) + (d.v > 0 ? 1 : -1);
+        best = DETENTS[Math.max(0, Math.min(DETENTS.length - 1, i))];
+      }
+      setDetent(best);
+    };
+    peekEl.addEventListener("pointerup", endDrag);
+    peekEl.addEventListener("pointercancel", endDrag);
+    peekEl.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      setDetent(sheetEl.dataset.detent === "peek" ? "half" : "peek");
+    });
+    window.addEventListener("resize", () => { if (sheetEl.dataset.detent) setDetent(sheetEl.dataset.detent); });
+
+    // --- More: the corner buttons as a sheet on a phone -------------------
+    const moreBtn = document.getElementById("m-more-btn");
+    const corner = document.getElementById("corner-actions");
+    const scrim = document.getElementById("m-scrim");
+    const setMore = (open) => {
+      if (open) document.getElementById("advanced-menu").open = true;
+      document.body.classList.toggle("m-more", open);
+      scrim.hidden = !open;
+      moreBtn.setAttribute("aria-expanded", String(open));
+    };
+    moreBtn.addEventListener("click", () => { document.getElementById("m-settings").classList.remove("open"); setMore(true); });
+    document.getElementById("m-more-close").addEventListener("click", () => setMore(false));
+    scrim.addEventListener("click", () => setMore(false));
+    // Choosing anything in it closes it, so the map (or the dialog it opened) shows.
+    corner.addEventListener("click", (e) => {
+      if (!document.body.classList.contains("m-more")) return;
+      if (e.target.closest("button:not(.m-close), a")) setMore(false);
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") setMore(false); });
+    // A phone has no room for a folded search: the field is always open.
+    if (phone.matches) {
+      // The disclaimer rides in More, above its buttons.
+      corner.querySelector(".m-more-head").after(document.getElementById("layout-disclaimer"));
+      const ai = document.getElementById("addr-input");
+      ai.placeholder = "Search your address or town";
+      map.addControl(new maplibregl.GeolocateControl({
+        positionOptions: { enableHighAccuracy: true }, fitBoundsOptions: { maxZoom: 18 } }), "top-right");
+    }
     const sheet = document.getElementById("m-settings");
     const mSlider = document.getElementById("m-slider");
     const syncMobileSheet = () => {
@@ -6376,14 +6555,10 @@ map.on("load", async () => {
     // the desktop card shows, in every mode and for a multi-selection.
     const msv = el("m-sel-vals");
     if (msv && props) {
-      el("m-sel-empty").style.display = "none";
-      msv.style.display = "";
       el("m-sel-addr").textContent = props._label
         || props.address || `Building #${buildingId}`;
       el("m-sel-power").textContent = fmtPower(kwp);
       el("m-sel-energy").textContent = fmtEnergy(kwhYear);
-      const db = el("m-details-btn");
-      if (db) db.style.display = "";
     }
     renderSeasonCurves(buildingId);
   }
@@ -7412,9 +7587,6 @@ map.on("load", async () => {
     shareNote.hidden = false;
   });
 
-  document.getElementById("mobile-details-tab").addEventListener("click", () => {
-    document.getElementById("side-panel").classList.add("expanded");
-  });
   /* legend On/Off removed -- the mode toggles already own this */
   document.getElementById("toggle-panel-econ").addEventListener("click", () => {
     // No longer needs a selection: the bands apply to every building on
