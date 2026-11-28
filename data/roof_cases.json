@@ -1554,6 +1554,17 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 5372566,
+   "region": null,
+   "first_flagged": "2026-11-29",
+   "defect": "This building is not showing in 3D with imagery draped",
+   "quotes": [
+    "This building is not showing in 3D with imagery draped"
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }
