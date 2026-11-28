@@ -3,7 +3,7 @@
 FRONTEND_FILES = (
     "index.html", "rooftop-solar.html", "preview.html", "data-explorer.html",
     "pipeline.html",
-    "economics.js", "bill_tool.js", "panel_editor.js", "workings.js",
+    "economics.js", "bill_tool.js", "panel_editor.js", "context_menu.js", "workings.js",
     "generation.js", "sun_shadows.js", "buildings3d.js", "low_solar.js", "load_profiles.js",
     "video_export.js", "address_search.js", "investigate_layers.js",
     "map_layers.js", "map_layers.css", "pipeline_progress.js", "pipeline_tree.js",
