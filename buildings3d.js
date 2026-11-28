@@ -1402,8 +1402,8 @@
     const v = viewState();
     const lists = [];
     let nf = 0, ne = 0, np = 0;
-    // draped, the roofs show the photo: panels would cover what is being checked
-    if (v.overlay && v.mode === "layout" && !S.drape) {
+    // draped or not, the panels follow the page's own overlay switch
+    if (v.overlay && v.mode === "layout") {
       for (const r of b.recs) for (const p of panelList(r)) { lists.push([p, gOf(r), r]); nf += p.pos.length; ne += p.edge.length; np++; }
     }
     const pp = new Float32Array(nf), pc = new Float32Array(nf), pl = new Float32Array(ne), pn = new Float32Array(nf / 3 * 2);
@@ -1468,7 +1468,8 @@
   // step in the model where the photo shows one sheet of iron is wrong. The
   // geometry already sits where the photo shows the roof (the build moves it
   // by the measured lean), so straight down is the right projection for roofs;
-  // walls stay grey. The photo is one canvas of LINZ aerial tiles over the
+  // walls stay grey. The panels stay on, lying on the draped roof; the page's
+  // overlay switch hides them when the bare photo is wanted. The photo is one canvas of LINZ aerial tiles over the
   // ground in view, at the tile zoom that keeps it within DRAPE_PX on a side
   // (about the resolution the map itself shows), rebuilt when the view leaves
   // it; roofs outside it stay grey. The swap to a new canvas waits for its
@@ -1531,7 +1532,7 @@
       D.gen++; D.pending = null; D.cover = null;
       if (R) { const u = R.mat.mesh.uniforms; u.on.value = 0; if (u.map.value) { u.map.value.dispose(); u.map.value = null; } }
     } else drapeEnsure();
-    if (R) { mergePanels(); mergeSel(); }
+    if (R) mergeSel();
     return on;
   }
 
