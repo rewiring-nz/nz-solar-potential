@@ -566,8 +566,9 @@ STEPS: list[dict] = [
                  "{edge_setback_m} m from edges and ridges on a small face; a face that fits more than {edge_gap_small} "
                  "keeps {edge_gap_wide_m} m from the roof edge and {ridge_gap_wide_m} m from ridges, unless that keeps "
                  "under {edge_gap_keep_pct}% of its panels. Portrait unless landscape fits {landscape_pct}% more. "
-                 "A face pointing away from the sun with less than {sun_side_pct}% of the sunniest face's sun is left "
-                 "bare. Stray panels go: an array needs at least {min_array}.",
+                 "Every face where panels fit gets them. A face turned away from the sun, with less than "
+                 "{sun_side_pct}% of the sunniest face's sun, fills last, so it shows only at a higher density. "
+                 "Stray panels go: an array needs at least {min_array}.",
          "facts": [("Panel", "panel_w", " W"), ("Edge setback", "edge_setback_m", " m")],
          "code": ["src/panel_fitting.py::fit_panels_on_facet", "src/panel_fitting.py::enforce_arrays"],
          "stages": ["build_layout_geojson", "gate_panels"],
@@ -582,7 +583,7 @@ STEPS: list[dict] = [
                     "tests": ["tests/test_racking.py", "tests/test_installer_rules.py"], "judge": "layout"},
          "show": {"kind": "threshold", "ask": "A face away from the sun, with", "range": [0, 100, 1],
                   "unit": "% of the sunniest face's sun", "cuts": ["sun_side_pct"],
-                  "outcomes": ["is left bare", "gets panels"]}},
+                  "outcomes": ["fills last", "fills with the sunny side"]}},
         {"title": "Sunniest first",
          "text": "Panels are ranked by how much they make, so a smaller system takes the best spots. The "
                  "density slider fills in that order.",
