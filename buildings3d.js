@@ -1349,7 +1349,20 @@
     if (!R) return;
     let b = R.batches[R.batches.length - 1];
     for (const r of recs) {
-      if (S.drawn.has(r.bid)) continue;
+      if (S.drawn.has(r.bid)) {
+        // REBUILT WHILE DRAWN: a building is rebuilt when the pieces of its
+        // outline change, which happens when it was first built with one of
+        // its tiles still loading. The batch kept the first, partial record
+        // (a sliver of wall under a full eave line, 19 Camp St #5372566);
+        // the new record takes its place.
+        for (const x of R.batches) {
+          const i = x.recs.findIndex(o => o.bid === r.bid);
+          if (i < 0) continue;
+          if (x.recs[i] !== r) { x.tris += (r.tp.length - x.recs[i].tp.length) / 9; x.recs[i] = r; x.dirty = true; }
+          break;
+        }
+        continue;
+      }
       if (!b || b.tris > BATCH_TRIS) b = newBatch();
       b.recs.push(r); b.tris += r.tp.length / 9; b.dirty = true;
       S.drawn.add(r.bid);
