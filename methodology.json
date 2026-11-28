@@ -216,7 +216,7 @@
     },
     {
      "title": "Lining the data up",
-     "text": "The photo and the scan were taken in different years and lean differently. Each roof's lean is measured by matching the photos (up to 4 m), and an outline that sits off the scanned roof is slid onto it (up to 2 m) without changing its shape. A roof whose faces come from the scan's planes is laid over the map's photo directly: its lines are moved in proportion to their height until they sit on the edges the photo shows.",
+     "text": "The photo and the laser scan were taken in different years, and roofs lean in the photo. Each roof's lean is measured (up to 4 m) and its drawing moved onto the photo. An outline that sits off the scanned roof is slid onto it, up to 2 m, keeping its shape.",
      "facts": [
       {
        "label": "Largest lean looked for",
@@ -891,7 +891,7 @@
     },
     {
      "title": "Differences between towns",
-     "text": "A station measures one spot. How much sunnier or duller each town is than its station comes from ERA5, a global weather reanalysis (a weather model corrected by satellite and weather observations), in cells about 28 km north to south by 20 km east to west, averaged over 1991–2020. Only its differences between places are used, held between 0.85 and 1.15 of the station's figure; cells averaging over 800 m high are mountains, not towns, and are left out.",
+     "text": "Each town's sun is scaled from its station by ERA5, a global weather model, in cells about 28 by 20 km averaged over 1991–2020. Only the difference between places is used, kept within 0.85 to 1.15 of the station. Mountain cells over 800 m are left out.",
      "facts": [
       {
        "label": "ERA5 cell",
@@ -936,7 +936,7 @@
     },
     {
      "title": "What the sunlight data cannot see",
-     "text": "Cloud is a long-term monthly average for a place, the same every day of that month: a typical year, not this year. It is no finer than the station and the ERA5 cell, so it cannot see fog or inversion cloud that sits in one valley or town, such as winter morning fog at Wanaka or Cromwell. Where a town gets more of that than its station, its winter sun is overstated. Hills, trees and buildings are different: they are measured for every roof, from 8 m terrain and the laser scan (Shade, below).",
+     "text": "Cloud is a typical year: a monthly average, the same every day of the month. It cannot see fog that sits in one valley, such as winter mornings in Wanaka or Cromwell, so winter sun there may be overstated. Hills, trees and buildings are measured for every roof (see Shade).",
      "facts": [],
      "code": [
       "src/solar_model.py::solarview_calibrated_monthly_factors",
@@ -1565,7 +1565,7 @@
     },
     {
      "title": "The whole year, day by day",
-     "text": "The year chart has a different day for every day of the year. Each hour's use and solar follow a smooth curve through the year that keeps each season's average day exactly, and each day's sunlight follows a real year's weather at the roof (the last full year of the ERA-five record), rescaled so each season makes what the bills say. The battery carries its charge from one day to the next. Use does not follow the weather. The bills are still worked out on the four average days; the chart shows how far the day-by-day year's grid use differs from them.",
+     "text": "The year chart shows every day of the year. Use and solar follow a smooth curve that keeps each season's average day, and sunlight follows a real year's weather (the last full year of the ERA-five record), scaled to match the bills. The battery carries its charge from day to day. The bills themselves use the four average days.",
      "facts": [],
      "code": [
       "bill_tool.js::btYearHours",
@@ -1598,7 +1598,7 @@
     },
     {
      "title": "Power prices",
-     "text": "Home prices are the Electricity Authority's latest for Queenstown (Aurora Energy) (2026-05): 33.55c a kWh and $2.02 a day for a standard-use home, incl. GST. The one price is split into 49c in peak hours and 25c off-peak, so a typical home pays about the same average. Areas on another network use its prices: Central Otago (Aurora Energy) 40.69c and $1.99 a day; Southland (The Power Company) 31.28c and $3.38 a day. Businesses pay energy prices, 22c peak and 12c off-peak; their network and connection charges are a separate bill that solar does not change. Exported solar earns 12c a kWh in the day and 23c at peak in the first year (retailer buy-back rates). The prices are refreshed each month.",
+     "text": "Home prices are the Electricity Authority's latest for Queenstown (Aurora Energy) (2026-05): 33.55c a kWh plus $2.02 a day incl. GST, split into 49c peak and 25c off-peak. Other networks use their own: Central Otago (Aurora Energy) 40.69c and $1.99 a day; Southland (The Power Company) 31.28c and $3.38 a day. Businesses pay 22c peak and 12c off-peak for energy; solar does not change their network charges. Exported solar earns 12c a kWh (23c at peak). Prices update monthly.",
      "facts": [
       {
        "label": "EA price",
@@ -1699,7 +1699,7 @@
     },
     {
      "title": "Net saving with a loan",
-     "text": "The green box: an average year over the loan, in today's dollars. Bill savings, less the repayments on a loan for the system (and battery) at 5.5% over 30 years. Replacements are added to the loan when they fall due and repaid with interest by its end: the inverter in year 16, and a battery in year 15 at 70% of today's price. Paid upfront, they are paid in cash in their year. The repayment is fixed, so 2.0% inflation makes it smaller in today's dollars each year.",
+     "text": "The green box: an average year over the loan, in today's dollars. Bill savings, less repayments on a loan at 5.5% over 30 years. Replacements join the loan when due: the inverter in year 16, a battery in year 15 at 70% of today's price. The repayment is fixed, so 2.0% inflation shrinks it each year in today's dollars.",
      "facts": [
       {
        "label": "Loan rate",
