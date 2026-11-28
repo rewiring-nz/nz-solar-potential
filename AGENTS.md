@@ -344,6 +344,15 @@ figure for the same thing. Code enforces this:
   "<their words>"`. With every version shown or published, send
   `tools/cases_sheet.py` before/after sheets of every case (one large image
   per roof), fixed or not, before asking about publishing.
+- **The public roof benchmark** (`tools/roof_benchmark.py`, served from
+  `gs://solar-potential-map-tiles/benchmark/roof-lines/<version>/`, outside
+  the `v<N>/` folders that publishing prunes) holds the 168 hand-drawn
+  line-set roofs as tiles, the folds, the rebuilt reference faces and the
+  J reader's unseen-roof maps. `fetch` plus `SOLAR_LINE_STRAIGHT=1
+  tools/roof_ledger.py round` reproduces round 0 (13 of 100 right). `pack`
+  refuses an archive that holds a held-back roof. Re-pack as a new version
+  when the line set, folds or reference faces change, and never overwrite
+  a published version.
 - **Contributor workflows** are Claude Code project skills in
   `.claude/skills/` (`onboard`, `mark-roofs`, `blind-review`, `roof-cases`,
   `roof-method-change`), summarised for people in `CONTRIBUTING.md`.

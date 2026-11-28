@@ -46,6 +46,51 @@ Before a full build, also run the build's own code on a sample with the
 change off and on (`tools/layout_ab.py`, each change behind a `SOLAR_*`
 switch) and score both with `tools/layout_health.py`.
 
+## Without cloud access: the public benchmark
+
+`tools/roof_benchmark.py fetch` downloads the 168 hand-drawn roofs as
+model-ready tiles (photo plus LiDAR), the five folds, the faces the ledger
+scores against, and the current reader's unseen-roof maps (about 190 MB,
+public, no account needed). The 30 held-back roofs are not in it.
+
+```bash
+python tools/roof_benchmark.py fetch
+SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round baseline data/line_set/heldout_J
+# expect: all 100 right 13, outline 32, lines 37, faces 24
+```
+
+That baseline is what a change has to beat. To score your own method,
+write one `<id>.npz` per roof holding `maps` (uint8, 8 x 384 x 384, in the
+order of `tools/line_targets.py`), each roof read by a model that never saw
+it (its fold in `data/line_set/folds.json`), then:
+
+```bash
+SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round mine <your maps dir>
+python tools/roof_ledger.py diff baseline mine
+python tools/experiments/roof_compare.py score <your maps dir> regions_own mine.json   # paired, per roof
+```
+
+To retrain the current reader, add `--training` to the fetch (another
+540 MB of paid photo readings), then:
+
+```bash
+for k in 0 1 2 3 4; do
+  python tools/train_roof_lines.py data/line_set/typed_sharp --train vision --val hand \
+    --folds 5 --fold $k --fold-file data/line_set/folds.json --repeat-val-kind 3 \
+    --epochs 16 --out runs/X_fold$k.pt
+done
+SOLAR_LINES_SET=data/line_set/typed_sharp SOLAR_LINES_FOLDS=data/line_set/folds.json \
+  python tools/experiments/heldout_maps.py runs/X_fold{}.pt data/line_set/heldout_X
+```
+
+These flags reproduce the logged counts of the baseline's fold 0 (1,115
+training roofs, 35 validation, 16 epochs), but the full five-fold recipe
+has not been re-run from the bundle. A fold takes about 85 minutes on an
+Apple-silicon Mac. The encoder is DINOv2 ViT-S/14, loaded from the local
+torch hub cache (`~/.cache/torch/hub/facebookresearch_dinov2_main` and
+`checkpoints/dinov2_vits14_pretrain.pth`). Fetch it once with
+`torch.hub.load("facebookresearch/dinov2", "dinov2_vits14")`.
+
 ## Rules
 
 - Hand-drawn markup always wins over fitted geometry.

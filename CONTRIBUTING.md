@@ -12,6 +12,7 @@ can help with either, starting from a link.
 | Judge roof drawings | A review link from a maintainer | Pick the better side for each aspect, then **Copy my answers** |
 | Report a roof that looks wrong | The [map](https://rewiring-nz.github.io/nz-solar-potential/) | Open an issue labelled `roof-case` with the building id, address and what is wrong |
 | Change the code | A clone, and [local setup](docs/data-maintainers/local-setup.md) | [Docs index](docs/index.md), [AGENTS.md](AGENTS.md), then an issue on the [project board](https://github.com/orgs/rewiring-nz/projects/5) (`good first issue`, `help wanted`) |
+| Test a new way of reading roofs | A clone, and no cloud access | `python tools/roof_benchmark.py fetch`: the 168 hand-drawn roofs as photo and LiDAR tiles plus the current reader's baseline (public, ~190 MB). Skill `roof-method-change` |
 | Build or publish areas | Access to the shared Google Cloud project | [Team access](docs/data-maintainers/team-access.md) |
 
 ## Working with Claude Code

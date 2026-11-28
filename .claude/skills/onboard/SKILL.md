@@ -20,7 +20,7 @@ Ask two short questions, then give one path. Don't recite the whole repo.
 | Mark up roofs | A link | skill `mark-roofs`: the live `mark_roofs.html`; download labels, then send the file or open a PR |
 | Judge roof drawings | A link to a review page | Nothing to set up. Whoever runs the review uses skill `blind-review` |
 | Report a wrong roof | A link to the map | skill `roof-cases`, or an issue labelled `roof-case` with the building id, address and what is wrong |
-| Change how roofs are read | Clone, local setup, one locally built area | skill `roof-method-change`, then `blind-review` |
+| Change how roofs are read | Clone and local setup. `tools/roof_benchmark.py fetch` gives the scored roofs without cloud access | skill `roof-method-change`, then `blind-review` |
 | Map page, bills, economics | Clone and local setup | `docs/developers/architecture.md`, `AGENTS.md` "Every number shows its workings" |
 | Build or publish areas | Clone plus the Google Group | `docs/data-maintainers/team-access.md`, then the cloud quickstart |
 
@@ -42,7 +42,9 @@ Ask two short questions, then give one path. Don't recite the whole repo.
 
 A cloud session (claude.ai/code) has the repo but no `data/` inputs, no
 LiDAR and no cloud access. Use it for code changes checked by the tests,
-and for ingesting a labels file. Building, fetching, rendering and
+for ingesting a labels file, and for scoring on the public benchmark
+(`tools/roof_benchmark.py fetch`, about 190 MB), if the environment's
+network settings allow downloads from storage.googleapis.com. Building, fetching, rendering and
 deploying run on a machine that has the data.
 
 ## Before their first PR
