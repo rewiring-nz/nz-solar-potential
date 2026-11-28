@@ -642,6 +642,15 @@ figure for the same thing. Code enforces this:
   face's `sh`), so `generation.js` prices it like any other. Edits are kept
   per roof until the page reloads and stay on the card while that roof is
   open; nothing is written back to the build.
+- The map's right-click menu (long-press on touch, `context_menu.js`) offers
+  Remove panels from this face (every panel whose centre is on the face under
+  the pointer, a face being the facets of one tilt/direction bin), Remove
+  panels in an area (a dragged box), and add/remove one panel. Each opens the
+  roof in the editor without zooming and acts through its delete/add paths
+  (`PanelEditor.removeFaceAt` / `clearArea` / `removeAt` / `addAt`), so it is
+  one Cmd/Ctrl-Z step and the card and pills reprice through `GEN`. Its 3D,
+  Individual panel economics and Savings ($) items click the existing
+  buttons. MapLibre already suppresses the browser's menu over the map only.
 - The search box matches with `address_search.js` (rules in its header;
   `tests/test_address_search.js`): normalised words in any order, street
   abbreviations and macrons folded, a town word optional on labels without

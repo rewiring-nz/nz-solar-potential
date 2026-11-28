@@ -23,6 +23,7 @@
 <!-- Hand-editing a roof's panels. Loads after economics.js and wires
      itself only once the map exists (see the _wire call after style load). -->
 <script src="panel_editor.js"></script>
+<script src="context_menu.js"></script>
 <script src="sun_shadows.js"></script>
 <script src="buildings3d.js"></script>
 <script src="low_solar.js"></script>
@@ -674,6 +675,20 @@
   #panel-edit-bar button:hover:not(:disabled) { background:#2f3841; }
   #panel-edit-bar button.on, #panel-edit-bar button.primary { background:#147a3a; border-color:#1b9e4b; color:#fff; }
   #panel-edit-bar button.primary:hover { background:#11692f; }
+  /* right-click / long-press menu (context_menu.js) */
+  #map-context-menu { position:fixed; z-index:40; min-width:230px; padding:4px;
+    background:var(--surface); color:var(--ink); border:1px solid var(--line);
+    border-radius:7px; box-shadow:0 6px 22px rgba(0,0,0,.45); font-size:var(--fs-body); }
+  #map-context-menu button { display:flex; align-items:center; gap:6px; width:100%;
+    background:none; border:0; border-radius:4px; color:inherit; font:inherit;
+    padding:7px 10px 7px 4px; text-align:left; cursor:pointer; }
+  #map-context-menu button:hover, #map-context-menu button:focus-visible { background:var(--surface-2); outline:none; }
+  #map-context-menu button:focus-visible { box-shadow:inset 0 0 0 1px var(--accent); }
+  #map-context-menu .mcm-tick { width:16px; text-align:center; color:var(--accent); font-weight:700; }
+  #map-context-menu .mcm-label { flex:1; }
+  #map-context-menu .mcm-hint { color:var(--ink-3); font-size:var(--fs-meta); }
+  #map-context-menu .mcm-sep { height:1px; background:var(--line); margin:4px 6px; }
+  @media (pointer: coarse) { #map-context-menu button { padding:11px 12px 11px 6px; } }
   #pe-box { position:absolute; z-index:6; pointer-events:none; border:1.5px dashed #ffd400;
     background:rgba(255,212,0,.12); }
   #panel-edit-bar button:disabled { opacity:.45; cursor:default; }
@@ -5456,6 +5471,7 @@ map.on("load", async () => {
   map.setPaintProperty("live-panels-outline", "line-width",
     ["case", ["==", ["get", "_selected"], 1], 2.4, 1]);
   if (window.PanelEditor && window.PanelEditor._wire) window.PanelEditor._wire();
+  if (window.MapContextMenu) window.MapContextMenu._wire();
   if (window.InvestigateLayers) window.InvestigateLayers.wire(map);
 
   layoutReady = true;
@@ -7218,10 +7234,18 @@ map.on("load", async () => {
     showBuildingPanel(merged, lngLat, selectedIds.map(i => selectedGeomById[i]).filter(Boolean));
   }
 
-  map.on("click", "buildings-fill", (e) => {
-    const p = e.features[0].properties;
-    const geom = e.features[0].geometry;
-    const ev = e.originalEvent || {};
+  map.on("click", "buildings-fill", (e) => pickBuilding(e.features[0], e.lngLat, e.originalEvent || {}));
+  // The right-click menu (context_menu.js) opens the roof under the pointer
+  // exactly as a plain click there would.
+  window.__openBuildingAt = (point) => {
+    const f = map.queryRenderedFeatures([point.x, point.y], { layers: ["buildings-fill"] })[0];
+    if (!f) return null;
+    pickBuilding(f, map.unproject([point.x, point.y]), {});
+    return f.properties.building_id;
+  };
+  function pickBuilding(feature, lngLat, ev) {
+    const p = feature.properties;
+    const geom = feature.geometry;
     // Editing panels (panel_editor.js): clicks on the open roof are the
     // editor's, and shift means "several panels", not "several buildings".
     const editing = window.PanelEditor && window.PanelEditor.modeOn();
@@ -7243,8 +7267,8 @@ map.on("load", async () => {
       selectedPropsById[p.building_id] = p;
       selectedGeomById[p.building_id] = geom;
     }
-    openSelection(e.lngLat);
-  });
+    openSelection(lngLat);
+  }
 
   document.getElementById("side-panel-expand").addEventListener("click", () => {
     setPanelCompact(!document.getElementById("side-panel").classList.contains("compact"));
