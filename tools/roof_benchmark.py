@@ -154,9 +154,10 @@ def download(url, dest):
         for block in iter(lambda: r.read(1 << 20), b""):
             f.write(block)
             done += len(block)
-            if total:
+            # a running counter on a terminal; in a log, one line per file
+            if total and sys.stdout.isatty():
                 print(f"\r  {dest.name}: {done / 1e6:.0f} of {total / 1e6:.0f} MB", end="", flush=True)
-    print()
+    print(f"  {dest.name}: {done / 1e6:.0f} MB" if not sys.stdout.isatty() else "")
 
 
 def cmd_fetch(a):
@@ -176,6 +177,10 @@ def cmd_fetch(a):
                 sys.exit(f"{part['file']}: checksum mismatch; download removed, nothing extracted")
         safe_extract(arc, ROOT)
         print(f"  {name}: {part['roofs']} roofs -> {', '.join(part['paths'])}")
+    try:
+        import skimage  # noqa: F401 -- the ledger's scorer and src/line_graph.py need it
+    except ImportError:
+        print("scikit-image is not installed and the ledger needs it: pip install -r requirements.txt")
     print("ready. Try:  SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round baseline data/line_set/heldout_J")
     print("expect:      all 100 right 13, outline 32, lines 37, faces 24")
 

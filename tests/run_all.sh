@@ -107,6 +107,7 @@ run "output contract"       $PY tests/test_output_contract.py
 run "deploy gate"           $PY tests/test_predeploy_gate.py
 run "markup benchmark sets" $PY tests/test_markup_benchmark.py
 run "case register"         $PY tests/test_cases.py
+run "roof edge straightening" $PY tests/test_line_graph.py
 run "quickstart reporting"   $PY tests/test_quickstart_reporting.py
 run "local task queue"       $PY tests/test_local_queue.py
 run "region ids, LINZ localities" $PY tests/test_region_ids.py

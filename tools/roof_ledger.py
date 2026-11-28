@@ -23,6 +23,12 @@ never in the 100.
     roof_ledger.py round <label> <maps dir>   -> data/roof100/<label>.json, data/preview/roof100/<label>.html
         (SOLAR_LINE_* switches from the environment; the reader's own roof edge)
     roof_ledger.py diff <label a> <label b>   roofs that changed state
+    roof_ledger.py ceiling <label>            a round on the drawn lines themselves: each roof's
+        training targets (the `target` of its tile) fed in as if the reader had read them
+        perfectly. What is wrong in that round is lost by the maps-to-faces step
+        (src/line_graph.py) or by the reference, not by the reader, and needs no model to
+        work on. With SOLAR_LINE_STRAIGHT=1 on the public benchmark's tiles: 51 of 100
+        (outline 74, lines 70, faces 59).
 """
 import json, os, subprocess, sys
 from pathlib import Path
@@ -75,6 +81,14 @@ def round_(label, maps):
     write_page(label, led)
 
 
+def ceiling(label):
+    import numpy as np
+    maps = ROOT / f"data/line_set/ceiling_maps"; maps.mkdir(parents=True, exist_ok=True)
+    for f in sorted((ROOT / "data/line_set/typed_sharp/hand").glob("*.npz")):
+        np.savez_compressed(maps / f.name, maps=np.load(f)["target"].transpose(2, 0, 1).astype(np.uint8) * 255)
+    round_(label, str(maps))
+
+
 def write_page(label, led):
     """One self-contained page (the tiles are inside it: a viewer that opens the file alone still shows them)."""
     import base64
@@ -113,4 +127,4 @@ def diff(a, b):
 
 
 if __name__ == "__main__":
-    {"pick": pick, "round": round_, "diff": diff, "page": page}[sys.argv[1]](*sys.argv[2:])
+    {"pick": pick, "round": round_, "diff": diff, "page": page, "ceiling": ceiling}[sys.argv[1]](*sys.argv[2:])

@@ -477,6 +477,49 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **The maps-to-faces step on perfect input: where the outline is lost (28 Nov).**
+  Run on the public benchmark alone, no VM (`tools/roof_ledger.py ceiling
+  <label>` feeds each roof's drawn targets in as the reading; round 0 and
+  round 1 reproduce there exactly, 13 and 15 of 100). The benchmark's
+  targets give a ceiling of 51 of 100 (outline 74, lines 70, faces 59)
+  with straight lines on. The outline, stage by stage on the 100: the roof
+  map's own contour is the drawn edge on 91 (of the other 9, one roof,
+  4739261, has an empty roof target and 8 differ from the reference:
+  4719759, 5372219, 5371107, 5371176, 5372585, 4735249, 4735316, 5372566);
+  after `straighten` 84; after the faces step 73.
+  - *The faces step moves the edge it was given* on 11 roofs;
+    `SOLAR_ST_KEEP_EDGE=1` (already used in round 2) leaves 1 (4747530).
+  - *`straighten` squares up edges that are not square.* It turns every
+    edge within 15 degrees of the main direction onto it whatever its
+    length, which moved 7 correct outlines by 1.1 to 4.8 m (5370347: a
+    roof with sides at 68 and 62 degrees). New switch
+    `SOLAR_LINE_OUTLINE_SNAP_MOVE=<px>` (off by default): an edge is turned
+    only if that moves its ends by this much or less. 3, 4, 6 and 8 px give
+    the same result: 87 of the 91 after `straighten`.
+  - Both switches at the ceiling: right 51 -> 58, outline 74 -> 87 (lines
+    70 -> 69, faces 59, invented lines on 2 -> 7 roofs).
+  - **On real readings the snap rule changes nothing** (all 168 unseen
+    roofs, J folds, plane check on, reader's own edge, off against 4 px):
+    outline right 45 -> 45 (one gained, one lost), face IoU +0.001
+    [-0.000, +0.001], line F +0.002; on the 100, right 15 -> 15. The
+    reader's soft edge, not the straightening, is what loses the outline
+    there, which is what round 2's slid surveyed outline addresses. So the
+    rule is correct on a correct edge and stays a switch until it is tried
+    with the slid outline (`ROOF100_EDGE=regions_fit`), which needs the
+    surveyed outlines.
+  - *Also seen:* `straighten` reads the main direction off one-degree bins
+    at their centres, so a square edge is itself turned by up to half a
+    degree (1.4 px on a 300 px edge). Not changed.
+  - **The public benchmark cannot reproduce round 2**: `regions_fit` reads
+    the surveyed outlines from `data/regions/*/building_outlines.geojson`,
+    which the archives do not hold. Next pack (a new version, never over
+    v1): add the 168 roofs' surveyed outlines as one small file and have
+    `tools/experiments/roof_compare.py` read it.
+  - `scikit-image` was in no requirements file though `src/line_graph.py`,
+    `src/face_regions.py` and the ledger import it; added to
+    `requirements.txt`. The lock still lacks it (and torch): freeze both
+    from the VM's venv.
+
 - **Candidate B2 gate result (25 Nov).** B1's switches plus the strip rule
   (3 m slope limit, quarter-of-roof share; 83e8be5d), four Queenstown areas.
   Gate FAILED, not published: zeroed 4 (B1: 9; #4751092, #4722654,

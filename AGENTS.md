@@ -361,7 +361,9 @@ figure for the same thing. Code enforces this:
   the `v<N>/` folders that publishing prunes) holds the 168 hand-drawn
   line-set roofs as tiles, the folds, the rebuilt reference faces and the
   J reader's unseen-roof maps. `fetch` plus `SOLAR_LINE_STRAIGHT=1
-  tools/roof_ledger.py round` reproduces round 0 (13 of 100 right). `pack`
+  tools/roof_ledger.py round` reproduces round 0 (13 of 100 right), and
+  `tools/roof_ledger.py ceiling` scores the maps-to-faces step on the drawn
+  lines themselves (51 of 100). `pack`
   refuses an archive that holds a held-back roof. Re-pack as a new version
   when the line set, folds or reference faces change, and never overwrite
   a published version.

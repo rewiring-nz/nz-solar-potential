@@ -60,6 +60,12 @@ SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round baseline data/line_set/h
 # expect: all 100 right 13, outline 32, lines 37, faces 24
 ```
 
+`python tools/roof_ledger.py ceiling <label>` runs the same round on the
+drawn lines themselves, fed in as a perfect reading (51 of 100 with
+`SOLAR_LINE_STRAIGHT=1`). A roof wrong there is lost by the maps-to-faces
+step (`src/line_graph.py`), not by the reader, and can be worked on without
+a model.
+
 That baseline is what a change has to beat. To score your own method,
 write one `<id>.npz` per roof holding `maps` (uint8, 8 x 384 x 384, in the
 order of `tools/line_targets.py`), each roof read by a model that never saw

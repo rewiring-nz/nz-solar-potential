@@ -36,6 +36,12 @@ EXTEND_PX, EXTEND_SHARE = 24.0, 0.35
 KINDS = ("ridge", "valley", "cliff")
 STRAIGHTEN = os.environ.get("SOLAR_LINE_OUTLINE_STRAIGHT", "1") == "1"
 STRAIGHT_MAX_MOVE_PX = float(os.environ.get("SOLAR_LINE_OUTLINE_MOVE", "1e9"))     # the straightened edge may lie this far from the edge it was fitted to
+# An edge is turned onto a main direction only if that moves its ends this
+# far or less. The angle alone (STRAIGHT_SNAP_DEG) treats a 12 m edge lying
+# 10 degrees off the main direction like a wobbling 1 m one, and turning the
+# long one about its middle moves its ends by a metre: its direction is not
+# in doubt, the roof is not square there.
+STRAIGHT_SNAP_MOVE_PX = float(os.environ.get("SOLAR_LINE_OUTLINE_SNAP_MOVE", "1e9"))
 EDGE_BAND_PX = 8
 
 
@@ -187,7 +193,7 @@ def straighten(poly, tol=STRAIGHT_SIMPLIFY_PX):
         g = ang[i]
         for t in (dom, dom + 90.0):
             diff = abs((g - t + 90.0) % 180.0 - 90.0)
-            if diff <= STRAIGHT_SNAP_DEG:
+            if diff <= STRAIGHT_SNAP_DEG and 0.5 * ln[i] * np.sin(np.radians(diff)) <= STRAIGHT_SNAP_MOVE_PX:
                 g = t % 180.0
                 break
         if g not in (dom % 180.0, (dom + 90.0) % 180.0) and ln[i] < STRAIGHT_DROP_PX:
