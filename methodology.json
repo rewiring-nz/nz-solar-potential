@@ -506,6 +506,12 @@
      "fails": {
       "cases": [
        {
+        "id": 4735237,
+        "region": "pilot",
+        "defect": "24 Beach St: lots of badly placed panels, from panels over ridges to panels over obstructi",
+        "status": "wrong"
+       },
+       {
         "id": 4725580,
         "region": "pilot",
         "defect": "12 Stanley St: complex pyramid roof, lines misaligned",
@@ -516,12 +522,6 @@
         "region": "pilot",
         "defect": "valley lines missing from the preview",
         "status": "needs_verdict"
-       },
-       {
-        "id": 4735237,
-        "region": "pilot",
-        "defect": "24 Beach St: lots of badly placed panels, from panels over ridges to panels over obstructi",
-        "status": "open"
        },
        {
         "id": 4735274,
@@ -536,13 +536,13 @@
         "status": "open"
        },
        {
-        "id": 5372604,
-        "region": "pilot",
-        "defect": "1 Ballarat St: panels over obstructions the map does not mark; lines miss the ridges and v",
-        "status": "needs_verdict"
+        "id": 5371119,
+        "region": null,
+        "defect": "The 3D is failing compared to the actual roof. The roof ridges don't even join in 3D, even",
+        "status": "open"
        }
       ],
-      "cases_total": 6,
+      "cases_total": 7,
       "labels": [
        "geometry"
       ],
@@ -1192,6 +1192,12 @@
      "fails": {
       "cases": [
        {
+        "id": 4735237,
+        "region": "pilot",
+        "defect": "24 Beach St: lots of badly placed panels, from panels over ridges to panels over obstructi",
+        "status": "wrong"
+       },
+       {
         "id": 4725584,
         "region": "pilot",
         "defect": "32 Frankton Road: a very disorganised layout. The underlying roof is simple and straight, ",
@@ -1220,15 +1226,9 @@
         "region": "frankton_arm",
         "defect": "15H Sunrise Lane: panels overlapping the ridge line",
         "status": "open"
-       },
-       {
-        "id": 4729452,
-        "region": "frankton_arm",
-        "defect": "11 Sunrise Lane: lone row of panels in the wrong orientation where a better array would fit",
-        "status": "open"
        }
       ],
-      "cases_total": 26,
+      "cases_total": 27,
       "labels": [
        "geometry",
        "roof-case"
@@ -1924,7 +1924,7 @@
    ]
   }
  },
- "cases_total": 72,
+ "cases_total": 73,
  "sources": [
   {
    "id": 51768,
