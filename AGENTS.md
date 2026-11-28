@@ -500,7 +500,15 @@ figure for the same thing. Code enforces this:
   is set (on in this deployment) or with `?SOLAR_OBST_TOP_DSM=1`. It reads
   every height at the building's LiDAR position, taking off the photo lean
   (`img_dx`/`img_dy`) the geometry was moved by; `?SOLAR_LEAN_HEIGHTS=0` or
-  `SITE.leanHeights = false` turns that off.
+  `SITE.leanHeights = false` turns that off. A tile face is drawn as
+  a plane in 3D only where 70% of the DSM samples under it lie within 0.3 m
+  of the plane (`FIT` in `buildings3d.js`); a face that fails, any roof area
+  no face covers and any building without faces is drawn as the denoised DSM
+  surface. `?SOLAR_3D_ROOF=faces` draws every face regardless, `=lidar` draws
+  the survey everywhere; `Buildings3D.fitAll()` reports each drawn roof's
+  distance from the DSM. The camera button under 3D
+  (`Buildings3D.setDrape`) drapes the LINZ aerial photo over the 3D roofs
+  and hides the panels, for checking the drawn shape against the photo.
 - Two prepare steps in `src/build_plan.py` (every engine), both on by default
   (`=0` turns either off). `SOLAR_OUTLINE_FIT`: `src/outline_fit.py` slides an outline that is
   clearly offset from the roof the LiDAR sees onto it (writes
