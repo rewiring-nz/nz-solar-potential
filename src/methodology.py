@@ -762,6 +762,7 @@ JUDGES: dict = {
         "run": ["SOLAR_X=0 python tools/layout_ab.py pilot --n 200 --out off.json",
                 "python tools/layout_ab.py pilot --n 200 --out on.json",
                 "python tools/layout_health.py pilot --worst 40",
+                "python tools/predeploy_check.py",
                 "python tools/face_area_check.py --before <old layouts> pilot"],
         "files": ["data/roof_cases.json"],
     },

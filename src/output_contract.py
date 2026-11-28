@@ -98,6 +98,11 @@ CELL_REQUIRED = ["n", "n_est", "panel_count", "fitted_kwp", "fitted_kwh", "area"
 # summary.json: what the deploy gate, status and combine read.
 SUMMARY_REQUIRED = ["region", "n", "n_est", "panel_count", "kwp", "kwh", "ladder",
                     "by_type", "centroid", "assumptions", "model", "contract", "workings"]
+# Optional, for the deploy gate (tools/predeploy_check.py): per building, the
+# roof-face plan area in m2 and the reason a roof has no estimate. A summary
+# emitted before these existed lacks both, and the gate then says it could
+# not compare them rather than reporting nothing lost.
+SUMMARY_OPTIONAL = ["face_m2", "withheld"]
 
 # addresses.json: [[label, lon, lat, building_id], ...]
 ADDRESS_ROW_LEN = 4

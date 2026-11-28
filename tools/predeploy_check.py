@@ -29,6 +29,8 @@ WHAT IS FLAGGED, worst first:
              Proportional alone flags every small shed; absolute alone flags
              every large roof.
   WITHHELD   newly carries a no_estimate_reason having been estimated before.
+  LOST FACE  kept its estimate but lost more than FACE_DROP_FRAC of its
+             roof-face area (from over FACE_MIN_M2): a face dropped or cut.
 
 A drop is not automatically wrong -- better geometry legitimately removes
 panels that were overlapping a ridge: on some faces better geometry adds
@@ -59,6 +61,61 @@ DROP_FRAC = 0.30    # lost this share of its panels...
 DROP_MIN = 20       # ...and at least this many
 GONE_MAX = 25       # buildings with panels live may vanish from the new build
 TOTAL_DROP_FRAC = 0.05  # a fall in the district's panels past this fails
+FACE_DROP_FRAC = 0.08   # a building's roof-face area fell by this share...
+FACE_MIN_M2 = 20.0      # ...from at least this much (tools/face_area_check.py)
+
+
+def _summary_files(folder):
+    """[(region id, path)] for every region summary under `folder`.
+
+    A LINZ locality region is <council>/<town>/<suburb> and its summary is
+    nested the same way (src/combine_regions.py), so a flat *.json glob saw
+    only the legacy bbox regions and listed every locality as missing."""
+    folder = Path(folder)
+    if not folder.is_dir():
+        return []
+    return sorted((sp.relative_to(folder).with_suffix("").as_posix(), sp)
+                  for sp in folder.rglob("*.json"))
+
+
+def _from_summary(doc, into):
+    """One region summary's buildings into `into` ({id: properties}). Returns
+    whether the summary carries face areas and withheld reasons (emitted
+    since src/emit_region.py wrote them)."""
+    for b, (panels, kwh) in doc.get("ladder", {}).items():
+        into[int(b)] = {"panel_count": panels, "fill_panels_100": panels,
+                        "ac_kwh_year": kwh, "building_id": int(b)}
+    for b, m2 in (doc.get("face_m2") or {}).items():
+        if int(b) in into:
+            into[int(b)]["face_m2"] = m2
+    for b, why in (doc.get("withheld") or {}).items():
+        if int(b) in into:
+            into[int(b)]["no_estimate_reason"] = why
+    return "face_m2" in doc, "withheld" in doc
+
+
+def face_area_lost(live, new, skip=()):
+    """Buildings whose roof-face area fell between the builds: [(id, before
+    m2, after m2)], largest loss first.
+
+    THE SEGMENTATION READS THE SAME ROOF, so a building's total face area
+    should barely move whatever the layout code does. v51's worst bug -- a
+    face split at a narrow neck and the smaller piece dropped, 230 m2 of
+    12/16 Kent Street gone -- showed as a panel drop among many, and plainly
+    as lost face area. Only buildings with an area in BOTH builds are
+    compared: a summary emitted before face areas were recorded has none, and
+    a roof that lost its whole estimate is already under ZEROED or WITHHELD
+    (`skip`)."""
+    out = []
+    for b in set(live) & set(new):
+        if b in skip:
+            continue
+        before, after = live[b].get("face_m2"), new[b].get("face_m2")
+        if before is None or after is None:
+            continue
+        if before > FACE_MIN_M2 and after < (1 - FACE_DROP_FRAC) * before:
+            out.append((b, before, after))
+    return sorted(out, key=lambda r: r[2] - r[1])
 
 
 def _panels(p):
@@ -120,15 +177,16 @@ def _live_from_summaries(site):
             regions = json.loads(r.read().decode()).get("regions") or []
     except Exception:
         return None
-    live = {}
+    live, no_face = {}, []
     for name in regions:
         with urllib.request.urlopen(f"{base}data/summaries/{name}.json", timeout=60) as r:
             doc = json.loads(r.read().decode())
-        for b, (panels, kwh) in doc.get("ladder", {}).items():
-            live[int(b)] = {"panel_count": panels, "fill_panels_100": panels,
-                            "ac_kwh_year": kwh, "building_id": int(b)}
+        has_face, has_why = _from_summary(doc, live)
+        if not has_face:
+            no_face.append(name)
     print(f"  live: {len(live):,} buildings from {len(regions)} region summaries at {base}")
     _live_from_summaries.regions = list(regions)
+    _live_from_summaries.no_face = no_face
     return live or None
 
 
@@ -143,7 +201,7 @@ def main():
 
     newp = Path(a.new)
     summaries = ROOT / "data" / "summaries"
-    if not newp.exists() and not summaries.is_dir():
+    if not newp.exists() and not _summary_files(summaries):
         print(f"no build at {newp} and no {summaries}")
         return 2
     print(f"fetching the live build from {a.live_url.split('/data/')[0]} ...")
@@ -162,23 +220,32 @@ def main():
     # Each carries a per-building [panel_count, kwh] ladder; that is what the
     # gate compares. The merged file is read only where a checkout still has
     # one and no summaries.
-    twice, unchecked = {}, []
-    if summaries.is_dir() and any(summaries.glob("*.json")):
+    twice, unchecked, new_no_face = {}, [], []
+    files = _summary_files(summaries)
+    if files:
         new, owners = {}, {}
-        for sp in summaries.glob("*.json"):
-            for b, (panels, kwh) in json.loads(sp.read_text()).get("ladder", {}).items():
-                new[int(b)] = {"panel_count": panels, "fill_panels_100": panels,
-                               "ac_kwh_year": kwh, "building_id": int(b)}
-                owners.setdefault(int(b), []).append(sp.stem)
-        print(f"new build: {len(new):,} buildings from {len(list(summaries.glob('*.json')))} region summaries")
+        local_reasons = set()   # regions whose summary predates "withheld"
+        for rid, sp in files:
+            doc = json.loads(sp.read_text())
+            has_face, has_why = _from_summary(doc, new)
+            if not has_face:
+                new_no_face.append(rid)
+            if not has_why:
+                local_reasons.add(rid)
+            for b in doc.get("ladder", {}):
+                owners.setdefault(int(b), []).append(rid)
+        print(f"new build: {len(new):,} buildings from {len(files)} region summaries")
         # A building in two regions' summaries is drawn and counted twice on
         # the map (567 of them shipped in v47 before this check existed).
         twice = {b: r for b, r in owners.items() if len(r) > 1}
         # WHY A ROOF HAS NO PANELS. The summaries carry only panels and kWh,
         # so since the build went per-region NEWLY WITHHELD could never fire:
         # v50 withheld a Wanaka shed that had 30 panels and the gate said 0.
-        # The reason lives in each region's own solar_potential.
-        for r in {x for rs in owners.values() for x in rs}:
+        # The reason is in the summary ("withheld") since emit_region wrote
+        # it there. For a region emitted before that, it is read from this
+        # checkout's data/regions copy, which on a laptop can be months
+        # older than the summaries pulled from the VM.
+        for r in sorted(local_reasons):
             sp = ROOT / "data" / "regions" / r / "solar_potential.geojson"
             if not sp.exists():
                 continue
@@ -192,14 +259,14 @@ def main():
         # disagree; this is the second lock, so a region emitted by older
         # code (no check) or without its sunlight file cannot ship.
         sun = ROOT / "data" / "sun"
-        for sp in summaries.glob("*.json"):
+        for rid, sp in files:
             w = json.loads(sp.read_text()).get("workings")
             if not w:
-                unchecked.append(f"{sp.stem}: no workings check (emitted before it existed)")
+                unchecked.append(f"{rid}: no workings check (emitted before it existed)")
             elif w.get("mismatched") or w.get("missing_inputs") or w.get("faces_mismatched"):
-                unchecked.append(f"{sp.stem}: workings do not reproduce kWh {w}")
-            elif not (sun / f"{sp.stem}.json").exists():
-                unchecked.append(f"{sp.stem}: no sunlight file for the workings")
+                unchecked.append(f"{rid}: workings do not reproduce kWh {w}")
+            elif not (sun / f"{rid}.json").exists():
+                unchecked.append(f"{rid}: no sunlight file for the workings")
     else:
         new = {int(f["properties"]["building_id"]): f["properties"]
                for f in json.loads(newp.read_text())["features"]
@@ -212,7 +279,7 @@ def main():
     # from the map with the gate at 0.
     gone = sorted(b for b in set(live) - set(new) if _panels(live[b]) >= ZERO_MIN)
     live_regions = set(getattr(_live_from_summaries, "regions", []) or [])
-    new_regions = {sp.stem for sp in summaries.glob("*.json")} if summaries.is_dir() else set()
+    new_regions = {rid for rid, _ in _summary_files(summaries)}
     lost_regions = sorted(live_regions - new_regions) if new_regions else []
 
     common = sorted(set(live) & set(new))
@@ -270,6 +337,19 @@ def main():
     show("NEWLY WITHHELD", withheld,
          lambda r: f"#{r[0]}  had {r[1]} panels, now: {r[2]}")
 
+    # LOST ROOF-FACE AREA, on roofs that kept an estimate.
+    lost_face = face_area_lost(live, new, skip={r[0] for r in zeroed} | {r[0] for r in withheld})
+    print(f"\n  LOST ROOF-FACE AREA (over {100 * FACE_DROP_FRAC:.0f}% of more than "
+          f"{FACE_MIN_M2:.0f} m2): {len(lost_face)}")
+    for b, before, after in lost_face[:a.top]:
+        print(f"    #{b}  {before:.0f} -> {after:.0f} m2  ({100 * (after - before) / before:+.0f}%)"
+              f"  panels {_panels(live[b])} -> {_panels(new[b])}")
+    live_no_face = sorted(getattr(_live_from_summaries, "no_face", []) or [])
+    if live_no_face or new_no_face:
+        print(f"    NOT COMPARED: no face areas in {len(live_no_face)} live and "
+              f"{len(new_no_face)} new region summaries (emitted before they were "
+              f"recorded). Use tools/face_area_check.py with saved layouts for those.")
+
     # THE FLAGGED ROOFS get their own section, always: flagged examples did
     # not reliably get fully fixed. A release that moves one of the cases
     # must say so here, and a release that moves one already PASSED is a
@@ -316,7 +396,8 @@ def main():
     for u in unchecked[:a.top]:
         print("    " + u)
 
-    bad = (len(zeroed) + len(withheld) + len(twice) + len(unchecked) + len(lost_regions) + len(regressed)
+    bad = (len(zeroed) + len(withheld) + len(lost_face) + len(twice) + len(unchecked)
+           + len(lost_regions) + len(regressed)
            + (len(gone) > GONE_MAX) + bool(total_drop))
     print(f"\n  {'LOOK AT THESE BEFORE DEPLOYING' if bad else 'nothing zeroed or newly withheld'}")
     print("  These lists name roofs to render, not verdicts: fewer panels can be a")

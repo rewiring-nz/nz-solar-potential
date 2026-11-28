@@ -204,6 +204,12 @@ figure for the same thing. Code enforces this:
 - **One pricing model.** `bill_tool.js` prices every roof: the open one's
   card and every roof's panel colours (`btPanelEcon`). `economicsFor` in
   `economics.js` is not used for map figures.
+- **The deploy gate reads summaries only.** `emit_region` writes each
+  building's `ladder` row, roof-face area (`face_m2`) and no-estimate reason
+  (`withheld`) into the region summary; `tools/predeploy_check.py` compares
+  live against new from those, finds nested locality summaries, and reads a
+  checkout's `data/regions` reasons only for a summary emitted before
+  `withheld` existed (`tests/test_predeploy_gate.py`).
 - **Four locks:** (1) `emit_region` re-derives every panel's kWh from the
   shipped inputs and refuses to emit on a mismatch; (2) `predeploy_check`
   fails a release whose summaries lack that check or disagree; (3) CI runs
@@ -292,16 +298,22 @@ figure for the same thing. Code enforces this:
   `tools/layout_ab.py <region> --n 200 --sample-file s.json --out on.json`
   (each change has a `SOLAR_*` switch), score both with
   `tools/layout_health.py`, and render them side by side on the photo. After
-  a build, also run `tools/face_area_check.py` against the previous layouts
-  (a building should not lose roof-face area) and the deploy gate, and render
-  every roof either flags.
+  a build, run the deploy gate and render every roof it flags. The gate
+  lists LOST ROOF-FACE AREA (a building should not lose roof-face area)
+  from the `face_m2` each region summary carries; where the live or the new
+  summaries predate `face_m2` it says so, and
+  `tools/face_area_check.py` against saved layouts covers those.
 - **The roof set.** `data/roof_set.json` (written by `tools/make_roof_set.py`)
   holds 100 development roofs (every roof in `data/roof_cases.json`, render
   review finds, new roofs of each failing kind, drawn roofs round-robin by
   region) and 30 held-back roofs drawn at random from the whole map. Fix
   rules against the 100, scored blind against the markup
   (`SOLAR_HIDE_LABELS=1`, `tools/markup_benchmark.py`). Never render or study
-  the 30 while fixing; score them once, at the end.
+  the 30 while fixing; score them once, at the end. The benchmark's `--set`
+  enforces it: `open` (default) is every drawn roof not held back, `dev` the
+  100, `holdout` the 30, `all` a summary with no per-roof rows
+  (`tests/test_markup_benchmark.py`). Figures recorded before `--set`
+  ("195 drawn roofs") include 14 drawn held-back roofs.
 - **An agent's reading of a render is not a measurement.** "Better" and
   "worse" come from the markup (scored blind) or from the owner's verdict
   in a blind side-by-side (both versions shuffled left/right, no counts or

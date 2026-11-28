@@ -356,9 +356,15 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     the 53 drawn on 4-5 Nov (197 roofs held; 14 of the held-back 30 now
     drawn and usable). Faces come from the page's own facesFor, run on
     the 130-roof bundle's outlines;
-  - give `tools/markup_benchmark.py` a `--set dev|holdout` option and add
-    panel checks (installer rules: margins, no panel across a line, whole
-    groups, orientation);
+  - `tools/markup_benchmark.py score --set open|dev|holdout|all`: done.
+    The default (`open`) leaves the held-back roofs out. **Every benchmark
+    figure recorded before this ("195 drawn roofs", "179 drawn roofs")
+    included the drawn held-back roofs (14 of the 30), in the means and in
+    the "worst 15" list by address.** The 16 not yet drawn are untouched;
+    whether the 14 still count as held back is the owner's call (re-draw 14
+    fresh ones at random, or accept them as seen in aggregate).
+    Still to add: panel checks (installer rules: margins, no panel across a
+    line, whole groups, orientation);
   - baseline the 100 on the VM, then fix one general rule at a time;
   - score the 30 once, at the end, beside the 600-roof sample.
   The detector models (3-18 Sep) trained on 72 of the old drawn roofs, so
@@ -423,24 +429,36 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
       strips may be mis-split (the map photo shows two light strips).
     - 40 commercial pilot roofs, A/B: panels 7,506 -> 7,295, all from the
       100%-only band (255 -> 57); ranks 1-80 unchanged (6,678 -> 6,677).
-- **`tools/research/render_cases.py` cannot read the per-region build**
-  (it rebuilds each roof and gets 0 facets). Use `tools/render_built.py`,
-  which draws the built layouts before and after (`--cases`, `--movers N`,
-  `--ids`, `--before <copy of data/regions>`). `cases.py check --render`
-  still calls the old path.
-  `cases.py check` (no render) also fails on the VM after v72: every case
-  roof gives `KeyError(<building id>)`, so it looks the roof up in a table
-  the per-region build no longer fills. The deploy gate's case list
-  (36 tracked, 7 changed in v72) still works and is what to read meanwhile.
+- **`cases.py check`: fixed in code, not yet run on the VM.** The layout
+  worker holds one region; `measure` initialised it once per region and never
+  again, so a case after another region's was looked up in the wrong outlines
+  (`KeyError(<building id>)`). It now re-initialises on a region change and
+  walks the cases region by region. A rebuild that crashed or timed out is
+  reported as an error instead of being written into the case's history as
+  0 faces (which flipped fixed roofs to regressed). `check --render` draws
+  with `tools/render_built.py`, which also finds nested locality regions.
+  `tests/test_cases.py` covers these with a stand-in worker. To do on the
+  VM: run `tools/cases.py check` and confirm no `KeyError`; if cases whose
+  status flipped during the broken runs are in `data/roof_cases.json`
+  history (entries with `facets` 0), remove those entries.
+  `tools/research/render_cases.py` still rebuilds each roof and is unused.
 
 - **Re-record the synthetic reference** on the VM: v66 packs panels at
   their true size (1.134 x 1.961 m), so the synthetic region's panel counts
   no longer match its reference.
-- **The laptop deploy gate reads stale withheld reasons.** NEWLY WITHHELD
-  takes `no_estimate_reason` from the laptop's own
-  `data/regions/<r>/solar_potential.geojson` (September copies), so it lists
-  hundreds of roofs the VM build does not withhold. Run
-  `tools/predeploy_check.py` on the VM until the relay pulls those reasons.
+- **Deploy gate reads reasons and face areas from the summaries: in code,
+  takes effect at the next emit.** `emit_region` writes `withheld` (reason
+  per roof without an estimate) and `face_m2` (roof-face plan area per
+  building) into each region summary. The gate reads NEWLY WITHHELD from the
+  summaries (a laptop's September `data/regions` copies are used only for a
+  summary without `withheld`), lists LOST ROOF-FACE AREA (over 8% of more
+  than 20 m2, on roofs that kept an estimate; it fails the gate), and finds
+  the nested summaries of LINZ locality regions, which a flat glob missed.
+  Both keys are optional in the contract, so v89's summaries still read; the
+  first gate with face areas on both sides is the release after the next
+  one emitted. Until then the gate prints NOT COMPARED and
+  `tools/face_area_check.py` stands in. `tests/test_predeploy_gate.py`.
+  Not run: a real emit (no tippecanoe on the machine this was written on).
 - **Audit: still to do in the pipeline.**
   - Plane-intersection and reflex cuts drift after the first cut
     (`roof_partition.py:1066, 2134`; needs `_reanchor`).
@@ -454,9 +472,6 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   the walls, but the face's direction used for sun is unchanged. The same
   misread faces (low 6–13° faces read 21–46° across the walls) likely have
   the wrong aspect for yield and the sunny-side rule.
-- **Add the face-area check to the deploy gate.** A building should not lose
-  roof-face area between builds; today it is a separate run
-  (`tools/face_area_check.py`).
 - **Re-record the goldens.** Last recorded at v52; the installer-layout
   changes since then are not in them.
 

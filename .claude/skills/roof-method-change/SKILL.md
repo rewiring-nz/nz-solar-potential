@@ -39,8 +39,9 @@ is usable at all.
    agent's rules. Send a small blind set, including roofs your measure
    dropped, and check the measure against the verdicts.
 5. **Held-back roofs.** Score the 30 in `data/roof_set.json` `holdout`
-   once, at the end. A fix that helps the 100 and not the 30 fitted the
-   100.
+   once, at the end (`tools/markup_benchmark.py score --set holdout`). A
+   fix that helps the 100 and not the 30 fitted the 100. While fixing,
+   leave the benchmark on its default set (`open`: no held-back roof).
 
 Before a full build, also run the build's own code on a sample with the
 change off and on (`tools/layout_ab.py`, each change behind a `SOLAR_*`

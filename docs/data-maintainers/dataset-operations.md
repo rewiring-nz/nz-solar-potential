@@ -153,7 +153,9 @@ hand-drawn exemptions and withholding criteria.
    panels.
 5. `src/validate_obstructions.py` when obstruction rules change.
 6. For layout changes, see "Judging a layout change" in [AGENTS.md](../../AGENTS.md)
-   (`tools/layout_ab.py`, `tools/layout_health.py`, `tools/face_area_check.py`).
+   (`tools/layout_ab.py`, `tools/layout_health.py`; the deploy gate lists
+   lost roof-face area, and `tools/face_area_check.py` does the same from
+   saved layouts where a summary predates `face_m2`).
 7. Look at the map: a mix of roofs, known hard cases, areas without imagery.
 
 When code changed, run the matching tests before pushing; the

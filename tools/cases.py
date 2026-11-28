@@ -95,6 +95,31 @@ def _find_region(bid):
     return None
 
 
+_ACTIVE = "<region the layout worker is initialised for>"
+
+
+def build_failure(feats):
+    """Why a rebuild did not produce this roof, or None.
+
+    _build_one never raises: a crash or a time-out comes back as nothing, or
+    as one no_estimate feature with reason "failed" or "timed_out". Measured
+    as a roof, that is 0 faces and a new fingerprint, so a crash was recorded
+    in the case's history as a change of geometry and flipped a fixed roof to
+    regressed. It is an error to report, not a layout."""
+    if not feats:
+        return "the rebuild returned nothing (see the FAILED line above)"
+    for f in feats:
+        q = f.get("properties") or {}
+        if q.get("kind") == "no_estimate" and q.get("no_estimate_reason") in ("failed", "timed_out"):
+            return f"the rebuild {q['no_estimate_reason'].replace('_', ' ')} (see the line above)"
+    return None
+
+
+def by_region(cases):
+    """Cases in an order that initialises each region's layout worker once."""
+    return sorted(cases, key=lambda c: (c.get("region") or "", c["id"]))
+
+
 def measure(case, ctx):
     """Rebuild this roof and measure it. Returns a dict, or an error dict."""
     import geopandas as gpd
@@ -115,11 +140,17 @@ def measure(case, ctx):
         dd = p["dir"] / "building_outlines_dedup.geojson"
         if not p["imagery"].exists():
             return {"error": f"no imagery for {region} on this machine"}
-        gdf = gpd.read_file(dd if dd.exists() else p["outlines"]).set_index(
+        ctx[region] = gpd.read_file(dd if dd.exists() else p["outlines"]).set_index(
             "building_id", drop=False)
+    # THE LAYOUT WORKER HOLDS ONE REGION. Its context (outlines, surface,
+    # photo) is module state, replaced by each _init_worker call, so after a
+    # roof in region B the next roof in region A was looked up in B's
+    # outlines and failed with KeyError(<building id>). Initialise whenever
+    # the region changes; callers walk the cases region by region.
+    if ctx.get(_ACTIVE) != region:
         c = area_centroid_wgs84(region)
         blg._init_worker(region, SolarModel(*c) if c else SolarModel())
-        ctx[region] = gdf
+        ctx[_ACTIVE] = region
     gdf = ctx[region]
     if bid not in gdf.index:
         return {"error": "not in region outlines"}
@@ -128,6 +159,9 @@ def measure(case, ctx):
         feats = blg._build_one(bid)
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"}
+    failed = build_failure(feats)
+    if failed:
+        return {"error": failed}
 
     import pyproj
     from shapely.ops import transform as sht
@@ -259,7 +293,7 @@ def cmd_check(a):
     d = load()
     ctx = {}
     rows = []
-    for c in d["cases"]:
+    for c in by_region(d["cases"]):
         m = measure(c, ctx)
         hist = c.setdefault("history", [])
         prev = hist[-1] if hist else None
@@ -319,18 +353,19 @@ def cmd_check(a):
 
 
 def render(rows, ctx):
-    """One page: only the roofs whose geometry moved, or still wrong."""
+    """One sheet: only the roofs whose geometry moved, or still wrong, drawn
+    as the build left them (tools/render_built.py reads the per-region
+    layouts; the earlier renderer rebuilt each roof and drew 0 faces)."""
     if not rows:
         print("  nothing changed -- no page written")
         return
     import subprocess
-    ids = ",".join(str(c["id"]) for c, _, _, _ in rows)
-    out = ROOT / "data/preview/cases.png"
+    out = ROOT / "data/preview/cases.jpg"
     out.parent.mkdir(parents=True, exist_ok=True)
     print(f"  rendering {len(rows)} roofs -> {out}")
-    subprocess.run([sys.executable, str(ROOT / "tools/preview_sample.py"),
+    subprocess.run([sys.executable, str(ROOT / "tools/render_built.py"),
                     "--ids", *[str(c["id"]) for c, _, _, _ in rows],
-                    "--out", str(ROOT / "data/preview/cases.html")])
+                    "--out", str(out)])
 
 
 def cmd_verdict(a):
@@ -379,7 +414,7 @@ def cmd_live(a):
     lp = {str(b): p["panel_count"] for b, p in live.items()}
     ctx = {}
     bad = 0
-    for c in d["cases"]:
+    for c in by_region(d["cases"]):
         m = measure(c, ctx)
         if m.get("error"):
             continue
