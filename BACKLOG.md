@@ -477,11 +477,19 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   Open: on Auto the map shows every panel on a non-home and a home's best
   28 (`withinSize`), so shady panels show by default there; the layouts do
   not ship the `shady_side` flag to the tiles.
-- **Candidate B4 building (29 Nov, VM `~/qt_B4.sh`).** B3 plus the change
-  above plus the reading-frame drawing shift, four areas, gate against live
-  v88. v89 (v88 with only the drawing shift, pilot re-emitted) passed the
-  gate against v88 with no changes in panels; publishing it was refused by
-  the session's permission check and waits for the owner.
+- **Candidate B4 gate result (29 Nov).** B3 plus the change above plus the
+  reading-frame drawing shift, four areas (77 min). Gate PASSED against live
+  v89: zeroed 0, big drops 0, panels 1,324,796 -> 1,332,026 (+0.5%), 10 case
+  roofs changed. Built layouts: on 41 of 3,310 roofs a sunny-side panel
+  ranks after a shady one; on all 41 its array yields less per panel than
+  every shady panel ahead of it, so the order is still sunniest first by
+  output (the rerank bands shady panels with small arrays and orders that
+  band by mean yield). Before/after of six roofs that gained:
+  `docs/review/shady_faces_29nov.jpg` (homes draw them outlined: reached by
+  the slider, not shown on Auto). Publishing as v90 waits for the owner's OK
+  (the session's permission check refuses each publish).
+- **v89 live (29 Nov).** v88 with the reading-frame drawing shift only (pilot
+  re-emitted); gate against v88: no panel changes.
 
 - **Drawing shift of readings traced on the survey-year photo (29 Nov, 435b5341).**
   Owner's B3 notes (r08, r09, r14, r25, r30): outlines and lines "not
