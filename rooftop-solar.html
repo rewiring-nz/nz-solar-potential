@@ -949,7 +949,11 @@
      two boxes of different heights side by side looked unfinished). */
   .sba-top .sba-left { display: flex; flex-direction: column; justify-content: stretch; min-width: 0; }
   .sba-top .sba-left .est-section:not([style*="display: none"]):not([style*="display:none"]) { flex: 1; display: flex; flex-direction: column; }
-  .sba-top .sba-left .rsp-statbox { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+  /* The yellow box grows to fill the column but never shrinks under its
+     content: overflow hidden makes its minimum height 0, and the note below
+     it (flex-basis 100%) crushed it to 22px, hiding the kW and the slider. */
+  .sba-top .sba-left .rsp-statbox { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; }
+  .sba-top .sba-left #bldg-unmodelled { flex: 0 0 auto; margin-top: 7px; text-align: center; }
   .sba-top .sba-left .est-section { margin-top: 0; padding-top: 0; border-top: none; }
   .sba-top .live-view { aspect-ratio: 1 / 1; max-height: none; margin: 0; border-radius: 12px; }
   .sba-top .rsp-statbox { border-radius: 12px; padding: 12px 10px 10px; container-type: inline-size; overflow: hidden; }
@@ -5775,7 +5779,7 @@ map.on("load", async () => {
     return idx;
   }
   function liveFeatures(bid) {
-    const out = { facets: [], obstructions: [], panels: [], edited: false };
+    const out = { facets: [], obstructions: [], panels: [], edited: false, loaded: false };
     let raw = [];
     if (layoutIndex) raw = layoutIndex.get(bid) || [];
     else try {
@@ -5798,7 +5802,11 @@ map.on("load", async () => {
       const q = f.properties;
       if (q.kind === "facet") out.facets.push({ g, q });
       else if (q.kind === "obstruction") out.obstructions.push({ g, q });
-      else if (q.kind === "panel" && panelVisible(q)) {
+      else if (q.kind === "panel") {
+        // the tiles hold this roof's panels, whether or not any is shown at
+        // the current size (generationForInner tells "not loaded" from "none")
+        out.loaded = true;
+        if (!panelVisible(q)) return;
         out.panels.push({ g, q });
         counted.add(q.fill_order != null ? q.fill_order : key);
       }
@@ -5987,8 +5995,13 @@ map.on("load", async () => {
       }
       // Panel tiles not loaded (zoomed out) or data without the workings:
       // the build's own per-building totals at this density.
-      const count = F.panels.length ? panels.length : Math.round(decileInterp(props, "fill_panels", pctForBuilding(props)));
-      const kwh = F.panels.length
+      // A ROOF SIZED TO NO PANELS IS 0 kW. The ladder is for tiles that are
+      // not loaded; loaded tiles with no panel inside the size (the card's
+      // slider or the density slider at 0) read 93.0 kW and 186 panels on
+      // 24 Beach Street, the whole roof, beside "0 of 186 panels".
+      const have = F.panels.length || F.loaded || F.edited;
+      const count = have ? panels.length : Math.round(decileInterp(props, "fill_panels", pctForBuilding(props)));
+      const kwh = have
         ? panels.reduce((t, q) => t + (q.ac_kwh_year || 0), 0) * bakedKwhScale()
         : decileInterp(props, "fill_kwh", pctForBuilding(props)) * bakedKwhScale();
       // the build's own total, read from the tiles: an input with its source,
@@ -6153,12 +6166,21 @@ map.on("load", async () => {
     const unmod = el("bldg-unmodelled");
     if (unmod) {
       const conf = props.roof_confidence;
-      const withheld = isLayout && conf != null && conf < ROOF_CONFIDENCE_MIN && !count;
-      unmod.style.display = withheld ? "" : "none";
+      // WITHHELD MEANS THE BUILD PLACED NO PANEL, not that none is shown now.
+      // A roof under the confidence gate can carry a layout from the next
+      // reading (build_layout_geojson.py, point fallback): 24 Beach Street,
+      // 0.40 and 186 panels, said "No layout for this roof" at size 0.
+      const built = (props.fill_panels_100 || props.panel_count || 0) > 0
+        || liveFeatures(buildingId).loaded;
+      const withheld = isLayout && conf != null && conf < ROOF_CONFIDENCE_MIN && !count && !built;
+      const sizedToNone = isLayout && count === 0 && built;
+      unmod.style.display = withheld || sizedToNone ? "" : "none";
       if (withheld) {
         unmod.textContent = "No layout for this roof. Only "
           + Math.round(conf * 100) + "% of the laser scan matches our roof shape,"
           + " so a layout would be a guess.";
+      } else if (sizedToNone) {
+        unmod.textContent = "No panels at this size. Move the slider to add some.";
       }
     }
     const be = el("bldg-econ");
@@ -6169,6 +6191,8 @@ map.on("load", async () => {
       // 1x" on a roof where none are. Hiding the block in that case would take
       // the band controls with it, so it stays and says so.
       be.style.display = (e || (panelEcon && isLayout)) ? "" : "none";
+      // no system, no saving: the green box kept the last system's $10,000
+      if (!e) ["bldg-saving", "card-seasons"].forEach(i => { if (el(i)) el(i).hidden = true; });
       if (e) {
         // THE BILL TOOL (bill_tool.js) replaced the cost / lifetime / ROI
         // figures and the kW-of-daytime-load inputs on 16 Oct: people know

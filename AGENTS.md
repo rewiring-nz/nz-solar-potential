@@ -562,7 +562,10 @@ figure for the same thing. Code enforces this:
   Browser checks, run on the page before a front-end release:
   `tools/contrast_check.js`, `tools/overflow_check.js`, `tools/econ_check.js`,
   `tools/text_check.js` (no "undefined"/"NaN" or "Doesn't add up" on screen),
-  `tools/money_check.js` (a roof's money pill equals its card's figure).
+  `tools/money_check.js` (a roof's money pill equals its card's figure),
+  `tools/card_check.js` (the open card at size 0, half and density 0: no
+  clipped box, the yellow box's count equals the slider's, no "No layout"
+  on a roof with panels, no saving for 0 panels). None of these run in CI.
 - The card's green box and the money pills show the net saving of an
   average year over the loan, in today's dollars: the mean of btReturns'
   yearly savings, less the loan repayments deflated by `econ.cpi_pct`
