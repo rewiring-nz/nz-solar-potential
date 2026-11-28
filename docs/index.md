@@ -67,4 +67,5 @@ Background and detail:
 | Document | What it covers |
 | --- | --- |
 | [AGENTS.md](../AGENTS.md) | Facts and rules for AI-assisted work. |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | Ways to help, and the Claude Code skills in `.claude/skills/` (onboard, mark roofs, blind review, reported roofs, roof-method changes). |
 | [handover 24 Sep](ai-agents/archive/handover-2026-09-24.md), [bug notes 22 Aug](ai-agents/archive/bugdoc-2026-08-22.md), [national rehearsal plan](ai-agents/archive/national-rehearsal.md) | Archived point-in-time notes (may be out of date) |

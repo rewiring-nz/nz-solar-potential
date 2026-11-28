@@ -320,7 +320,34 @@ figure for the same thing. Code enforces this:
   empty area, racking direction, empty space unused), so a review says
   what is wrong as well as which side is better. A one-drawing review of
   a sample of the live map, repeated each release, gives the accuracy
-  over time.
+  over time. Sample mostly homes (`zone_class == "home"`, seeded), because a
+  "most different" sample skews commercial, and use `--aspects` (one pick
+  each for outline, lines, obstructions, panels), because one side is often
+  better on one aspect and worse on another. Decode answers with
+  `tools/score_review.py`. A blind win says which side is less bad, not
+  that either is good: report the faults and notes as well as the tally.
+  When one of the agent's own measures decides in/out, send a blind set
+  that includes what it dropped, and check the measure against the verdicts.
+- **Prove roof-method changes small, then widen.** Get about three houses
+  right first, looking at markup, LiDAR and 3D side by side, then the 100
+  (`tools/roof_ledger.py`: no roof may regress), then the held-back 30.
+  Aggregate scores over dozens of roofs hid a 2 m photo-vs-LiDAR frame
+  offset that three houses showed at once. Compare versions roof by roof
+  on continuous measures with a paired test, and try changes in
+  combination. A 3-roof move in 35 is noise.
+- **Priority order for roof work:** outline and faces/lines, then panel
+  placement, then obstructions. The lowest score is not the priority.
+- **The shipped method costs close to nothing per roof** (LiDAR, photo,
+  local model). The paid photo reader (`src/vision_roof.py`, about US$0.175
+  a roof) is for small label and evaluation batches only.
+- **Log a reported roof before working on it:** `tools/cases.py add <id>
+  "<their words>"`. With every version shown or published, send
+  `tools/cases_sheet.py` before/after sheets of every case (one large image
+  per roof), fixed or not, before asking about publishing.
+- **Contributor workflows** are Claude Code project skills in
+  `.claude/skills/` (`onboard`, `mark-roofs`, `blind-review`, `roof-cases`,
+  `roof-method-change`), summarised for people in `CONTRIBUTING.md`.
+  Update a skill in the same change as the tool it describes.
 - **Stop VM jobs by session; check for orphans.** Launch long jobs with
   `setsid nohup` and stop them with `pkill -s <session>`. Killing a Python
   parent by PID leaves its multiprocessing workers (~1.8 GB each) running.
