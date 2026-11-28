@@ -2844,7 +2844,9 @@ corner joins); missed joins; folds 1-4; final model on all labels; street.
 
 - **3D view.** Solids are drawn over the map, so a hill or tree between the
   camera and a building does not hide it. Cars in the DSM stand as blobs.
-  The sun simulation shades the ground, not the building meshes.
+  The sun simulation's shade comes from the LiDAR survey, so a building built
+  or removed since the survey casts (or blocks) nothing new; the photo under
+  the 2D shade carries its own shadows from the day it was flown.
 
 ## Scale
 
