@@ -59,6 +59,7 @@ if command -v node >/dev/null 2>&1; then
   run "pipeline progress (js)" node tests/test_pipeline_progress.js
   run "pipeline area tree (js)" node tests/test_pipeline_tree.js
   run "address search (js)" node tests/test_address_search.js
+  run "sun shadows (js)" node tests/test_sun_shadows.js
 else
   echo ""; echo "=== economics: SKIPPED (no node) ==="
 fi
