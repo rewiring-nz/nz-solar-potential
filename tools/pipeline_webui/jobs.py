@@ -29,9 +29,11 @@ cleanup, so SIGTERM and SIGKILL are only escalations after CANCEL_GRACE_S.
 from __future__ import annotations
 
 import base64
+import concurrent.futures
 import json
 import os
 import secrets
+import shutil
 import signal
 import statistics
 import subprocess
@@ -41,7 +43,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from src.region_ids import list_regions
+from src.region_ids import file_slug, list_regions
 from src.raster_plan_handoff import plan_digest, plan_for_regions
 from tools.pipeline_webui.cloud import parse_cloud_line
 from tools.pipeline_webui.estimate import referee_note
@@ -123,6 +125,16 @@ def pipeline_command(python: str, region: str, paid_referee: bool) -> list[str]:
 def combine_command(python: str, regions: list[str]) -> list[str]:
     return [python, "src/combine_regions.py", "--regions", *regions, "--out-root", "data/out",
             "--dest", "data", "--skip-markup-lines"]
+
+
+def terrain_command(python: str, regions: list[str], destination: Path) -> list[str]:
+    return [python, "tools/build_terrain_tiles.py", *regions,
+            "--min-zoom", "11", "--max-zoom", "17", "--out", str(destination)]
+
+
+def validate_command(python: str, region: str, data: Path) -> list[str]:
+    return [python, "tools/validate_quickstart_map.py", "--region-out", str(data / "out" / region),
+            "--map-data", str(data)]
 
 
 def _now() -> str:
@@ -224,6 +236,7 @@ class Lane:
         self.queue: list[str] = []
         self.active: str | None = None
         self.process: subprocess.Popen | None = None
+        self.processes: dict[int, subprocess.Popen] = {}
         self.cancel_requested = False
         self.thread: threading.Thread | None = None
 
@@ -246,6 +259,8 @@ class JobManager:
                  command_builder: CommandBuilder | None = None,
                  combine_builder: CombineBuilder | None = None,
                  cancel_grace_s: float = CANCEL_GRACE_S,
+                 validate_builder: Callable[[str, str, Path], list] | None = None,
+                 terrain_builder: Callable[[str, list, Path], list] | None = None,
                  cloud_builder: CloudBuilder | None = None,
                  cloud_env: Callable[[], dict] | None = None,
                  lock_poll_s: float = LOCK_POLL_S):
@@ -254,6 +269,8 @@ class JobManager:
         self.python = python
         self.command_builder = command_builder or pipeline_command
         self.combine_builder = combine_builder or combine_command
+        self.validate_builder = validate_builder or validate_command
+        self.terrain_builder = terrain_builder or terrain_command
         self.cloud_builder = cloud_builder
         self.cloud_env = cloud_env
         self.cancel_grace_s = cancel_grace_s
@@ -308,11 +325,19 @@ class JobManager:
         jobs.sort(key=lambda j: j.get("created") or "", reverse=True)
         return jobs[:LIST_LIMIT]
 
-    def workspace_owner(self) -> dict | None:
-        lock = self.data / "pipeline-workspace.lock"
-        if not lock.exists():
+    def workspace_lock(self, region: str | None = None) -> Path | None:
+        legacy = self.data / "pipeline-workspace.lock"
+        if legacy.is_dir():
+            return legacy
+        locks = self.data / "pipeline-region-locks"
+        if not locks.is_dir():
             return None
-        return read_json(lock / "owner.json", {}) or {}
+        candidates = [locks / file_slug(region)] if region else list(locks.iterdir())
+        return next((lock for lock in candidates if lock.is_dir()), None)
+
+    def workspace_owner(self, region: str | None = None) -> dict | None:
+        lock = self.workspace_lock(region)
+        return (read_json(lock / "owner.json", {}) or {}) if lock else None
 
     def queue(self) -> dict:
         """Each lane's running job and its queued jobs, in run order."""
@@ -327,7 +352,7 @@ class JobManager:
         def compact(job: dict) -> dict:
             view = self._view(job, weights, now)
             return {k: view.get(k) for k in (
-                "job_id", "target", "regions", "status", "created", "started", "finished",
+                "job_id", "target", "regions", "workers", "status", "created", "started", "finished",
                 "estimated_total_s", "current_index", "waiting", "approved", "queue_position",
                 "progress", "progress_known", "current_stage", "current_region", "area_number",
                 "elapsed_s", "eta_s", "eta_overdue", "last_activity_at", "preview_url",
@@ -361,9 +386,11 @@ class JobManager:
         return job["job_id"]
 
     def start_batch(self, estimate: dict, paid_referee: bool = False,
-                    cloud_cost_acknowledged: bool = False) -> list[str]:
+                    cloud_cost_acknowledged: bool = False, workers: int = 1) -> list[str]:
         """Queue one independently cancellable job per estimated area, in order."""
         rows = estimate.get("regions") or []
+        if type(workers) is not int or not 1 <= workers <= 32:
+            raise JobError("workers must be between 1 and 32")
         if not rows:
             raise JobError("the estimate names no regions")
         if (estimate.get("target", "local") == "local"
@@ -396,8 +423,22 @@ class JobManager:
                     raise JobError("this estimate lacks per-job cloud costs; estimate again", 409)
                 child["cloud"] = row.get("cloud") or estimate.get("cloud")
             jobs.append(self._prepare_job(child, paid_referee, cloud_cost_acknowledged))
+        for job in jobs:
+            job["workers"] = workers
+            job["approved"]["workers"] = workers
         if len(jobs) > 1 and jobs[-1]["lane"] == "local":
             jobs[-1]["combine_existing"] = True
+        if estimate.get("target", "local") == "local" and len(jobs) > 1 and workers > 1:
+            tasks = json.loads(json.dumps(jobs))
+            parallel = jobs[0]
+            parallel["regions"] = [region for job in tasks for region in job["regions"]]
+            parallel["runs"] = [run for job in tasks for run in job["runs"]]
+            parallel["parallel_tasks"] = tasks
+            parallel["workers"] = workers
+            parallel["estimated_total_s"] = estimate.get("totals", {}).get("total_s")
+            parallel["approved"]["workers"] = workers
+            parallel["combine_existing"] = True
+            jobs = [parallel]
         self._enqueue(jobs)
         return [job["job_id"] for job in jobs]
 
@@ -490,6 +531,7 @@ class JobManager:
             "regions": regions, "target": target, "lane": lane_name,
             "paid_referee": bool(paid_referee),
             "include_imagery": include_imagery,
+            "workers": 1,
             "survey_overrides": survey_overrides,
             "raster_plan": raster_plan if lane_name == "local" else None,
             "raster_admission": raster_admission,
@@ -591,10 +633,14 @@ class JobManager:
         self._save(job)
 
     def _wait_for_workspace(self, lane: Lane, job: dict, log) -> bool:
-        """Wait while a CLI build holds data/pipeline-workspace.lock; False if cancelled."""
+        return self._wait_for_region(lane, job, (job.get("regions") or [None])[0], log)
+
+    def _wait_for_region(self, lane: Lane, job: dict, region: str | None, log) -> bool:
+        """Wait for an overlapping CLI/queue build; False if cancelled."""
         announced = False
         while not lane.cancel_requested:
-            owner = self.workspace_owner()
+            lock = self.workspace_lock(region)
+            owner = (read_json(lock / "owner.json", {}) or {}) if lock else None
             if owner is None:
                 if announced:
                     job["waiting"] = None
@@ -602,7 +648,7 @@ class JobManager:
                 return True
             if owner.get("reservation_id"):
                 from tools.pipeline_queue import recover_stale_raster_workspace
-                if recover_stale_raster_workspace(self.data / "pipeline-workspace.lock"):
+                if recover_stale_raster_workspace(lock):
                     log.write("Recovered a stopped raster job's reservation and workspace lock.\n")
                     log.flush()
                     continue
@@ -616,13 +662,150 @@ class JobManager:
             time.sleep(self.lock_poll_s)
         return False
 
+    def _build_shared_terrain(self, lane: Lane, job_dir: Path, regions: list[str], log) -> int:
+        terrain_stage = job_dir / "terrain-stage"
+        shutil.rmtree(terrain_stage, ignore_errors=True)
+        terrain_stage.mkdir(parents=True)
+        log.write(f"\n=== build shared terrain for {len(regions)} regions ===\n")
+        log.flush()
+        code = self._stream(self._launch(
+            lane, self.terrain_builder(self.python, regions, terrain_stage), log), log)
+        if code == 0:
+            terrain_dir = self.data / "terrain"
+            if terrain_dir.exists():
+                shutil.rmtree(terrain_dir)
+            os.replace(terrain_stage, terrain_dir)
+        return code
+
+    def _run_parallel_local(self, lane: Lane, job: dict) -> None:
+        job_dir = self._job_dir(job["job_id"])
+        self._begin(job)
+        state_lock = threading.Lock()
+        log_lock = threading.Lock()
+
+        def execute(index: int, task: dict) -> tuple[int, str]:
+            run = job["runs"][index]
+            if lane.cancel_requested:
+                with state_lock:
+                    run["status"] = "cancelled"
+                    self._save(job)
+                return 130, "cancelled"
+            with (job_dir / "stdout.log").open("a", encoding="utf-8") as wait_log:
+                if not self._wait_for_region(lane, job, run["region"], wait_log):
+                    with state_lock:
+                        run["status"] = "cancelled"
+                        self._save(job)
+                    return 130, "cancelled"
+            with state_lock:
+                job["current_index"] = index
+                run["status"] = "running"
+                run["started"] = _now()
+                self._save(job)
+            command = self.command_builder(self.python, run["region"], task["paid_referee"])
+            command.append("--regional-only")
+            if not task.get("include_imagery", True):
+                command.append("--no-imagery")
+            task_file = job_dir / f"task-{index}.json"
+            write_json_atomic(task_file, task)
+            task_file = str(task_file.resolve())
+            env = {
+                "SOLAR_RASTER_PLAN_JOB": task_file if task.get("raster_plan") else "",
+                "SOLAR_RASTER_PLAN_SHA256": task.get("raster_plan_sha256") or "",
+                "SOLAR_RASTER_JOB_BOUNDS_SNAPSHOT": task_file if task.get("raster_admission") else "",
+                "SOLAR_RASTER_JOB_BOUNDS": "",
+                "SOLAR_SURVEY_OVERRIDES": json.dumps(task.get("survey_overrides") or {}),
+                "SOLAR_SURVEY_OVERRIDES_B64": "",
+            }
+            with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
+                with log_lock:
+                    log.write(f"\n=== [{index + 1}/{len(job['runs'])}] {run['region']} (parallel) ===\n")
+                    log.flush()
+                with self.lock:
+                    process = self._popen(command, log, env)
+                    lane.processes[index] = process
+                    cancelled_during_launch = lane.cancel_requested
+                if cancelled_during_launch:
+                    threading.Thread(target=self._stop, args=(process,), daemon=True).start()
+                assert process.stdout is not None
+                for line in process.stdout:
+                    with log_lock:
+                        log.write(line)
+                        log.flush()
+                    if line.startswith(RUN_DIR_PREFIX):
+                        with state_lock:
+                            run["run_dir"] = line[len(RUN_DIR_PREFIX):].strip()
+                            self._save(job)
+                code = process.wait()
+                with self.lock:
+                    lane.processes.pop(index, None)
+            with state_lock:
+                run["exit_code"] = code
+                run["finished"] = _now()
+                run["status"] = ("cancelled" if lane.cancel_requested
+                                 else "succeeded" if code == 0 else "failed")
+                self._save(job)
+            return code, run["status"]
+
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=job["workers"]) as pool:
+                futures = [pool.submit(execute, index, task)
+                           for index, task in enumerate(job["parallel_tasks"])]
+                concurrent.futures.wait(futures)
+                for future in futures:
+                    future.result()
+            built = [r["region"] for r in job["runs"] if r["status"] == "succeeded"]
+            if built and not lane.cancel_requested:
+                every = list_regions(self.data / "out", "summary.json")
+                regions = every or built
+                job["final_combine"] = {"status": "running", "exit_code": None, "regions": regions}
+                self._save(job)
+                from tools.pipeline import _shared_map_output_lock
+                with (job_dir / "stdout.log").open("a", encoding="utf-8") as log, \
+                     _shared_map_output_lock():
+                    log.write(f"\n=== combine {len(regions)} built regions into the map ===\n")
+                    log.flush()
+                    code = self._stream(
+                        self._launch(lane, self.combine_builder(self.python, regions), log), log)
+                    if code == 0:
+                        code = self._build_shared_terrain(lane, job_dir, regions, log)
+                    if code == 0:
+                        for region in regions:
+                            command = self.validate_builder(self.python, region, self.data)
+                            log.write(f"\n=== validate combined map for {region} ===\n")
+                            log.flush()
+                            region_code = self._stream(self._launch(lane, command, log), log)
+                            if region_code != 0:
+                                code = region_code
+                                break
+                with self.lock:
+                    lane.process = None
+                job["final_combine"].update(
+                    exit_code=code, status="succeeded" if code == 0 else "failed")
+            statuses = [run["status"] for run in job["runs"]]
+            if lane.cancel_requested:
+                job["status"] = "cancelled"
+            elif all(status == "succeeded" for status in statuses) \
+                    and job["final_combine"]["status"] != "failed":
+                job["status"] = "succeeded"
+            else:
+                job["status"] = "failed"
+        except Exception as exc:
+            job["status"] = "failed"
+            job["error"] = f"parallel job runner failed ({type(exc).__name__}): {exc}"
+        finally:
+            with self.lock:
+                lane.processes.clear()
+            self._finish(job)
+
     def _run_local(self, lane: Lane, job: dict) -> None:
+        if job.get("parallel_tasks"):
+            return self._run_parallel_local(lane, job)
         job_dir = self._job_dir(job["job_id"])
         self._begin(job)
         try:
             with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
                 for i, run in enumerate(job["runs"]):
-                    if lane.cancel_requested or not self._wait_for_workspace(lane, job, log):
+                    if lane.cancel_requested or not self._wait_for_region(lane, job, run["region"], log):
                         run["status"] = "cancelled"
                         continue
                     job["current_index"] = i
@@ -667,8 +850,21 @@ class JobManager:
                         self._save(job)
                         log.write(f"\n=== combine {len(regions)} built regions into the map ===\n")
                         log.flush()
-                        code = self._stream(
-                            self._launch(lane, self.combine_builder(self.python, regions), log), log)
+                        from tools.pipeline import _shared_map_output_lock
+                        with _shared_map_output_lock():
+                            code = self._stream(
+                                self._launch(lane, self.combine_builder(self.python, regions), log), log)
+                            if code == 0:
+                                code = self._build_shared_terrain(lane, job_dir, regions, log)
+                            if code == 0:
+                                for region in regions:
+                                    log.write(f"\n=== validate combined map for {region} ===\n")
+                                    log.flush()
+                                    region_code = self._stream(self._launch(
+                                        lane, self.validate_builder(self.python, region, self.data), log), log)
+                                    if region_code != 0:
+                                        code = region_code
+                                        break
                         with self.lock:
                             lane.process = None
                         job["final_combine"].update(exit_code=code,
@@ -757,8 +953,11 @@ class JobManager:
                 raise JobError("that job is not queued or running", 409)
             lane.cancel_requested = True
             proc = lane.process
-        if proc is not None:
-            threading.Thread(target=self._stop, args=(proc,), daemon=True).start()
+        processes = [proc] if proc is not None else []
+        with self.lock:
+            processes.extend(lane.processes.values())
+        for process in set(processes):
+            threading.Thread(target=self._stop, args=(process,), daemon=True).start()
         return job
 
     def _stop(self, proc: subprocess.Popen) -> None:

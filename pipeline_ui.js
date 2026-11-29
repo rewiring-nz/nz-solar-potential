@@ -1409,6 +1409,8 @@
     if (!writable || !ids.length) return;
     build = { ids, combine: !!combine, imageryChoices: {}, target, autoQueue: !!autoQueue, queueing: false };
     $("imagery-options").hidden = target !== "local";
+    $("opt-workers").disabled = target !== "local";
+    $("opt-workers").value = "1";
     $("build-title").textContent = combine
       ? `Combine ${tree.leaves.get(ids[0]).name}: build it whole`
       : plan ? `Plan datasets for ${ids.length} selected area(s)`
@@ -1652,6 +1654,7 @@
           estimate_id: est.estimate_id,
           include_imagery: est.options.include_imagery,
           paid_referee: est.options.paid_referee,
+          workers: target === "local" ? Number($("opt-workers").value) : 1,
           cloud_cost_acknowledged: est.target === "local" || accepted,
           target: est.target,
           cost_nzd: est.cloud ? est.cloud.cost_nzd : undefined } });
@@ -1873,6 +1876,7 @@
       ${job.gate_result ? `<div>Deploy gate: <span class="pill ${job.gate_result === "pass" ? "PASS" : "FAIL"}">${esc(job.gate_result)}</span></div>` : ""}
       ${job.published_version ? `<div><b>Published data v${esc(job.published_version)}</b></div>` : ""}
       ${PipelineProgress.renderProgress(job)}
+      ${(job.target || "local") === "local" ? `<div class="muted">Concurrent workers: ${esc(job.workers || 1)}</div>` : ""}
       ${job.paid_referee ? '<div class="muted">Paid referee on</div>' : ""}
       <table>${runs}</table>
       ${fc.status && fc.status !== "not needed" ? `<div class="muted">Map combine: ${esc(fc.status)}</div>` : ""}

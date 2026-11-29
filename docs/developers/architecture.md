@@ -139,8 +139,9 @@ retention, capability limits and recovery.
   report that local cache data is unavailable without fetching remote data.
 - `src/local_queue.py`, `tools/pipeline_queue.py`: loopback coordination,
   JSON task persistence and subprocess workers for that local executor.
-  One worker is the default; tasks in one checkout serialize. The existing
-  GCS fleet queue is not yet migrated to this protocol.
+  One worker is the default. Different regional tasks can run concurrently in
+  one checkout, while duplicate-region claims and shared map fan-in remain
+  serialised. The existing GCS fleet queue is not yet migrated to this protocol.
 - `tools/remote_build.sh`: shared-VM sync, district build, gate and optional
   publication; also called directly by the GitHub build workflow.
 - `src/build_region.sh`, `src/worker.sh`, `src/gcs_queue.py`: regional worker

@@ -457,8 +457,13 @@ class WebHandler(RangeHandler):
                         if any(covers(s, r["region"]) for s in staging)]
                 if busy:
                     raise HttpError(409, f"{busy[0]} is being staged; queue it once staging finishes")
+            workers = body.get("workers", 1)
+            if type(workers) is not int or not 1 <= workers <= 32:
+                raise HttpError(400, "workers must be between 1 and 32")
+            if target != "local" and workers != 1:
+                raise HttpError(400, "concurrent workers are available for local builds only")
             job_ids = self.app.jobs.start_batch(
-                record, paid_referee=paid,
+                record, paid_referee=paid, workers=workers,
                 cloud_cost_acknowledged=(target == "local"
                                          or body.get("cloud_cost_acknowledged") is True))
         RC.invalidate()

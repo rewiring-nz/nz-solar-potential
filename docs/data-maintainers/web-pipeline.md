@@ -204,9 +204,12 @@ allocations and cache budget before submission; the cooperative reservation
 checks available space again at launch, but does not allocate or cap it.
 
 Multiple automatically estimated mapped areas can be queued together or added
-to a busy local queue. Each area is a separate, cancellable job; the local
-lane runs them sequentially and rechecks source metadata and disk admission at
-launch. An operator-supplied bounds document still applies to one area per
+to a busy local queue. The local build card lets the user select concurrent
+workers, defaulting to one. With more than one selected, the areas form one
+parallel batch, while duplicate-region work and the final map combine remain
+serialised. One worker retains the separate, sequential job behaviour. Each
+launch rechecks source metadata and disk admission. An operator-supplied bounds
+document still applies to one area per
 submission. After a job finishes or is interrupted, the queue releases its reservation and
 workspace lock when the recorded process group has stopped. On a subsequent
 submission it also recovers a stopped raster job's stale reservation and lock.
@@ -718,24 +721,26 @@ overlays. Until remote source catalogues are supplied, the legend explicitly
 reports that those dataset layers are unavailable; their existing area listings
 and preview links remain usable.
 
-Jobs run in two lanes, each one job at a time: the **local** lane on this
-computer and the **cloud** lane on the shared VM. A job started while its
-lane is busy waits in the queue. The lanes are independent, so a local
-build and a cloud build can run together.
+Jobs run in two lanes: the **local** lane on this computer and the **cloud**
+lane on the shared VM. A submitted job waits behind other jobs in its lane;
+within a selected parallel local batch, the job's areas use the manually
+chosen worker count. The lanes are independent, so a local build and a cloud
+build can run together.
 
 Local builds:
 
-- Areas build one at a time, each as
-  `tools/pipeline.py <region> --no-open-browser --no-preview-server`. The
-  paid referee flag follows your choice.
-- A failed area does not stop the rest.
-- Each pipeline run's combine step leaves only its own region in the map
-  dataset under `data/`. So when a job builds more than one area, the panel
-  then runs `src/combine_regions.py` over every region with
+- The web selector defaults to one worker. With two or more selected, different
+  areas run as `tools/pipeline.py <region> --regional-only` tasks in parallel.
+  The worker count is not a hardware recommendation. The paid referee flag
+  follows your choice.
+- A failed area does not stop the rest of the batch.
+- Regional-only runs emit independently. The panel serially runs
+  `src/combine_regions.py` once over every region with
   `data/out/<region>/summary.json`. That puts all built areas back on one
   map; the terrain tiles stay the last region's.
-- Only one build runs per checkout. The panel refuses to start while a
-  command-line build holds `data/pipeline-workspace.lock`.
+- Duplicate work for one region is locked; a different region may run at the
+  same time. Shared combine and validation remain serial. The panel also waits
+  for legacy command-line checkout locks at `data/pipeline-workspace.lock`.
 - If the panel is stopped mid-build, that job shows as `interrupted` next
   time.
 

@@ -37,6 +37,8 @@ def status(overall, s):
     (run / "status.json").write_text(json.dumps({"overall": overall, "area": region,
         "steps": [{"key": "a", "status": s, "seconds": 1}, {"key": "b", "status": "PENDING"}]}))
 status("RUNNING", "PASS")
+if region.startswith("parallel"):
+    time.sleep(0.4)
 if region == "slow":
     def stop(*_):
         print("interrupted cleanly", flush=True)
@@ -70,6 +72,10 @@ def _manager(tmp: Path, grace: float = 5.0) -> JobManager:
         data, ROOT, sys.executable,
         command_builder=lambda py, region, paid: [py, str(tmp / "fake.py"), str(data), region],
         combine_builder=lambda py, regions: [py, str(tmp / "combine.py"), *regions],
+        validate_builder=lambda py, region, data: [py, str(tmp / "combine.py"), "validated", region],
+        terrain_builder=lambda py, regions, destination: [py, "-c",
+            "from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)",
+            str(destination)],
         cancel_grace_s=grace, lock_poll_s=0.05)
 
 
@@ -108,6 +114,23 @@ def test_regions_run_in_order_failures_continue_and_combine_runs():
         assert job["progress"] == 1.0 or job["status"] == "failed"
         later = _wait(m, second)
         assert later["status"] == "succeeded" and later["started"] >= job["finished"]
+
+
+def test_parallel_batch_uses_selected_workers_and_combines_once():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        commands = []
+        original = m.command_builder
+        m.command_builder = lambda *args: commands.append(original(*args)) or commands[-1]
+        started = time.monotonic()
+        ids = m.start_batch(_estimate("parallel-a", "parallel-b"), workers=2)
+        assert len(ids) == 1
+        job = _wait(m, ids[0])
+        assert job["workers"] == 2 and job["status"] == "succeeded"
+        assert [run["status"] for run in job["runs"]] == ["succeeded", "succeeded"]
+        assert all("--regional-only" in command for command in commands)
+        assert job["final_combine"]["status"] == "succeeded"
+        assert time.monotonic() - started < 0.75
 
 
 def test_single_region_success_needs_no_extra_combine():
@@ -453,6 +476,7 @@ def test_queue_and_detail_share_progress_and_recent_outcomes():
 
 if __name__ == "__main__":
     for test in (test_regions_run_in_order_failures_continue_and_combine_runs,
+                 test_parallel_batch_uses_selected_workers_and_combines_once,
                  test_single_region_success_needs_no_extra_combine,
                  test_source_choice_is_pinned_to_job_and_command,
                  test_approved_raster_batch_is_passed_to_each_local_job,

@@ -232,6 +232,13 @@
                 <legend>Data choices (apply to every selected area)</legend>
                 <label><input type="checkbox" id="opt-imagery" checked> Include aerial imagery (free; improves alignment and image-based checks)</label>
                 <label><input type="checkbox" id="opt-referee" autocomplete="off"> Use the paid AI referee (only with imagery)</label>
+                <label for="opt-workers">Concurrent local workers
+                  <select id="opt-workers">
+                    <option value="1" selected>1 (default)</option>
+                    <option value="2">2</option><option value="3">3</option><option value="4">4</option>
+                    <option value="6">6</option><option value="8">8</option>
+                  </select></label>
+                <div class="muted">More workers run different areas together and increase memory, disk and network demand. Cloud builds still use one VM job.</div>
                 <div class="muted" id="imagery-options">
                   Required building outlines, elevation and terrain inputs are resolved automatically. Each area's imagery selector below controls its build; the recommended survey is preselected.
                   <button class="small" id="imagery-preview-refresh" type="button">Refresh imagery index</button>

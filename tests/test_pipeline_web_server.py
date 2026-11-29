@@ -162,7 +162,8 @@ def test_api_end_to_end():
                     "target": est["target"]}
             assert c.request("POST", "/api/jobs", {
                 **body, "include_imagery": True})[0] == 409, "source choices are pinned to estimate"
-            status, job = c.request("POST", "/api/jobs", body)
+            assert c.request("POST", "/api/jobs", {**body, "workers": 0})[0] == 400
+            status, job = c.request("POST", "/api/jobs", {**body, "workers": 2})
             assert status == 202, job
 
             conn = http.client.HTTPConnection("127.0.0.1", c.port, timeout=30)
@@ -178,6 +179,7 @@ def test_api_end_to_end():
                                      and "current_stage" in s and "last_activity_at" in s
                                      for s in summaries)
             status, view = c.request("GET", f"/api/jobs/{job['job_id']}")
+            assert view["workers"] == 2
             assert view["status"] == "succeeded", view
             assert view["include_imagery"] is False
             status, queue = c.request("GET", "/api/queue")

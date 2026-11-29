@@ -49,8 +49,9 @@ queue). Older bounding-box regions in `REGIONS` in `config.py` (such as
 `town_gorge_north`) still build by name, with a deprecation warning.
 The local queue starts one worker process without cloud access. For
 multi-worker debugging and persistent task status, see
-[Local task queue](pipeline-reference.md#local-task-queue).
-Extra workers do not split a single region or speed up builds sharing one checkout.
+[Local task queue](pipeline-reference.md#local-task-queue). Extra workers do
+not split a single region; they process different queued regions together in
+one checkout and are manually selected, including in the pipeline web panel.
 
 To pick areas on a map and follow builds in the browser instead, use the
 [web pipeline panel](web-pipeline.md).

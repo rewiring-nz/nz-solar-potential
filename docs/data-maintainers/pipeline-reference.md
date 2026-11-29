@@ -561,11 +561,13 @@ bash quickstart.sh pilot --workers 2 --no-open-browser
 ```
 
 Each invocation still builds **one region**, with the same numbered stages
-below. Extra workers do not split that region. Tasks in the same checkout
-serialize because they share caches, stage markers and the combined map.
-Use separate, human-managed checkouts and data directories for concurrent
-builds; do not symlink their writable data trees together. The coordinator
-does not create worktrees, allocate CPU/RAM or manage separate environments.
+below. Extra workers do not split that region. A persistent queue can process
+different regions in the same checkout concurrently; a second task for the
+same region waits. The pipeline web interface groups a multi-region selection
+into a parallel local batch when the user selects more than one worker.
+Regional output completes before one serialised fan-in validates and combines
+the map. The coordinator does not estimate hardware capacity, allocate
+CPU/RAM or manage separate environments.
 
 The printed queue directory defaults to `data/pipeline_queues/<id>/`.
 `--queue-dir PATH` chooses a persistent directory instead. It must not be
@@ -597,10 +599,11 @@ Run each worker command in its own terminal, using distinct names:
 .venv/bin/python -m tools.pipeline_queue worker --queue-dir data/my-local-queue --worker two
 ```
 
-These two tasks serialize in the same checkout. To exercise concurrent
-builds, submit a task with `--workspace /absolute/path/to/another/checkout`
-and `--python /absolute/path/to/its/.venv/bin/python`. That checkout needs
-the queue implementation, its dependencies and its own prepared environment.
+These two different regions can now run concurrently when multiple workers
+are available. Tasks for the same region remain serialised. To use a different
+checkout, submit with `--workspace /absolute/path/to/another/checkout` and
+`--python /absolute/path/to/its/.venv/bin/python`; that checkout needs the
+queue implementation, its dependencies and its own prepared environment.
 Workers exit when the submitted batch is terminal; start workers again
 after submitting more tasks.
 
@@ -625,10 +628,11 @@ Inspect status while the coordinator runs:
 - The coordinator binds only to loopback. `.connection.json` holds a local
   access token and is owner-readable; never share it or publish queue files.
   This is a trusted local developer tool, not a multi-user/public service.
-- One active task per checkout is allowed within a queue. Across queues,
-  `data/pipeline-workspace.lock/` detects a conflicting queued build and
-  fails it visibly. Older/direct stage scripts do not honor that lock:
-  humans must coordinate those operations.
+- One active task per region and checkout is allowed. Across queues,
+  `data/pipeline-region-locks/<region>/` detects duplicate-region builds and
+  fails them visibly. The legacy `data/pipeline-workspace.lock/` still blocks
+  older direct checkout-wide builds. Older/direct stage scripts do not all
+  honor these locks: humans must coordinate those operations.
 - On POSIX, the queue keeps the workspace lock and fails the task if the
   pipeline's process group still exists after the leader exits or cannot be
   checked. The lock's `owner.json` records the process group when launch

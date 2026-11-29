@@ -13,6 +13,7 @@ truncated .laz behind for laspy to choke on later.
 Usage: python src/fetch_pointcloud_regions.py [region ...]  (default: all)
 """
 
+import fcntl
 import os
 import sys
 from pathlib import Path
@@ -82,7 +83,21 @@ def download_tile(filename, store=None, retries=4):
         forget_packed(filename)
     if dest.exists() or copc_variant.exists():
         return "exists"
-    part = dest.with_suffix(".part")
+    POINTCLOUD_DIR.mkdir(parents=True, exist_ok=True)
+    lock_path = POINTCLOUD_DIR / f".{filename}.lock"
+    lock = lock_path.open("a+b")
+    with lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        if dest.exists() or copc_variant.exists():
+            return "exists"
+        part = POINTCLOUD_DIR / f".{filename}.{os.getpid()}.part"
+        try:
+            return _download_tile(filename, store, retries, dest, part)
+        finally:
+            part.unlink(missing_ok=True)
+
+
+def _download_tile(filename, store, retries, dest, part):
     for attempt in range(retries):
         try:
             from src.dataset_timing import transfer

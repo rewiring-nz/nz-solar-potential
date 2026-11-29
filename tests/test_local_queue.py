@@ -101,15 +101,16 @@ class LocalQueueTests(unittest.TestCase):
         self.assertEqual(json.loads((self.directory / "state.json").read_text())["tasks"][0]["status"], "succeeded")
         self.assertFalse((self.directory / ".connection.json").exists())
 
-    def test_same_workspace_serialized_but_other_workspaces_can_run(self):
-        other_workspace = self.fixture("other")
+    def test_same_workspace_allows_different_regions_but_serializes_same_region(self):
         with Coordinator(self.directory):
             client = QueueClient(self.directory)
-            for workspace in (ROOT, ROOT, other_workspace):
-                client.call("submit", task=self.task(workspace))
+            client.call("submit", task=self.task(ROOT, "pilot"))
+            client.call("submit", task=self.task(ROOT, "town_gorge_north"))
+            client.call("submit", task=self.task(ROOT, "pilot"))
             first = client.call("claim", worker="one")
             second = client.call("claim", worker="two")
-            self.assertNotEqual(first["task"]["workspace"], second["task"]["workspace"])
+            self.assertEqual(first["task"]["workspace"], second["task"]["workspace"])
+            self.assertNotEqual(first["task"]["region"], second["task"]["region"])
             self.assertIsNone(client.call("claim", worker="three")["task"])
 
     def test_duplicate_submission_and_invalid_task_fail(self):
@@ -437,7 +438,7 @@ class LocalQueueTests(unittest.TestCase):
             cleanup.assert_not_called()
             partials.assert_not_called()
         self.assertTrue((workspace / "started").exists())
-        lock = workspace / "data/pipeline-workspace.lock"
+        lock = workspace / "data/pipeline-region-locks/pilot"
         self.assertFalse(lock.exists())
         self.assertEqual(list((self.directory / "cache/reservations").glob("*.json")), [])
 
@@ -452,7 +453,7 @@ class LocalQueueTests(unittest.TestCase):
             cleanup.assert_not_called()
             partials.assert_not_called()
         self.assertFalse((workspace / "started").exists())
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_changed_approval_fails_before_queue_launch_and_admission(self):
@@ -463,7 +464,7 @@ class LocalQueueTests(unittest.TestCase):
             execute(task, "attempt", self.directory / "changed-plan.log",
                     self.idle_client(), "worker")
         self.assertFalse((workspace / "started").exists())
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_sequential_admitted_jobs_release_reservations(self):
@@ -476,7 +477,7 @@ class LocalQueueTests(unittest.TestCase):
         self.assertEqual(execute(second_task, "second", self.directory / "second.log",
                                  self.idle_client(), "worker"), 0)
         self.assertTrue((second / "started").exists())
-        self.assertFalse((second / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((second / "data/pipeline-region-locks/pilot").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_worker_reports_success_after_admitted_build(self):
@@ -491,7 +492,7 @@ class LocalQueueTests(unittest.TestCase):
             record = client.call("status")["tasks"][0]
             self.assertEqual(record["status"], "succeeded", output)
             self.assertTrue((workspace / "started").exists())
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_interrupted_admitted_worker_releases_stopped_group(self):
@@ -507,7 +508,7 @@ class LocalQueueTests(unittest.TestCase):
             process.communicate(timeout=15)
             record = client.call("status")["tasks"][0]
             self.assertEqual(record["status"], "failed")
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_tampered_frozen_bounds_fail_before_launch(self):
@@ -518,7 +519,7 @@ class LocalQueueTests(unittest.TestCase):
             execute(task, "attempt", self.directory / "tampered.log",
                     self.idle_client(), "worker")
         self.assertFalse((workspace / "started").exists())
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_cache_inspection_failure_is_reported_before_launch(self):
@@ -532,7 +533,7 @@ class LocalQueueTests(unittest.TestCase):
                 execute(task, "attempt", self.directory / "cache-error.log",
                         self.idle_client(), "worker")
         self.assertFalse((workspace / "started").exists())
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_pipeline_handoff_checks_active_job_bound_reservation(self):
@@ -704,7 +705,7 @@ class LocalQueueTests(unittest.TestCase):
                 execute(task, "attempt", self.directory / "refresh-failed.log",
                         self.idle_client(), "worker")
         self.assertFalse((workspace / "started").exists())
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
         queue = self.directory / "mapped-queue"
         with Coordinator(queue):
             client = QueueClient(queue)
@@ -721,7 +722,7 @@ class LocalQueueTests(unittest.TestCase):
             self.assertTrue((workspace / "data/regions/pilot/dsm_mosaic.tif").is_file(), output)
             self.assertTrue((workspace / "data/regions/pilot/dsm_mosaic.tif.source.json").is_file(),
                             output)
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_reservation_release_failure_keeps_workspace_lock_before_launch(self):
@@ -743,7 +744,7 @@ class LocalQueueTests(unittest.TestCase):
             with self.assertRaisesRegex(QueueError, "fixture release failure"):
                 execute(task, "attempt", self.directory / "release-error.log",
                         self.idle_client(), "worker")
-        self.assertTrue((workspace / "data/pipeline-workspace.lock/owner.json").exists())
+        self.assertTrue((workspace / "data/pipeline-region-locks/pilot/owner.json").exists())
         self.assertFalse((workspace / "started").exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
@@ -758,7 +759,7 @@ class LocalQueueTests(unittest.TestCase):
                 execute(task, "attempt", self.directory / "launch-error.log",
                         self.idle_client(), "worker")
         self.assertFalse((workspace / "started").exists())
-        owner = json.loads((workspace / "data/pipeline-workspace.lock/owner.json").read_text())
+        owner = json.loads((workspace / "data/pipeline-region-locks/pilot/owner.json").read_text())
         DiskReservations(Path(owner["reservation_registry"])).recover_orphan(
             owner["reservation_id"], consumers_stopped=True)
 
@@ -789,7 +790,7 @@ class LocalQueueTests(unittest.TestCase):
         for name, conflict in (("bad-exit", False), ("conflict", True)):
             workspace = self.fixture(name, "return 7")
             if conflict:
-                (workspace / "data/pipeline-workspace.lock").mkdir(parents=True)
+                (workspace / "data/pipeline-region-locks/pilot").mkdir(parents=True)
             queue = self.directory / f"queue-{name}"
             with Coordinator(queue):
                 client = QueueClient(queue)
@@ -837,7 +838,7 @@ class LocalQueueTests(unittest.TestCase):
                 record = client.call("status")["tasks"][0]
                 self.assertEqual(record["status"], "failed", output)
                 self.assertIn("consumers may still be running", record["error"])
-                lock = workspace / "data/pipeline-workspace.lock"
+                lock = workspace / "data/pipeline-region-locks/pilot"
                 self.assertTrue(lock.is_dir())
                 self.assertIsInstance(json.loads((lock / "owner.json").read_text())["process_group"], int)
                 client.call("submit", task=self.task(workspace))
@@ -857,7 +858,7 @@ class LocalQueueTests(unittest.TestCase):
             with self.assertRaisesRegex(QueueError, "consumers may still be running"):
                 execute(task, "attempt", self.directory / "inconclusive.log",
                         unittest.mock.Mock(), "worker")
-        owner = workspace / "data/pipeline-workspace.lock/owner.json"
+        owner = workspace / "data/pipeline-region-locks/pilot/owner.json"
         self.assertIsInstance(json.loads(owner.read_text())["process_group"], int)
 
     @unittest.skipUnless(os.name == "posix", "process-group lifetime check")
@@ -870,7 +871,7 @@ class LocalQueueTests(unittest.TestCase):
                 execute(task, "attempt", self.directory / "failed-launch.log",
                         unittest.mock.Mock(), "worker")
         self.assertIn("launch failed", str(error.exception.__context__))
-        self.assertTrue((workspace / "data/pipeline-workspace.lock/owner.json").is_file())
+        self.assertTrue((workspace / "data/pipeline-region-locks/pilot/owner.json").is_file())
 
     @unittest.skipUnless(os.name == "posix", "process-group interruption check")
     def test_worker_interrupt_stops_child_and_records_failure(self):
@@ -885,7 +886,7 @@ class LocalQueueTests(unittest.TestCase):
             output, _ = process.communicate(timeout=15)
             self.assertEqual(process.returncode, 130, output)
             self.assertEqual(client.call("status")["tasks"][0]["status"], "failed")
-            self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+            self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
 
     def test_coordinator_loss_stops_active_worker_without_false_completion(self):
         workspace = self.fixture("coordinator-loss", "time.sleep(60)\nreturn 0")
@@ -897,7 +898,7 @@ class LocalQueueTests(unittest.TestCase):
             self.wait_for(lambda: (workspace / "started").exists())
         output, _ = process.communicate(timeout=15)
         self.assertEqual(process.returncode, 2, output)
-        self.assertFalse((workspace / "data/pipeline-workspace.lock").exists())
+        self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
         state = json.loads((queue / "state.json").read_text())
         self.assertEqual(state["tasks"][0]["status"], "interrupted")
 

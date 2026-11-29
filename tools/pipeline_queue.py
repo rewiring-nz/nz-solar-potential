@@ -49,7 +49,7 @@ def provenance(workspace: Path) -> dict[str, Any]:
 def make_task(workspace: Path, region: str, python: str, *, port: int | None = None,
               no_open_browser: bool = False, step_offset: int = 0,
               paid_referee: bool = False, no_preview_server: bool = False,
-              include_imagery: bool = True) -> dict[str, Any]:
+              include_imagery: bool = True, regional_only: bool = False) -> dict[str, Any]:
     from tools.pipeline import _safe_area
     workspace = workspace.resolve()
     # Do not resolve the interpreter symlink: that discards virtualenv identity.
@@ -63,7 +63,7 @@ def make_task(workspace: Path, region: str, python: str, *, port: int | None = N
         "python": executable,
         "options": {"port": port, "no_open_browser": no_open_browser, "step_offset": step_offset,
                     "paid_referee": paid_referee, "no_preview_server": no_preview_server,
-                    "include_imagery": include_imagery},
+                    "include_imagery": include_imagery, "regional_only": regional_only},
         "source_environment": {key: os.environ[key] for key in SOURCE_ENVIRONMENT_KEYS
                                if key in os.environ},
         "provenance": provenance(workspace),
@@ -231,8 +231,13 @@ def execute(task: dict[str, Any], attempt: str, log_path: Path, client: QueueCli
     workspace = Path(task["workspace"])
     if provenance(workspace) != task["provenance"]:
         raise QueueError("Code/configuration changed after submission; submit a new task.")
-    ownership = workspace / "data" / "pipeline-workspace.lock"
+    from src.region_ids import file_slug
+    ownership = workspace / "data" / "pipeline-region-locks" / file_slug(task["region"])
     ownership.parent.mkdir(parents=True, exist_ok=True)
+    legacy_ownership = workspace / "data" / "pipeline-workspace.lock"
+    if legacy_ownership.is_dir():
+        raise QueueError(
+            f"Workspace conflict: {legacy_ownership}. A legacy checkout-wide build is active; wait for it to finish.")
     if recover_stale_raster_workspace(ownership):
         print("[queue] Recovered a stopped raster job's reservation and workspace lock.", flush=True)
     try:
@@ -299,7 +304,7 @@ def execute(task: dict[str, Any], attempt: str, log_path: Path, client: QueueCli
                 consumers_stopped=lambda: not launch_attempted or (
                     process is not None and process.poll() is not None
                     and process_group_stopped(process.pid)),
-                binding=admission_binding(bounds), exclusive=True)
+                binding=admission_binding(bounds), exclusive=False)
             try:
                 forecast = admission.__enter__()
             except (DiskReservationError, RasterCacheError) as exc:
@@ -418,12 +423,13 @@ def run_local(args: argparse.Namespace, area: str, workspace: Path) -> int:
                          no_open_browser=args.no_open_browser, step_offset=args.step_offset,
                          paid_referee=bool(getattr(args, "paid_referee", False)),
                          no_preview_server=bool(getattr(args, "no_preview_server", False)),
-                         include_imagery=getattr(args, "include_imagery", True))
+                         include_imagery=getattr(args, "include_imagery", True),
+                         regional_only=getattr(args, "regional_only", False))
         with Coordinator(directory):
             client = QueueClient(directory)
             client.call("submit", task=task)
             print(f"[queue] Local queue: {directory}; workers: {args.workers}. No cloud queue is used.", flush=True)
-            print("[queue] Tasks sharing a checkout are serialized to protect shared inputs and combined outputs.", flush=True)
+            print("[queue] Different regions may run together; duplicate-region claims remain serialized.", flush=True)
             try:
                 for number in range(args.workers):
                     processes.append(subprocess.Popen(

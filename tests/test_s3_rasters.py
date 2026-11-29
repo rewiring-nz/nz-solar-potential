@@ -4,6 +4,8 @@ import base64
 import json
 import os
 import shutil
+import threading
+import time
 import subprocess
 import sys
 import tempfile
@@ -27,6 +29,28 @@ class RasterSupportTests(unittest.TestCase):
             with memory.open() as source:
                 self.assertEqual(source.read(1).tolist(), [[1, 2], [3, 4]])
                 self.assertEqual(source.crs.to_epsg(), 2193)
+
+    def test_tile_index_coalesces_concurrent_downloads(self):
+        with tempfile.TemporaryDirectory() as directory, \
+             patch.object(s3_rasters, "INDEX_DIR", Path(directory)):
+            calls = []
+
+            def fetch(url):
+                calls.append(url)
+                time.sleep(0.05)
+                return {"tile": ([1, 2, 3, 4], "https://example.test/tile.tif")}
+
+            results = []
+            with patch.object(s3_rasters, "_fetch_tile_index", side_effect=fetch):
+                threads = [threading.Thread(
+                    target=lambda: results.append(s3_rasters.tile_index("https://example.test/collection/")))
+                           for _ in range(4)]
+                for thread in threads:
+                    thread.start()
+                for thread in threads:
+                    thread.join()
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(len(results), 4)
 
     def test_missing_tools_explain_native_dependencies(self):
         with patch("src.s3_rasters.shutil.which", return_value=None):

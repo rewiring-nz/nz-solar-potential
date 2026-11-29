@@ -72,7 +72,9 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   baked into `shading_factor`, so it needs a full rebuild.
 - `tools/pipeline.py [region]` (also run by `quickstart.sh`): builds one
   region, then emits and combines the map data under `data/`, replacing the
-  current map data. Logs: `data/pipeline_runs/<run-id>/run.log` and
+  current map data. `--workers` manually selects local queue concurrency
+  (default 1); batch workers run `--regional-only` so final combine and
+  validation stay serialised. Logs: `data/pipeline_runs/<run-id>/run.log` and
   `report.md`. Local by default. `--mode cloud` builds and gates on the
   shared VM, then publishes a public developer preview after the user
   approves the cost; defaults in `config.CLOUD_SHARED_BUILD`, preview owner
@@ -176,8 +178,9 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   independently cancellable job per selected region or cell, sequentially in
   its target lane (`JobManager.start_batch`). Cells are materialised separately
   while retaining the whole grid for stable building ownership. Cloud estimates
-  sum per-job allowances. The last job in a multi-area local submission combines
-  existing emitted outputs once without rebuilding geometry/yields.
+  sum per-job allowances. Multi-area local submissions with one selected worker
+  remain FIFO; selecting more workers groups the areas into one parallel batch
+  and combines/validates existing emitted outputs once at the end.
   Grid selection uses the LINZ locality boundary and needs no additional API
   key or downloaded dataset. Selections have nested identities and outputs;
   acquisition timings are per-run in `data/pipeline_runs/` (outline preparation
@@ -185,9 +188,10 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   [web pipeline guide](docs/data-maintainers/web-pipeline.md#use-it).
 - Local pipeline execution uses `src/local_queue.py` and
   `tools/pipeline_queue.py`: loopback coordinator, JSON state and one worker
-  process by default (`--workers` changes the pool size). Tasks in a checkout
-  serialize; concurrent builds need human-managed independent writable
-  workspaces. No GCS/cloud credentials are required for queue operation.
+  process by default (`--workers` changes the pool size). Different regions in
+  one checkout can run concurrently; locks serialize repeated work for the same
+  region, and parallel web batches perform combine/validation once at the end.
+  No GCS/cloud credentials are required for queue operation.
   GCS fleet tasks are not yet migrated. Recovery and locks:
   [pipeline reference](docs/data-maintainers/pipeline-reference.md#local-task-queue).
 - `bash tests/run_all.sh`: all local checks (Python, economics, deprecated

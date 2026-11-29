@@ -72,15 +72,18 @@ def validate_task(task: Any) -> dict[str, Any]:
     task = dict(task, workspace=str(Path(task["workspace"]).resolve()))
     options = task["options"]
     required = {"port", "no_open_browser", "step_offset", "paid_referee"}
-    optional = {"no_preview_server", "include_imagery"}
+    optional = {"no_preview_server", "include_imagery", "regional_only"}
     if not isinstance(options, dict) or not required <= set(options) <= required | optional:
         raise QueueError("Invalid pipeline options.")
-    options = dict(options, include_imagery=options.get("include_imagery", True))
+    options = dict(options, include_imagery=options.get("include_imagery", True),
+                   regional_only=options.get("regional_only", False))
     task["options"] = options
     if type(options["include_imagery"]) is not bool:
         raise QueueError("include_imagery must be boolean.")
     if type(options.get("no_preview_server", False)) is not bool:
         raise QueueError("no_preview_server must be boolean.")
+    if type(options["regional_only"]) is not bool:
+        raise QueueError("regional_only must be boolean.")
     port = options["port"]
     if port is not None and (type(port) is not int or not 1024 <= port <= 65535):
         raise QueueError("Preview port must be between 1024 and 65535.")
@@ -150,9 +153,11 @@ class QueueState:
                 worker = payload.get("worker")
                 if not isinstance(worker, str) or not worker or len(worker) > 128:
                     raise QueueError("A worker id is required.")
-                active = {r["task"]["workspace"] for r in self.document["tasks"] if r["status"] == "running"}
+                active = {(r["task"]["workspace"], r["task"]["region"])
+                          for r in self.document["tasks"] if r["status"] == "running"}
                 for record in self.document["tasks"]:
-                    if record["status"] == "pending" and record["task"]["workspace"] not in active:
+                    key = (record["task"]["workspace"], record["task"]["region"])
+                    if record["status"] == "pending" and key not in active:
                         record.update(status="running", worker=worker, attempt=uuid.uuid4().hex)
                         self._save()
                         return json.loads(json.dumps(record))
