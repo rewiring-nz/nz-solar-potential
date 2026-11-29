@@ -294,14 +294,17 @@ Local builds queue directly from **Add to queue**. Paid options, such as the
 AI referee, start unticked every time the dialog opens, whatever was chosen
 before; the estimate shows their upper cost when ticked.
 
-Building counts and outline extents use an existing council GeoPackage under
-`data/sources/linz/layer-101290/` when one is cached. Selectable locality
-boundaries use their local map-cache copy, and native raster STAC documents
-are cached under `data/pipeline_web/cache/raster-metadata/`. The national DSM
-asset inventory is reused from `national_dsm_tiles.json` as well. These local
-reads avoid repeated LINZ WFS and public S3 metadata requests. Missing
-building-outline or boundary caches still fall back to LINZ WFS; that fallback
-is retained for a first-use area, not used as the steady-state estimate path.
+Building counts and outline extents are calculated in one worker process per
+estimate batch. Prepared areas and per-region estimate caches are reused without
+outline queries. Unprepared localities use the council GeoPackage under
+`data/sources/linz/layer-101290/` when it exists; otherwise the first lookup
+creates that one council export rather than issuing a separate WFS outline query
+for every locality. The shared process and council file are then reused for the
+rest of the batch, while exact outline bounds are retained for raster planning.
+A council export failure still falls back to the locality WFS query. Selectable
+locality boundaries use their local map-cache copy, and native raster STAC
+documents are cached under `data/pipeline_web/cache/raster-metadata/`. The
+national DSM asset inventory is reused from `national_dsm_tiles.json` as well.
 
 The estimate checks more than buildings: imagery survey selection, raster
 capture metadata, individual tile sizes and cache state. The UI's planning
@@ -631,12 +634,29 @@ bare-earth DEM is discovered with the survey but is not currently an active
 build input. Source and
 derived entries are functional layers rather than a checkbox for every region or
 run: all available regional solar-potential files are loaded by the single
-**Building solar potential** layer. Council/build-region boxes, cached building
-outlines, LiDAR, DSM, aerial imagery, reference imagery and the 8 m national DEM
-have separate source entries when available. A cached extent is drawn as a faint
-fill with a dashed boundary; it is not a claim
-that every pixel contains usable data. Missing requested LiDAR tiles are not
-shown as cached. Layer data is loaded on demand when enabled.
+**Building solar potential** layer. Build-region extents, council source
+coverage, cached individual building outlines, LiDAR, DSM, aerial imagery,
+reference imagery and the 8 m national DEM have separate source entries when
+available. Council source coverage uses the simplified territorial-authority
+crop polygon cached with the export; older exports without that geometry retain
+a clearly labelled GeoPackage metadata extent. It is not a display of the
+individual cached building features.
+
+Run `python tools/build_council_render_cache.py [council]` to derive viewport-scaled
+building polygons from cached council GeoPackages. The derived PMTiles are a
+render cache under `data/pipeline_web/cache/render/council-outlines/`; the
+GeoPackage remains the source and calculation cache. The command validates
+source export id, LINZ layer version and file size, reuses unchanged outputs, and
+uses GDAL and Tippecanoe to produce z13–z16 tiles. Actual building outlines are
+therefore loaded only for visible tiles, rather than transferring a council-wide
+GeoJSON document. The catalogue omits stale render caches and reports a rebuild
+hint.
+
+Asset extents are still rectangles because they describe tile or file headers,
+not feature coverage. A cached extent is drawn as a faint fill with a dashed
+boundary; it is not a claim that every pixel contains usable data. Missing
+requested LiDAR tiles are not shown as cached. Layer data is loaded on demand
+when enabled.
 The experimental native raster cache defaults to `data/raster_cache`. If
 `SOLAR_RASTER_CACHE_POLICY` is set, its resolved cache directory takes
 precedence; otherwise `SOLAR_RASTER_CACHE_DIR` overrides the display default.

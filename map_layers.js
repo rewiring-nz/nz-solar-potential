@@ -470,6 +470,8 @@
       let source;
       if (spec.representation === "vector-tiles") {
         source = { type: "vector", url: "pmtiles://" + safeURL(spec.url, base) };
+        if (spec.minzoom != null) source.minzoom = spec.minzoom;
+        if (spec.maxzoom != null) source.maxzoom = spec.maxzoom;
       } else if (spec.representation === "raster-tiles") {
         source = { type: "raster", tiles: [safeURL(spec.tiles, base)], tileSize: spec.tileSize || 256 };
         if (spec.minzoom != null) source.minzoom = spec.minzoom;
@@ -503,6 +505,8 @@
       const colour = spec.colour || "#90caf9";
       const common = { source: dataset.source, layout: { visibility: "none" } };
       if (spec.sourceLayer) common["source-layer"] = spec.sourceLayer;
+      if (spec.minzoom != null) common.minzoom = spec.minzoom;
+      if (spec.maxzoom != null) common.maxzoom = spec.maxzoom;
       if (spec.kind && spec.kind !== "building") common.filter = ["==", ["get", "kind"], spec.kind];
       const facet = spec.kind === "facet";
       const layers = source.type === "raster" ? [

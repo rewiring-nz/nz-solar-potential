@@ -449,6 +449,10 @@ figure for the same thing. Code enforces this:
   hash and marks every published region stale. `config.PIPELINE_REGION` is
   the deprecated fallback; `config.REGIONS` names still build, with a
   warning. The CLI takes any region id.
+- Web-panel estimates resolve all uncached locality sizes in one worker batch.
+  The worker reuses one council GeoPackage and process for the batch, creating
+  the council export once when missing before falling back to locality WFS;
+  exact outline bounds are retained for raster planning.
 - A region id is its path under `data/regions/` and `data/out/`
   (`src/region_ids.py`): a LINZ NZ Suburbs and Localities area
   `<council>/<town>/<suburb>` (layer `config.LINZ_SUBURBS_LOCALITIES_LAYER`,
@@ -485,6 +489,11 @@ figure for the same thing. Code enforces this:
   cached national DSM asset inventory, so WFS/STAC are not repeated on every
   estimate. WFS remains a first-use fallback for uncached boundaries and
   council exports, not the steady-state estimate path.
+- Council exports additionally cache a simplified WGS84 crop polygon. Individual
+  cached outlines for map display come from z13–z16 PMTiles derived by
+  `tools/build_council_render_cache.py`; the GeoPackage remains the source and
+  calculation cache. Render-cache entries are used only while export id, LINZ
+  layer version and source size match (`src/map_layer_catalog.py`).
 - LINZ WFS fetches use WFS 1.0.0 with `typeName` and `maxFeatures`; 2.0.0
   returned empty results.
 - Regional DSM, DEM, LiDAR-index and aerial-photo layers are discovered from

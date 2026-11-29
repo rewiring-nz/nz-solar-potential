@@ -53,12 +53,30 @@ def _size(region: str) -> dict:
         outlines = cached[0]
     else:
         props = L.resolve(key, region) if props is None else props
-        outlines = L.fetch_outlines(key, props)
+        outlines = L.load_outlines(key, props)[0]
     n = len(outlines["features"])
     if not n:
         raise LookupError(f"{props.get('name')} has no building outlines; choose another area")
     bbox = L.outlines_bbox_wgs84(outlines)
     return {"buildings": n, "bbox": bbox, "bbox_km2": round(L.bbox_km2(bbox), 3)}
+
+
+def _sizes(request: dict) -> dict:
+    """Resolve a batch in one process so council files and Python modules are reused."""
+    regions = request.get("regions")
+    if (not isinstance(regions, list) or not regions
+            or len(regions) > 25 or any(not isinstance(region, str) for region in regions)
+            or len(set(regions)) != len(regions)):
+        raise ValueError("area size batch must contain 1 through 25 unique region IDs")
+    sizes, errors = {}, {}
+    for region in regions:
+        try:
+            sizes[region] = _size(region)
+        except LookupError as exc:
+            errors[region] = str(exc)
+        except Exception as exc:
+            errors[region] = f"LINZ lookup failed ({type(exc).__name__}); try again"
+    return {"sizes": sizes, "errors": errors}
 
 
 def _selection(request_path: str, data: str) -> dict:
@@ -439,6 +457,8 @@ def main(argv: list[str]) -> int:
             out = _km2(json.loads(argv[1]))
         elif len(argv) == 2 and argv[0] == "size":
             out = _size(argv[1])
+        elif argv == ["sizes"]:
+            out = _sizes(json.load(sys.stdin))
         elif len(argv) == 3 and argv[0] == "selection":
             out = _selection(argv[1], argv[2])
         elif len(argv) == 2 and argv[0] == "catalog":
@@ -453,7 +473,7 @@ def main(argv: list[str]) -> int:
             out = _imagery_survey_preview(json.load(sys.stdin))
         else:
             out = {"error": "usage: geo_worker km2 <bbox-json> | size <region> | "
-                            "selection <request-json> <data-dir> | catalog <data-dir> | "
+                            "sizes < request.json | selection <request-json> <data-dir> | catalog <data-dir> | "
                             "raster-plan < request.json | national-dsm-preview < request.json"}
     except LookupError as exc:
         out = {"error": str(exc)}

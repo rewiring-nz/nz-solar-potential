@@ -1495,7 +1495,7 @@
       const batches = await planBatches(build.ids, build.combine ? "off" : $("opt-grid").value);
       for (const [i, batch] of batches.entries()) {
         if (!current()) return;
-        progress(`Estimating batch ${i + 1} of ${batches.length}… (checking local building outlines, raster tiles, imagery metadata and cache state; uncached data may take longer)`);
+        progress(`Estimating batch ${i + 1} of ${batches.length}… (reusing council outlines, then checking raster tiles, imagery metadata and cache state; a first council export may take longer)`);
         try {
           const { estimate_id } = await api("estimate", { method: "POST", body: Object.assign({}, batch, options) });
           let est;

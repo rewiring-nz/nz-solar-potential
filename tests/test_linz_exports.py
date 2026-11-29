@@ -4,6 +4,7 @@ locality-id defaults. No network: the GeoPackages here are written locally."""
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sys
 import tempfile
 import unittest
@@ -75,6 +76,30 @@ class ReadOutlinesTests(unittest.TestCase):
         self.assertEqual(by_id[2]["geometry"]["type"], "MultiPolygon")
         self.assertEqual(by_id[1]["id"], "layer-101290.1")
         self.assertEqual(by_id[1]["properties"]["last_modified"], "2024-03-01Z")
+
+
+class CouncilBoundaryTests(unittest.TestCase):
+    def test_caches_simplified_crop_geometry_as_wgs84_geojson(self) -> None:
+        class Response:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {
+                    "id": 7, "name": "Test District",
+                    "geometry": {"type": "Polygon", "coordinates": [[
+                        [168.0, -45.0], [168.2, -45.0], [168.2, -44.8],
+                        [168.0, -44.8], [168.0, -45.0],
+                    ]]},
+                }
+
+        with tempfile.TemporaryDirectory() as d, patch.object(
+                linz_exports, "_get", return_value=Response()):
+            path = linz_exports.cache_council_boundary(object(), "crop-url", Path(d))
+            collection = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(collection["type"], "FeatureCollection")
+        self.assertEqual(collection["features"][0]["properties"]["name"], "Test District")
+        self.assertEqual(collection["features"][0]["geometry"]["type"], "Polygon")
 
 
 class LoadOutlinesTests(unittest.TestCase):

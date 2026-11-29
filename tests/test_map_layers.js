@@ -114,7 +114,7 @@
     const control = legend();
     control.setCatalogue(catalogue([
       { id: "p", label: "Panels", group: "analysis", kind: "panel", representation: "vector-tiles", url: "data/p.pmtiles", sourceLayer: "layout" },
-      { id: "b", label: "Outlines", group: "analysis", kind: "building", representation: "vector-tiles", url: "data/b.pmtiles", sourceLayer: "buildings" },
+      { id: "b", label: "Outlines", group: "analysis", kind: "building", representation: "vector-tiles", url: "data/b.pmtiles", sourceLayer: "buildings", minzoom: 13, maxzoom: 16 },
       { id: "h", label: "Heat map", group: "analysis", representation: "raster-tiles", tiles: "data/h/{z}/{x}/{y}.png" },
     ]), "https://example.org/");
     for (const id of ["p", "b", "h"]) await control.datasets.get(id).entry.setVisible(true);
@@ -123,6 +123,9 @@
       ids.indexOf("dataset-b-line") < ids.indexOf("dataset-p-fill"), "incorrect analysis paint order");
     assert(control.map.getLayer("dataset-b-fill").paint["fill-opacity"] === 0,
       "outline hit area must stay invisible over the heat map");
+    assert(control.map.getLayer("dataset-b-line").minzoom === 13 &&
+      control.map.sources.get("dataset-b").minzoom === 13,
+      "vector render-cache zoom bounds were not applied");
     assert(control.map.getLayer("dataset-p-fill").filter[2] === "panel", "missing kind filter");
   });
   await test("facet paint wraps aspect, caps pitch and marks invalid data", () => {

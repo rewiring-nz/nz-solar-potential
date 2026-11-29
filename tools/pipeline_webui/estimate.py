@@ -84,8 +84,8 @@ def _bbox_km2(bbox) -> float:
     return geo_worker.run(["km2", json.dumps(list(bbox))])["bbox_km2"]
 
 
-def region_size(region: str, data: Path, lookup: SizeLookup | None) -> dict:
-    """{buildings, bbox, bbox_km2, source} for a region, from disk when possible."""
+def _local_region_size(region: str, data: Path) -> dict | None:
+    """Size metadata already available without a remote or outline query."""
     data = Path(data)
     locality = read_json(data / "regions" / region / "locality.json")
     if isinstance(locality, dict) and locality.get("bbox"):
@@ -105,22 +105,41 @@ def region_size(region: str, data: Path, lookup: SizeLookup | None) -> dict:
         n = len(outlines.get("features", [])) if outlines else None
         return {"buildings": n, "bbox": list(bbox), "bbox_km2": _bbox_km2(bbox),
                 "source": "config.REGIONS"}
+    return None
+
+
+def region_size(region: str, data: Path, lookup: SizeLookup | None) -> dict:
+    """{buildings, bbox, bbox_km2, source} for a region, from disk when possible."""
+    local = _local_region_size(region, data)
+    if local is not None:
+        return local
     if lookup is None:
         raise LookupError("building count needs a LINZ lookup")
     size = lookup(region)
+    cache = web_dir(data) / "cache" / "estimates" / f"{file_slug(region)}.json"
     write_json_atomic(cache, {k: size[k] for k in ("buildings", "bbox", "bbox_km2")})
     return {**size, "source": "LINZ"}
 
 
 def linz_size_lookup(api_key_fn: Callable[[], str]) -> SizeLookup:
-    """Building count and bbox as tools/find_area.py --details reads them."""
-    def lookup(region: str) -> dict:
-        from tools.pipeline_webui import geo_worker
+    """Building count and bbox; multi-area calls share one worker process."""
+    def key_env() -> dict:
         key = api_key_fn()
         if not key:
             raise LookupError("LINZ_API_KEY is not set (environment, .env or Secret Manager)")
         # The key goes in the child's environment, never its arguments.
-        return geo_worker.run(["size", region], env={"LINZ_API_KEY": key})
+        return {"LINZ_API_KEY": key}
+
+    def lookup(region: str) -> dict:
+        from tools.pipeline_webui import geo_worker
+        return geo_worker.run(["size", region], env=key_env())
+
+    def lookup_many(regions: list[str]) -> dict:
+        from tools.pipeline_webui import geo_worker
+        return geo_worker.run(["sizes"], input_text=json.dumps({"regions": regions}),
+                              env=key_env(), timeout=900)
+
+    lookup.many = lookup_many  # type: ignore[attr-defined]
     return lookup
 
 
@@ -406,9 +425,33 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
         regions = validate_regions(regions)
         # The VM fetches its own inputs, so a cloud estimate counts nothing as cached here.
         cache_dir = data / "_cloud_estimate_uncached" if is_cloud else data
+    batch_sizes, batch_errors = {}, {}
+    lookup_many = getattr(lookup, "many", None)
+    if lookup_many is not None and not selection_info:
+        pending = [region for region in regions
+                   if is_locality_id(region) and _local_region_size(region, data) is None]
+        if pending:
+            try:
+                result = lookup_many(pending)
+                batch_sizes = result.get("sizes") if isinstance(result, dict) else None
+                batch_sizes = batch_sizes if isinstance(batch_sizes, dict) else {}
+                batch_errors = result.get("errors") if isinstance(result, dict) else None
+                batch_errors = batch_errors if isinstance(batch_errors, dict) else {}
+            except Exception:
+                # A worker failure falls back to per-area lookups for actionable errors.
+                batch_sizes, batch_errors = {}, {}
     for region in ([] if selection_info else regions):
         try:
-            size = region_size(region, data, lookup)
+            if region in batch_errors:
+                raise LookupError(str(batch_errors[region]))
+            if region in batch_sizes:
+                size = batch_sizes[region]
+                cache = web_dir(data) / "cache" / "estimates" / f"{file_slug(region)}.json"
+                write_json_atomic(cache, {k: size[k]
+                                          for k in ("buildings", "bbox", "bbox_km2")})
+                size = {**size, "source": "LINZ"}
+            else:
+                size = region_size(region, data, lookup)
         except Exception as exc:
             # LookupError text is ours; other failures can carry a keyed URL, so show the type only.
             msg = str(exc) if isinstance(exc, LookupError) else (

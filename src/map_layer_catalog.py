@@ -113,13 +113,14 @@ def _polygon(bounds: list[float]) -> dict:
     }
 
 
-def _feature(
-    feature_id: str, label: str, bounds: list[float], regions: list[str], **properties: Any,
+def _geometry_feature(
+    feature_id: str, label: str, geometry: dict, bounds: list[float], regions: list[str],
+    **properties: Any,
 ) -> dict:
     return {
         "type": "Feature",
         "id": feature_id,
-        "geometry": _polygon(bounds),
+        "geometry": geometry,
         "properties": {
             "name": label,
             "regions": regions,
@@ -127,6 +128,14 @@ def _feature(
             **properties,
         },
     }
+
+
+def _feature(
+    feature_id: str, label: str, bounds: list[float], regions: list[str], **properties: Any,
+) -> dict:
+    return _geometry_feature(
+        feature_id, label, _polygon(bounds), bounds, regions, **properties,
+    )
 
 
 def _layer(
@@ -576,37 +585,137 @@ def _council_outline_layer(data: Path, warnings: list[str]) -> dict | None:
             gpkg = manifest_path.parent / "building_outlines.gpkg"
             if not gpkg.is_file():
                 continue
-            with sqlite3.connect(gpkg) as connection:
-                rows = connection.execute(
-                    "SELECT srs_id, min_x, min_y, max_x, max_y "
-                    "FROM gpkg_contents WHERE data_type = 'features' "
-                    "AND min_x IS NOT NULL AND min_y IS NOT NULL "
-                    "AND max_x IS NOT NULL AND max_y IS NOT NULL"
-                ).fetchall()
-            for srs_id, west, south, east, north in rows:
-                bounds = _wgs84_bounds([west, south, east, north], f"EPSG:{srs_id}")
+            authority = str(manifest.get("territorial_authority") or "LINZ council")
+            regions = _authority_regions(data, authority)
+            boundary_path = manifest_path.parent / "council_boundary.geojson"
+            geometry = None
+            bounds = None
+            extent_kind = "gpkg_metadata_extent"
+            if boundary_path.is_file():
+                from shapely.geometry import shape
+                boundary = json.loads(boundary_path.read_text(encoding="utf-8"))
+                boundary_features = boundary.get("features") if isinstance(boundary, dict) else None
+                if len(boundary_features or []) == 1 and boundary_features[0].get("geometry"):
+                    geometry = boundary_features[0]["geometry"]
+                    bounds = list(shape(geometry).bounds)
+                    extent_kind = "council_crop_boundary"
+            if geometry is None:
+                with sqlite3.connect(gpkg) as connection:
+                    rows = connection.execute(
+                        "SELECT srs_id, min_x, min_y, max_x, max_y "
+                        "FROM gpkg_contents WHERE data_type = 'features' "
+                        "AND min_x IS NOT NULL AND min_y IS NOT NULL "
+                        "AND max_x IS NOT NULL AND max_y IS NOT NULL"
+                    ).fetchall()
+                if not rows:
+                    raise ValueError("GPKG has no feature extent")
+                bounds = _wgs84_bounds(list(rows[0][1:]), f"EPSG:{rows[0][0]}")
                 if bounds is None:
                     raise ValueError("GPKG extent cannot be transformed to EPSG:4326")
-                authority = str(manifest.get("territorial_authority") or "LINZ council")
-                regions = _authority_regions(data, authority)
-                features.append(_feature(
-                    f"council-outlines:{_relative(gpkg, data)}",
-                    authority, bounds, regions, source="building_outlines", status="cached",
-                    extent_kind="gpkg_metadata_extent",
-                    feature_count=manifest.get("features"),
-                    linz_layer=manifest.get("layer"),
-                    linz_layer_version=manifest.get("layer_version"),
-                    downloaded_utc=manifest.get("downloaded_utc"),
-                    cached_path=_relative(gpkg, data),
-                ))
+                geometry = _polygon(bounds)
+            properties = dict(
+                source="building_outlines", status="cached", extent_kind=extent_kind,
+                feature_count=manifest.get("features"), linz_layer=manifest.get("layer"),
+                linz_layer_version=manifest.get("layer_version"),
+                downloaded_utc=manifest.get("downloaded_utc"), cached_path=_relative(gpkg, data),
+                render_role="source-coverage",
+            )
+            features.append(_geometry_feature(
+                f"council-outlines:{_relative(gpkg, data)}",
+                authority, geometry, bounds, regions, **properties,
+            ))
         except (OSError, UnicodeError, json.JSONDecodeError, sqlite3.Error,
                 AttributeError, TypeError, ValueError) as exc:
             _warn(warnings, manifest_path, data, f"could not read cached outline metadata ({type(exc).__name__})")
     return _layer(
-        "source-council-outlines", "Cached council building outlines", "source", "footprint",
+        "source-council-outlines", "Council outline source coverage", "source", "footprint",
         features, _COLOURS["outlines"],
-        "Cached GPKG extents from GeoPackage metadata; extent is not feature-level coverage.",
+        "Actual territorial-authority crop polygons when cached; older caches retain a clearly labelled "
+        "GeoPackage metadata extent fallback. This layer describes source coverage, not individual buildings.",
     )
+
+
+def _council_outline_tile_layers(data: Path, warnings: list[str]) -> list[dict]:
+    root = data / "pipeline_web" / "cache" / "render" / "council-outlines"
+    if not root.is_dir():
+        return []
+    entries = []
+    for manifest_path in sorted(root.rglob("manifest.json")):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            path = manifest_path.parent / "buildings.pmtiles"
+            if manifest.get("schema") != 1 or not path.is_file() or path.stat().st_size == 0:
+                continue
+            source = manifest.get("source") if isinstance(manifest.get("source"), dict) else {}
+            source_relative = str(manifest.get("source_path") or "")
+            if not source_relative.startswith("data/") or not _SAFE_FILE.fullmatch(source_relative):
+                raise ValueError("unsafe render-cache source path")
+            source_gpkg = data.parent / source_relative
+            if not source_gpkg.is_file():
+                _warn(warnings, manifest_path, data, "render cache source GeoPackage is missing")
+                continue
+            source_manifest = json.loads(
+                (source_gpkg.parent / "manifest.json").read_text(encoding="utf-8"),
+            )
+            current_signature = {
+                "export_id": source_manifest.get("export_id"),
+                "layer_version": source_manifest.get("layer_version"),
+                "source_size": source_gpkg.stat().st_size,
+            }
+            if any(source.get(key) != value for key, value in current_signature.items()):
+                _warn(
+                    warnings, manifest_path, data,
+                    "council render cache is stale; rebuild it with tools/build_council_render_cache.py",
+                )
+                continue
+            boundary_path = source_gpkg.parent / "council_boundary.geojson"
+            if boundary_path.is_file():
+                from shapely.geometry import shape
+                collection = json.loads(boundary_path.read_text(encoding="utf-8"))
+                bounds = list(shape(collection["features"][0]["geometry"]).bounds)
+            else:
+                with sqlite3.connect(source_gpkg) as connection:
+                    row = connection.execute(
+                        "SELECT srs_id, min_x, min_y, max_x, max_y FROM gpkg_contents "
+                        "WHERE data_type = 'features' AND min_x IS NOT NULL LIMIT 1"
+                    ).fetchone()
+                bounds = _wgs84_bounds(list(row[1:]), f"EPSG:{row[0]}") if row else None
+            if bounds is None:
+                _warn(warnings, manifest_path, data, "render cache has no matching source extent")
+                continue
+            try:
+                url = _relative(path, data.parent)
+            except ValueError:
+                continue
+            authority = str(manifest.get("territorial_authority") or manifest_path.parent.name)
+            entries.append({
+                "id": f"source-council-outline-tiles:{manifest_path.parent.name}",
+                "label": f"Cached building outlines — {authority}",
+                "group": "source",
+                "representation": "vector-tiles",
+                "url": url,
+                "sourceLayer": source.get("source_layer") or "council_buildings",
+                "kind": "building",
+                "colour": _COLOURS["outlines"],
+                "description": "Viewport-scaled building polygons derived from the cached council GeoPackage; shown from zoom 13.",
+                "regions": _authority_regions(data, authority),
+                "bounds": bounds,
+                "minzoom": source.get("minzoom", 13),
+                "maxzoom": source.get("maxzoom", 16),
+                "defaultVisible": False,
+                "render_role": "render-cache",
+                "cache": {
+                    "source_path": manifest.get("source_path"),
+                    "layer_version": source.get("layer_version"),
+                    "export_id": source.get("export_id"),
+                    "rendered_utc": manifest.get("rendered_utc"),
+                    "pmtiles_bytes": manifest.get("pmtiles_bytes"),
+                },
+            })
+        except (OSError, UnicodeError, json.JSONDecodeError, sqlite3.Error,
+                AttributeError, TypeError, ValueError, KeyError) as exc:
+            _warn(warnings, manifest_path, data, f"could not read council render cache ({type(exc).__name__})")
+    return entries
 
 
 def _cell_bounds(path: Path, warnings: list[str], base: Path) -> list[float] | None:
@@ -776,6 +885,7 @@ def build_local_catalog(data_dir: Path, *, raster_cache_dir: Path | None = None)
         *_raster_layer(data, warnings),
         _region_layer(data, warnings),
         _council_outline_layer(data, warnings),
+        *_council_outline_tile_layers(data, warnings),
     ):
         if layer:
             layers.append(layer)

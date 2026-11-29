@@ -112,9 +112,17 @@ retention, capability limits and recovery.
   footprints are provided by `src/map_layer_catalog.py` through the
   token-authenticated pipeline API, or by the loopback preview server
   (`tools/pipeline_serve.py`) at `GET /data/local_map_layers.json`, which is
-  computed per request and never written to `data/`. Neither is published
-  with map data; `tools/deploy_from_vm.sh` pulls `map_layers.json` only when
-  the VM's served set has one. Footprint features carry `layer_id`, `status`
+  computed per request and never written to `data/`. Local council GeoPackages
+  remain source/calculation caches; `tools/build_council_render_cache.py`
+  derives viewport-scaled z13–z16 PMTiles under the ignored pipeline-web cache.
+  A catalogue entry includes source version, export identity, render time and
+  archive size, and is omitted when that signature no longer matches its
+  source. Council crop polygons are small GeoJSON source-coverage shapes;
+  individual building outlines use PMTiles. Raster tile/header extents remain
+  rectangular because they describe assets rather than vector geometry. Neither
+  local source catalogue is published with map data; `tools/deploy_from_vm.sh`
+  pulls `map_layers.json` only when the VM's served set has one. Footprint
+  features carry `layer_id`, `status`
   (`cached`, `cached_subset`, `built`, `emitted`), source/format fields and
   data-relative `cached_path` values for attribute popups; never absolute paths.
   `src/merge_regions.py` is retired; nothing ships from it.

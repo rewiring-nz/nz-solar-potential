@@ -134,7 +134,25 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
                 "INSERT INTO gpkg_contents VALUES ('buildings','features',2193,1250000,5000000,1250100,5000100)"
             )
         (gpkg_dir / "manifest.json").write_text(json.dumps({
-            "layer": 7, "territorial_authority": "Council", "features": 12,
+            "layer": 7, "layer_version": 3, "export_id": 9,
+            "territorial_authority": "Council", "features": 12,
+        }), encoding="utf-8")
+        boundary = {"type": "FeatureCollection", "features": [{
+            "type": "Feature", "properties": {"name": "Council"},
+            "geometry": {"type": "Polygon", "coordinates": [[
+                [168.60, -45.05], [168.68, -45.05], [168.65, -45.00], [168.60, -45.05],
+            ]]},
+        }]}
+        (gpkg_dir / "council_boundary.geojson").write_text(json.dumps(boundary), encoding="utf-8")
+        render_dir = data / "pipeline_web" / "cache" / "render" / "council-outlines" / "council"
+        render_dir.mkdir(parents=True)
+        (render_dir / "buildings.pmtiles").write_bytes(b"council outlines")
+        (render_dir / "manifest.json").write_text(json.dumps({
+            "schema": 1, "territorial_authority": "Council",
+            "source_path": "data/sources/linz/layer-7/council/building_outlines.gpkg",
+            "source": {"export_id": 9, "layer_version": 3, "source_size": gpkg.stat().st_size,
+                       "source_layer": "council_buildings", "minzoom": 13, "maxzoom": 16},
+            "rendered_utc": "2026-01-01T00:00:00Z", "pmtiles_bytes": 15,
         }), encoding="utf-8")
         for region in ("alpha", "beta"):
             (regions / region / "locality.json").write_text(json.dumps({
@@ -199,7 +217,13 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         assert len(outlines) == 1
         assert outlines[0]["properties"]["regions"] == ["alpha", "beta"]
         assert outlines[0]["properties"]["linz_layer"] == 7
-        assert outlines[0]["properties"]["extent_kind"] == "gpkg_metadata_extent"
+        assert outlines[0]["properties"]["extent_kind"] == "council_crop_boundary"
+        assert len(outlines[0]["geometry"]["coordinates"][0]) == 4
+        outline_tiles = layers["source-council-outline-tiles:council"]
+        assert outline_tiles["representation"] == "vector-tiles"
+        assert outline_tiles["sourceLayer"] == "council_buildings"
+        assert outline_tiles["minzoom"] == 13 and outline_tiles["maxzoom"] == 16
+        assert outline_tiles["render_role"] == "render-cache"
         assert {feature["properties"]["status"] for feature in subsets} == {"cached_subset"}
         derived = layers["derived-solar-potential"]
         assert derived["representation"] == "vector"

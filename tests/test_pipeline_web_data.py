@@ -1084,14 +1084,21 @@ def test_geo_worker_keeps_the_key_out_of_arguments_and_errors():
     from tools.pipeline_webui import geo_worker as G
     seen = {}
 
-    def fake_run(args, env=None, python=sys.executable):
-        seen.update(args=args, env=env)
+    def fake_run(args, env=None, python=sys.executable, **kwargs):
+        seen.update(args=args, env=env, kwargs=kwargs)
+        if args == ["sizes"]:
+            return {"sizes": {"a/b/c": {"buildings": 3}}, "errors": {}}
         return {"buildings": 3, "bbox": [1, 2, 3, 4], "bbox_km2": 1.0}
     real_run, G.run = G.run, fake_run
     try:
-        assert E.linz_size_lookup(lambda: KEY)("a/b/c")["buildings"] == 3
+        lookup = E.linz_size_lookup(lambda: KEY)
+        assert lookup("a/b/c")["buildings"] == 3
+        result = lookup.many(["a/b/c", "a/b/d"])
     finally:
         G.run = real_run
+    assert result["sizes"]["a/b/c"]["buildings"] == 3
+    assert seen["args"] == ["sizes"]
+    assert json.loads(seen["kwargs"]["input_text"])["regions"] == ["a/b/c", "a/b/d"]
     assert KEY not in " ".join(seen["args"]) and seen["env"] == {"LINZ_API_KEY": KEY}
 
     import contextlib
