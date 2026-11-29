@@ -479,10 +479,10 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 - **LiDAR planes laid on the photo as a 3D shape (30 Nov, measured, nothing in the build).**
   Asked whether a different representation gives a large gain: faces as
-  planes with lines where planes meet is what  already
+  planes with lines where planes meet is what `src/point_roof.py` already
   does, and it scores under the reader. One thing it lacks: its faces are
   in the LiDAR's true position and the markup is drawn on a photo in which
-  a ridge is displaced by its height. 
+  a ridge is displaced by its height. `tools/experiments/planes_on_photo.py`
   gives each roof one slide and one lean (metres per metre of height), moves
   every corner by its own height, and fits the four numbers to the reader's
   line maps (or to the drawn lines, the upper bound). 67 unseen roofs of
@@ -509,7 +509,7 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     tried.
   - Neither gets the number of faces right on more than a third of roofs
     (planes 22 of 67, reader 21). The three homes first looked at
-    (#4741639, #4733916, #4741798; )
+    (#4741639, #4733916, #4741798; `data/preview/roof100/three_planes.jpg`)
     favoured the planes, 0.83 against 0.72: the 67 do not bear that out.
 
 - **The maps-to-faces step on perfect input: where the outline is lost (28 Nov).**
