@@ -477,6 +477,41 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **LiDAR planes laid on the photo as a 3D shape (30 Nov, measured, nothing in the build).**
+  Asked whether a different representation gives a large gain: faces as
+  planes with lines where planes meet is what  already
+  does, and it scores under the reader. One thing it lacks: its faces are
+  in the LiDAR's true position and the markup is drawn on a photo in which
+  a ridge is displaced by its height. 
+  gives each roof one slide and one lean (metres per metre of height), moves
+  every corner by its own height, and fits the four numbers to the reader's
+  line maps (or to the drawn lines, the upper bound). 67 unseen roofs of
+  folds 0 and 1 with returns on the Mac, simple measures at 0.5 m:
+
+  | 67 unseen roofs | Face IoU | Line F |
+  | --- | --- | --- |
+  | Reader J | 0.739 | 0.861 |
+  | Point planes as built | 0.630 | 0.671 |
+  | Point planes, slide and lean fitted to the reader's maps | 0.697 | 0.772 |
+  | Point planes, slide and lean fitted to the drawn lines | 0.731 | 0.823 |
+  | Better of reader and fitted planes, per roof | 0.790 | 0.882 |
+  | Better of reader and best-placed planes, per roof | 0.811 | 0.904 |
+
+  - Placement is over half of the plane method's gap to the reader (faces
+    0.630 to 0.697 of 0.739; best placement median 0.35 m slide, 0.11 m/m
+    lean). The fit lands within 0.25 m of the best slide on 61% of roofs.
+  - Even placed perfectly the planes only equal the reader on faces
+    (-0.008 [-0.059, +0.044]) and trail on lines. Not a replacement.
+  - The two err on different roofs (planes better on 30, worse on 31), so
+    a per-roof choice is worth +0.05 to +0.07 face IoU if something can
+    make it. On 25 Nov no cheap signal did; with the planes placed, how
+    well each reading's lines sit on the photo is a candidate not yet
+    tried.
+  - Neither gets the number of faces right on more than a third of roofs
+    (planes 22 of 67, reader 21). The three homes first looked at
+    (#4741639, #4733916, #4741798; )
+    favoured the planes, 0.83 against 0.72: the 67 do not bear that out.
+
 - **The maps-to-faces step on perfect input: where the outline is lost (28 Nov).**
   Run on the public benchmark alone, no VM (`tools/roof_ledger.py ceiling
   <label>` feeds each roof's drawn targets in as the reading; round 0 and
