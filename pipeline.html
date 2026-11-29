@@ -198,8 +198,8 @@
     <div id="actionbar">
       <div id="sel-sum"></div>
       <div class="btns">
-        <button class="btn" id="act-data-plan" disabled title="Preview datasets for the selected areas.">Plan datasets…</button>
-        <button class="btn primary" id="act-build" disabled>Build…</button>
+        <button class="btn" id="act-data-plan" disabled title="Review the real source choices and estimates for the selected areas.">Plan datasets…</button>
+        <button class="btn primary" id="act-build" disabled title="Estimate and queue the selected areas with recommended defaults.">Build</button>
         <button class="btn" id="act-stage" disabled title="Add selected eligible areas to the current local staging set.">Push to local staging</button>
         <button class="btn" id="act-cloud-stage" disabled title="Upload selected areas' current local staged versions to private remote staging.">Push to remote staging</button>
         <button class="btn" id="act-cancel" disabled>Cancel queued</button>
@@ -229,11 +229,11 @@
             </summary>
             <div class="qbody">
               <fieldset id="build-options">
-                <legend>Options (apply to every selected area)</legend>
+                <legend>Data choices (apply to every selected area)</legend>
                 <label><input type="checkbox" id="opt-imagery" checked> Include aerial imagery (free; improves alignment and image-based checks)</label>
                 <label><input type="checkbox" id="opt-referee" autocomplete="off"> Use the paid AI referee (only with imagery)</label>
                 <div class="muted" id="imagery-options">
-                  Each area's imagery selector below controls its build. The recommended survey is preselected.
+                  Required building outlines, elevation and terrain inputs are resolved automatically. Each area's imagery selector below controls its build; the recommended survey is preselected.
                   <button class="small" id="imagery-preview-refresh" type="button">Refresh imagery index</button>
                 </div>
               </fieldset>

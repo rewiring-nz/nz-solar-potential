@@ -16,9 +16,9 @@
   const FLAT_ROW_LIMIT = 500;
   const AUTO_EXPAND_LIMIT = 300;
   const TARGETS = {
-    local: { label: "Local", start: "Add to queue" },
-    developer: { label: "Developer", start: "Add developer builds to queue" },
-    published: { label: "Published", start: "Queue builds, gate and publish" },
+    local: { label: "Local", start: "Build" },
+    developer: { label: "Developer", start: "Build on VM" },
+    published: { label: "Published", start: "Build, gate and publish" },
   };
 
   const tokenMatch = location.hash.match(/token=([A-Za-z0-9_-]+)/);
@@ -1274,7 +1274,7 @@
       if (list) list.open = selListOpen;
     }
     $("act-build").disabled = !writable || !leaves.length;
-    $("act-data-plan").disabled = !leaves.length;
+    $("act-data-plan").disabled = !writable || !leaves.length;
     $("act-stage").disabled = !writable || !stageable.length || stageBatchTooLarge || target !== "local" || pushing || artifactBusy || cloudRunning;
     $("act-stage").title = stageBatchTooLarge ? "Push no more than 100 areas per local staging batch."
       : target !== "local" ? "Staging is local; switch the target to Local."
@@ -1291,17 +1291,8 @@
     else if (zoom) { const leaf = tree.leaves.get(zoom.dataset.zoomSel); if (leaf) { zoomToNode(leaf); revealRow(leaf.id); } }
   });
   $("act-clear").addEventListener("click", () => { selected.clear(); render(); });
-  $("act-data-plan").addEventListener("click", () => {
-    const areas = selectedLeaves().map((leaf) => ({
-      id: leaf.id,
-      name: leaf.name,
-      breadcrumb: T.breadcrumb(tree, leaf.id),
-    }));
-    const url = new URL("dataset-plan-mock.html", location.href);
-    url.searchParams.set("areas", JSON.stringify(areas));
-    window.open(url, "_blank", "noopener");
-  });
-  $("act-build").addEventListener("click", () => openBuild([...selected], {}));
+  $("act-data-plan").addEventListener("click", () => openBuild([...selected], { plan: true }));
+  $("act-build").addEventListener("click", () => openBuild([...selected], { autoQueue: true }));
   $("act-cancel").addEventListener("click", async () => {
     const jobs = new Map();
     selectedLeaves().forEach((l) => activeJobsFor(l.id).forEach((j) => jobs.set(j.job_id, j)));
@@ -1369,7 +1360,7 @@
   });
 
   // ---- build card in the queue -----------------------------------------
-  let build = null;  // {ids, combine, imageryChoices, target, estimates}
+  let build = null;  // {ids, combine, imageryChoices, target, estimates, autoQueue, queueing}
   let buildRevision = 0;
   async function refreshImageryIndex() {
     if (!build || !build.estimates || target !== "local") return;
@@ -1414,13 +1405,14 @@
     syncBuildLayout();
   }
 
-  function openBuild(ids, { combine }) {
+  function openBuild(ids, { combine, plan = false, autoQueue = false } = {}) {
     if (!writable || !ids.length) return;
-    build = { ids, combine: !!combine, imageryChoices: {}, target };
+    build = { ids, combine: !!combine, imageryChoices: {}, target, autoQueue: !!autoQueue, queueing: false };
     $("imagery-options").hidden = target !== "local";
     $("build-title").textContent = combine
       ? `Combine ${tree.leaves.get(ids[0]).name}: build it whole`
-      : `Build ${ids.length} selected area(s)`;
+      : plan ? `Plan datasets for ${ids.length} selected area(s)`
+        : `Build ${ids.length} selected area(s)`;
     $("build-summary").textContent = "Planning…";
     $("build-target").textContent = TARGETS[target].label;
     $("build-target").className = "pill " + target;
@@ -1634,16 +1626,25 @@
       (target !== "local" && (!yes || yes.value.trim().toLowerCase() !== "yes")); };
     if (yes) yes.addEventListener("input", update);
     update();
+    if (build && build.autoQueue && jobs && !errors.length && !blocked && target === "local") {
+      build.autoQueue = false;
+      queueBuild();
+    } else if (build && build.autoQueue && target !== "local") {
+      build.autoQueue = false;
+      $("build-foot-note").textContent = "Review and acknowledge the cloud cost, then build.";
+    }
   }
 
-  $("start-btn").addEventListener("click", async () => {
-    if (!build || !build.estimates) return;
+  async function queueBuild() {
+    if (!build || !build.estimates || build.queueing) return;
     const ok = build.estimates.filter((e) => !(e.blockers || []).length);
     const accepted = (($("cost-yes") || {}).value || "").trim().toLowerCase() === "yes";
-    if (target !== "local" && !accepted) return;
+    if (!ok.length || (target !== "local" && !accepted)) return;
     const combine = build.combine;
+    build.queueing = true;
     $("start-btn").disabled = true;
     const errors = [];
+    const failed = [];
     let queued = 0;
     for (const est of ok) {
       try {
@@ -1657,23 +1658,30 @@
         queued += (res.job_ids || []).length;
       } catch (e) {
         errors.push(e.message);
+        failed.push(est);
       }
     }
     if (errors.length) {
+      if (build) {
+        build.queueing = false;
+        build.estimates = failed;
+      }
       $("estimate").insertAdjacentHTML("beforeend", errors.map((e) => `<p class="block">${esc(e)}</p>`).join(""));
       $("start-btn").disabled = false;
     } else {
       closeBuild();
     }
     if (queued) {
-      $("act-notes").textContent = `Queued ${queued} job(s).`;
-      if (!combine) selected.clear();
+      $("act-notes").textContent = `Queued ${queued} job(s)${errors.length ? `; ${errors.length} batch(es) failed` : ""}.`;
+      if (!combine && !errors.length) selected.clear();
       $("stage-queue").open = true;
       statusSignature = "";
       loadQueue();
       loadStatus();
     }
-  });
+  }
+
+  $("start-btn").addEventListener("click", queueBuild);
 
   // ---- queue ----------------------------------------------------------
   // Polling re-renders the queue; remember which rows the user expanded.

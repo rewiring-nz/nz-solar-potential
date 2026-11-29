@@ -215,6 +215,10 @@ def test_static_files_keep_pipeline_serve_rules():
             assert status == 200 and ui.count(b"renderAreaTitles(") >= 1
             assert b'$("build-dialog").showModal()' not in ui
             assert b'$("build-dialog").addEventListener("toggle", syncBuildLayout)' in ui
+            assert b'dataset-plan-mock.html' not in ui
+            assert b'openBuild([...selected], { plan: true })' in ui
+            assert b'openBuild([...selected], { autoQueue: true })' in ui
+            assert b'async function queueBuild()' in ui
             assert b'$("job-list").querySelectorAll("[data-map-region]")' in ui
             assert c.request("GET", "/.env", token=None)[0] == 404
             assert c.request("GET", "/api/health", token=None, headers={"Host": "evil.example"})[0] == 404

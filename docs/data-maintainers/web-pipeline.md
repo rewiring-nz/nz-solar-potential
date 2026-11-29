@@ -103,11 +103,17 @@ that are not in the national catalogue (for example `pilot`) are listed under
 
 The sticky bar under the list sums the selection (areas, buildings and a
 rough compute time from this checkout's measured rate; downloads are extra and
-appear in the Build… estimate) and offers the actions the
-selection allows. Click the selection count to list the selected areas and
-untick any of them; the list stays open until you close it.
+appear in the dataset plan) and offers the actions the selection allows. Click
+the selection count to list the selected areas and untick any of them; the list
+stays open until you close it.
 
-- **Build…** opens the build dialog for every selected area.
+- **Plan datasets…** opens the real build planner for the selected areas. It resolves
+  required inputs automatically, exposes only supported optional choices, and shows
+  per-area estimates before submission.
+- **Build** uses the recommended source choices, estimates the selected areas, and
+  queues all startable local work without another confirmation. Cloud targets still
+  require explicit acknowledgement of the displayed cost; blocked or failed estimates
+  remain open for review.
 - **Push to staging** (Local only) copies each selected region's built
   output into a frozen, checksummed [staged copy](#config-page). A region can
   be staged when it is built, its latest local build succeeded and no queued
@@ -119,10 +125,11 @@ untick any of them; the list stays open until you close it.
 - **Cancel queued** removes the selection's waiting jobs.
 - **Clear** unticks everything.
 
-### Build
+### Dataset plan and build
 
-The build dialog estimates every selected area and applies one set of
-options to all of them. Per area it shows:
+The build planner estimates every selected area and applies one set of supported
+source choices to all of them. Required outlines, elevation and terrain inputs are
+resolved automatically rather than offered as mock alternatives. Per area it shows:
 
 - building count
 - download size
@@ -362,8 +369,9 @@ The **Queue** and **Jobs** panels sit over the map.
   logs and cancellation; failure of one does not prevent the next from running.
   Existing multi-area job history remains readable. Each job is one line —
   its areas, a short summary (*42% · 25 min left*, *Queued #2 · ≈ 12 min*),
-  its status and **Remove**/**Cancel** — and clicking the line expands it,
-  like a region row; expanded jobs stay open across refreshes. Expanded
+  download size, status and **Remove**/**Cancel** — and clicking the line expands it,
+  like a region row. Expanded jobs also show approved building, download and disk
+  estimates. Expanded jobs stay open across refreshes. Expanded
   running jobs show the current stage and area, approximate progress,
   elapsed time, estimated remaining time and the age of the last log/status
   activity. Waiting jobs show their lane position, wait reason and estimated
