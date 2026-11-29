@@ -477,6 +477,20 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Owner verdict on the nine homes marked wrong (30 Nov).** Nine of the
+  41 homes with a main face (20 m2 or more) under 0.8 IoU, spread from most
+  to least wrong area, shown as drawing against reading. Verdict: the
+  reading is very good on almost all of them; one is bad, on a blurry
+  photo. The nine score 0.33 to 0.85 face IoU and their smallest main-face
+  IoU is 0.31 to 0.61, so no cut on either number separates the accepted
+  from the rejected: the per-face 0.8 rule and the ledger's faces-right
+  count understate the reader on homes and cannot be used to rank home
+  work. If eight in nine of the 41 are acceptable, about 66 of 71 homes
+  are (not a random sample, so a rough figure). Next: the same sheets for
+  larger buildings (46 of 54 with a main face marked wrong) and town-centre
+  homes (22 of 42), `data/preview/roof100/larger_main_faces_wrong.jpg` and
+  `centre_main_faces_wrong.jpg`, sent for a verdict; a measure that agrees
+  with the verdicts is needed before any further face work is scored.
 - **Where the reader's faces are wrong, by size and class (30 Nov).** J on
   the 167 unseen roofs, round switches on, each drawn face against the read
   face that fits it best (right: IoU 0.8 or more):
