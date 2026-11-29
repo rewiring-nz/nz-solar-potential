@@ -510,6 +510,47 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   - *Also seen:* `straighten` reads the main direction off one-degree bins
     at their centres, so a square edge is itself turned by up to half a
     degree (1.4 px on a 300 px edge). Not changed.
+  - **Merged faces at the ceiling: two mechanisms, both real, neither moves
+    unseen roofs (29 Nov).** `ROOF100_CLOSED=1 tools/roof_ledger.py ceiling`
+    feeds in the edges of the reference faces (closed lines) instead of the
+    lines as drawn. With it and the two outline switches: 63 of 100, 88
+    drawn faces merged into a neighbour. (1) *The line maps stop short of
+    the roof edge*: `tools/line_targets.py` clears the line map within 3 to
+    4 px of the edge, so the faces either side of a line are one basin of
+    the smoothed map through that gap, and no later step divides a basin
+    (5372064: a gable's two 34 m2 sides came out as one face).
+    `SOLAR_LINE_RIM=6` carries the map across the band: 63 -> 67, merged
+    88 -> 74 (4 px 65, 8 px 63: sensitive to the width, because a line that
+    ends at an inside corner of the edge is further from it). (2) *A face
+    under 150 px2 joins its neighbour whatever line is round it*: every
+    dormer face (1 to 2 m2, a drawn line on each side).
+    `SOLAR_LINE_SEED_ENCLOSED=0.5` keeps a small region whose every boundary
+    carries a line: merged 74 -> 57, roofs right 67 -> 67 (those roofs fail
+    on other faces too). Both off by default.
+    **On the J reader's maps of all 168 unseen roofs, plane check on:**
+    carry to the edge, right on the 100 15 -> 14, face IoU -0.001
+    [-0.003, +0.000], line F -0.001, merged +22; enclosed rule 15 -> 15,
+    nothing moves; both 15 -> 14. Missing lines stay on 50 of the 100 with
+    every switch: what the reader does not see, the converter cannot cut.
+    So the converter is not what holds unseen roofs at 15. Two things on
+    the reader's side came out of this and are untried: **train the line
+    targets through to the roof edge** (the reader is taught to stop 3 to
+    4 px short, on every roof), and the next item.
+  - **12 of the 100 reference roofs hold a face marked as never able to
+    take a panel** (4719759, 5372219, 4733721, 5371107, 4735623, 5371176,
+    5372585, 4735249, 4735316, 5372566, 5370837, 4739261).
+    `tools/line_targets.py` takes such a face out of the roof the reader is
+    taught; the ledger scores it as roof and as a face to find. On 9 of
+    the 12 the benchmark tile's roof target leaves the face out, so the
+    drawn lines themselves fail the outline there (these are the whole of
+    the "8 differ from the reference" and the empty target above); on 3
+    (4733721, 4735623, 4719759) the tile's target still has it, so the
+    tiles and the labels are of different dates. `ROOF100_USABLE_ONLY=1`
+    scores without those faces: at the ceiling 6 of the 12 gain a part and
+    3 lose one (the three stale tiles). Off by default: it changes the
+    yardstick. To settle: which rule is meant (a canopy is not roof, or it
+    is a face), then re-export the tiles from the current labels and
+    re-pack the benchmark as a new version.
   - **The public benchmark cannot reproduce round 2**: `regions_fit` reads
     the surveyed outlines from `data/regions/*/building_outlines.geojson`,
     which the archives do not hold. Next pack (a new version, never over

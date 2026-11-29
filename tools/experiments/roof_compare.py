@@ -29,6 +29,13 @@ def score(maps_dir, method, out):
     from skimage.morphology import skeletonize
     import src.line_graph as LG
     labels = json.load(open('data/roof_labels.json'))['buildings']
+    # ROOF100_USABLE_ONLY=1: a face the marker flagged as never able to take a panel (a wall inside
+    # the outline, a canopy, a balcony) is not roof. tools/line_targets.py already takes it out of
+    # the roof the reader is taught, so a reader that does as taught was marked wrong on the edge
+    # and a face short: 12 of the 100 reference roofs hold such a face and none could be right.
+    usable_only = os.environ.get('ROOF100_USABLE_ONLY') == '1'
+    notroof = {k: [f['ring'] for f in v.get('faces') or [] if f.get('ring') and len(f['ring']) >= 3 and not f.get('usable', True)]
+               for k, v in labels.items()}
     for k, rings in json.load(open('data/line_set/faces_joined_side.json')).items():
         if k in labels and rings:
             labels[k] = dict(labels[k], faces=[{'ring': r} for r in rings])
@@ -62,6 +69,9 @@ def score(maps_dir, method, out):
         drawn = [Polygon([px(*c) for c in fc['ring']]).buffer(0) for fc in labels[bid]['faces'] if fc.get('ring') and len(fc['ring']) >= 3]
         drawn = [max(q.geoms, key=lambda g: g.area) if q.geom_type == 'MultiPolygon' else q for q in drawn if not q.is_empty]
         drawn = [q for q in drawn if q.area * mpp * mpp >= 1.0]
+        if usable_only and notroof.get(bid):
+            off = unary_union([Polygon([px(*c) for c in r]).buffer(0) for r in notroof[bid]])
+            drawn = [q for q in drawn if q.intersection(off).area < 0.5 * q.area]
         # a face inside another (a dormer on a slope) is stored by its outer ring only: the larger
         # face is painted first so the smaller one is not painted over
         drawn.sort(key=lambda q: -q.area)
@@ -190,5 +200,8 @@ def compare(fa, fb):
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == 'score': score(*sys.argv[2:5])
-    else: compare(*sys.argv[2:4])
+    try:
+        if sys.argv[1] == 'score': score(*sys.argv[2:5])
+        else: compare(*sys.argv[2:4])
+    except BrokenPipeError:                           # output piped to head
+        sys.stderr.close()

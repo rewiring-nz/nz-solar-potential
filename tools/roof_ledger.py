@@ -82,10 +82,23 @@ def round_(label, maps):
 
 
 def ceiling(label):
+    """ROOF100_CLOSED=1: the line map is the edges of the reference faces (tools/line_targets.py
+    closed_lines), not the lines as the hand left them, which stop short of what they meet and
+    let two faces join through the gap."""
     import numpy as np
-    maps = ROOT / f"data/line_set/ceiling_maps"; maps.mkdir(parents=True, exist_ok=True)
+    closed = os.environ.get("ROOF100_CLOSED") == "1"
+    maps = ROOT / ("data/line_set/ceiling_maps_closed" if closed else "data/line_set/ceiling_maps"); maps.mkdir(parents=True, exist_ok=True)
+    if closed:
+        from scipy.ndimage import binary_dilation, binary_erosion
+        sys.path.insert(0, str(ROOT / "tools")); import line_targets as LT
+        rings = json.loads((ROOT / "data/line_set/faces_joined_side.json").read_text())
     for f in sorted((ROOT / "data/line_set/typed_sharp/hand").glob("*.npz")):
-        np.savez_compressed(maps / f.name, maps=np.load(f)["target"].transpose(2, 0, 1).astype(np.uint8) * 255)
+        d = np.load(f); t = d["target"].copy()
+        if closed and rings.get(f.stem):
+            line = LT.closed_lines(d, rings[f.stem]) & binary_erosion(t[..., 7], iterations=3)
+            t[..., 0] |= line
+            t[..., 1] &= ~binary_dilation(line, iterations=4)
+        np.savez_compressed(maps / f.name, maps=t.transpose(2, 0, 1).astype(np.uint8) * 255)
     round_(label, str(maps))
 
 

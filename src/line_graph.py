@@ -378,6 +378,15 @@ CORE_MIN, SEED_MIN_PX2, REGION_SIMPLIFY_PX = 0.5, int(os.environ.get("SOLAR_LINE
 MERGE_BARRIER = float(os.environ.get("SOLAR_LINE_MERGE", "0.35"))      # two regions are one face when the line maps average under this along their boundary
 BASIN_SIGMA_PX, BASIN_STEP = float(os.environ.get("SOLAR_LINE_BASIN_SIGMA", "2.0")), 0.05
 COMPLETE = int(os.environ.get("SOLAR_LINE_COMPLETE", "0"))
+# SOLAR_LINE_SEED_ENCLOSED=<0..1>: a region under SEED_MIN_PX2 is kept when the
+# line maps average this much or more along EVERY boundary it has with a
+# neighbour (and it is SEED_FLOOR_PX2 or more). The size rule is there for
+# specks of the smoothed map with no line round them; it also took every
+# dormer face, which is 1 to 2 m2 with a drawn line on each side: with the
+# drawn lines as the reading, 18 of 48 faces still merged were under the
+# size and enclosed. 0: off, size alone decides.
+SEED_ENCLOSED = float(os.environ.get("SOLAR_LINE_SEED_ENCLOSED", "0"))
+SEED_FLOOR_PX2 = 40
 COMPLETE_STRONG, COMPLETE_MIN_PX, COMPLETE_GAP_PX = 0.5, 14, 3
 COMPLETE_REACH_PX, COMPLETE_REACH_SHARE, COMPLETE_MEET_PX, COMPLETE_SIDE = 30.0, 1.0, 5, 0.3
 
@@ -484,6 +493,11 @@ def _basins(barrier, inside, merge_at=None):
         size[i] += size.pop(j); parent[j] = i
     while S:
         small = [(S[key(i, k)] / N[key(i, k)], i, k) for i in nb if size[i] < SEED_MIN_PX2 for k in nb[i]]
+        if SEED_ENCLOSED > 0 and small:
+            weakest = {}
+            for v, i, _ in small:
+                weakest[i] = min(v, weakest.get(i, 1e9))
+            small = [t for t in small if size[t[1]] < SEED_FLOOR_PX2 or weakest[t[1]] < SEED_ENCLOSED]
         if small:
             _, j, i = min(small)
         else:
@@ -907,6 +921,36 @@ def straight_faces(lab, outline, barrier=None):
     return faces or None
 
 
+# SOLAR_LINE_RIM=<px>: THE LINES ARE CARRIED TO THE ROOF EDGE before the roof is
+# cut. A roof line ends on the roof edge or on another line, but the line maps
+# stop short of the edge: the reader's targets are drawn that way (the line
+# map is cleared within 3 to 4 px of the edge, tools/line_targets.py), so the
+# reader stops there too. Through that gap the two faces either side are one
+# basin of the smoothed map, which no later step can divide: whether a gable's
+# two sides came out as two faces depended on how the smoothed value in a
+# 4 px gap rounded. With the drawn lines themselves as the reading, 80 drawn
+# faces on 20 of 88 reference roofs merged into a neighbour this way. Rule:
+# inside the band of this width along the edge, the line map takes the value
+# it has where the band meets the rest of the roof, straight across the band.
+RIM_PX = int(os.environ.get("SOLAR_LINE_RIM", "0"))
+
+
+def carry_to_edge(barrier, inside, rim_px):
+    """`barrier` with its values at the inner side of the rim band (the
+    `rim_px` nearest the roof edge) carried across the band."""
+    from scipy.ndimage import binary_erosion, distance_transform_edt
+    core = binary_erosion(inside, iterations=rim_px)
+    if not core.any():
+        return barrier
+    dist, idx = distance_transform_edt(~core, return_indices=True)
+    # only the band itself: a part of the roof narrower than the band has no
+    # inner side nearby, and nothing to carry
+    rim = inside & ~core & (dist <= rim_px + 1.5)
+    out = barrier.copy()
+    out[rim] = np.maximum(barrier[rim], barrier[idx[0][rim], idx[1][rim]])
+    return out
+
+
 def faces_from_regions(p, names, outline, height=None):
     """Closed faces: one per face interior the reader sees.
 
@@ -936,6 +980,8 @@ def faces_from_regions(p, names, outline, height=None):
     barrier = np.maximum.reduce([ch[k] for k in ("line",) + KINDS])
     if COMPLETE:
         barrier = complete_lines(barrier, inside)
+    if RIM_PX > 0:
+        barrier = carry_to_edge(barrier, inside, RIM_PX)
     # `height`: unsmoothed LiDAR height above the roof's low point (H W, metres, 0 where there is none)
     lab = _plane_basins(barrier, inside, height) if PLANES and height is not None else _basins(barrier, inside)
     if lab is None:
