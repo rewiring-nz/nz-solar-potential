@@ -718,8 +718,11 @@ figure for the same thing. Code enforces this:
   `horizon_beam_pct` (near field to 300 m) are for display only.
 - The methodology explorer ("How this map is made", `methodology.js`) is
   written from the code by `src/methodology.py` into `methodology.json`:
-  steps, then parts, each with five tabs (how it works, why this way, try
-  instead, where it fails, change it). Where it fails lists open roofs from
+  steps, then parts, each with five sections (how it works, why this way,
+  try instead, where it fails, change it). The page shows them as three
+  tabs: How it works (with why), Known problems (where it fails), For
+  developers (try instead, change it, the data layers); old `#how=` tab
+  names still open the right tab. Where it fails lists open roofs from
   `data/roof_cases.json` picked by words in their defect (`tools/cases.py`
   rewrites the file when it saves), GitHub labels (open counts fetched live)
   and known limits; "Show on map" opens a roof through the address index

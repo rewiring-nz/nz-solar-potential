@@ -343,11 +343,9 @@ STEPS: list[dict] = [
          "change": {"switches": ["SOLAR_PHOTO_ROOFS"],
                     "tests": ["tests/test_synthesize_dsm.py"], "judge": "layout"}},
         {"title": "Lining the data up",
-         "text": "The photo and the scan were taken in different years and lean differently. Each roof's lean "
-                 "is measured by matching the photos (up to {lean_search_m} m), and an outline that sits off the "
-                 "scanned roof is slid onto it (up to {outline_slide_m} m) without changing its shape. A roof whose faces "
-                 "come from the scan's planes is laid over the map's photo directly: its lines are moved in "
-                 "proportion to their height until they sit on the edges the photo shows.",
+         "text": "The photo and the laser scan were taken in different years, and roofs lean in the photo. "
+                 "Each roof's lean is measured (up to {lean_search_m} m) and its drawing moved onto the photo. An "
+                 "outline that sits off the scanned roof is slid onto it, up to {outline_slide_m} m, keeping its shape.",
          "facts": [("Largest lean looked for", "lean_search_m", " m"), ("Largest outline slide", "outline_slide_m", " m")],
          "code": ["src/register_imagery.py", "src/outline_fit.py", "src/photo_lean.py"],
          "stages": ["register_imagery", "outline_fit"],
@@ -480,12 +478,9 @@ STEPS: list[dict] = [
                    "known": ["A station far from a town may have a different climate from it."]},
          "change": {"tests": ["tests/test_shading_split.py", "tests/test_reference_cases.py"], "judge": "energy"}},
         {"title": "Differences between towns",
-         "text": "A station measures one spot. How much sunnier or duller each town is than its station comes "
-                 "from ERA5, a global weather reanalysis (a weather model corrected by satellite and weather "
-                 "observations), in cells about {era5_ns_km} km north to south by {era5_ew_km} km east to west, "
-                 "averaged over {era5_years}. Only its differences between places are used, held between "
-                 "{era5_lo} and {era5_hi} of the station's figure; cells averaging over {era5_max_elev} m high "
-                 "are mountains, not towns, and are left out.",
+         "text": "Each town's sun is scaled from its station by ERA5, a global weather model, in cells about "
+                 "{era5_ns_km} by {era5_ew_km} km averaged over {era5_years}. Only the difference between places is "
+                 "used, kept within {era5_lo} to {era5_hi} of the station. Mountain cells over {era5_max_elev} m are left out.",
          "facts": [("ERA5 cell", "era5_ns_km", " km north–south"), ("Years averaged", "era5_years", "")],
          "code": ["src/solar_model.py::era5_spatial_ratio", "src/solar_model.py::_era5_monthly"],
          "why": "A weather model gets the difference between nearby places better than the amount itself, so "
@@ -495,12 +490,9 @@ STEPS: list[dict] = [
          "change": {"switches": ["SOLAR_ERA5_SPATIAL"], "tests": ["tests/test_reference_cases.py"],
                     "judge": "energy"}},
         {"title": "What the sunlight data cannot see",
-         "text": "Cloud is a long-term monthly average for a place, the same every day of that month: a typical "
-                 "year, not this year. It is no finer than the station and the ERA5 cell, so it cannot see fog "
-                 "or inversion cloud that sits in one valley or town, such as winter morning fog at Wanaka or "
-                 "Cromwell. Where a town gets more of that than its station, its winter sun is overstated. "
-                 "Hills, trees and buildings are different: they are measured for every roof, from {dem_m} m "
-                 "terrain and the laser scan (Shade, below).",
+         "text": "Cloud is a typical year: a monthly average, the same every day of the month. It cannot see fog that "
+                 "sits in one valley, such as winter mornings in Wanaka or Cromwell, so winter sun there may be "
+                 "overstated. Hills, trees and buildings are measured for every roof (see Shade).",
          "code": ["src/solar_model.py::solarview_calibrated_monthly_factors", "src/solar_model.py::era5_spatial_ratio"],
          "why": "Payback depends on a typical year. A particular year's weather would add noise, not accuracy.",
          "try": ["Satellite fog records for valley towns",
@@ -651,12 +643,10 @@ STEPS: list[dict] = [
          "fails": {"known": ["A typical day repeated cannot show a run of dull days."]},
          "change": {"tests": ["tests/test_low_solar_battery.mjs", "tests/test_economics.mjs"], "judge": "money"}},
         {"title": "The whole year, day by day",
-         "text": "The year chart has a different day for every day of the year. Each hour's use and solar follow a smooth curve "
-                 "through the year that keeps each season's average day exactly, and each day's sunlight "
-                 "follows a real year's weather at the roof (the last full year of the ERA-five record), rescaled so each "
-                 "season makes what the bills say. The battery carries its charge from one day to the next. "
-                 "Use does not follow the weather. The bills are still worked out on the four average days; "
-                 "the chart shows how far the day-by-day year's grid use differs from them.",
+         "text": "The year chart shows every day of the year. Use and solar follow a smooth curve that keeps each "
+                 "season's average day, and sunlight follows a real year's weather (the last full year of the "
+                 "ERA-five record), scaled to match the bills. The battery carries its charge from day to day. "
+                 "The bills themselves use the four average days.",
          "code": ["bill_tool.js::btYearHours", "bill_tool.js::btBlendYear", "low_solar.js::weatherYear"],
          "stages": ["page:bill_tool.js"],
          "why": "A real year's weather shows the swings an average day hides, while the bills stay on the "
@@ -665,15 +655,11 @@ STEPS: list[dict] = [
          "fails": {"known": ["One year's weather: a duller or sunnier year would differ."]},
          "change": {"tests": ["tests/test_low_solar_battery.mjs", "tests/test_bill_tool.mjs"], "judge": "money"}},
         {"title": "Power prices",
-         "text": "Home prices are the Electricity Authority's latest for {price_region} ({price_month}): "
-                 "{price_c}c a kWh and ${daily_d} a day for a standard-use home, incl. GST. The one price is split "
-                 "into {peak_c}c in peak hours and {offpeak_c}c off-peak, so a typical home pays about the same average. "
-                 "Areas on another network use its prices: {other_regions}. "
-                 "Businesses pay energy prices, {biz_peak_c}c peak and {biz_offpeak_c}c off-peak; their network "
-                 "and connection charges are a separate bill that solar does not change. "
-                 "Exported solar earns {export_c}c a kWh in the day and {peak_export_c}c at peak in the first year "
-                 "(retailer buy-back rates). "
-                 "The prices are refreshed each month.",
+         "text": "Home prices are the Electricity Authority's latest for {price_region} ({price_month}): {price_c}c a "
+                 "kWh plus ${daily_d} a day incl. GST, split into {peak_c}c peak and {offpeak_c}c off-peak. Other "
+                 "networks use their own: {other_regions}. Businesses pay {biz_peak_c}c peak and {biz_offpeak_c}c "
+                 "off-peak for energy; solar does not change their network charges. Exported solar earns "
+                 "{export_c}c a kWh ({peak_export_c}c at peak). Prices update monthly.",
          "facts": [("EA price", "price_c", "c/kWh"), ("Peak", "peak_c", "c/kWh"), ("Off-peak", "offpeak_c", "c/kWh"),
                    ("Daily charge", "daily_d", " $/day"), ("Export", "export_c", "c/kWh")],
          "code": ["tools/fetch_regional_prices.mjs", "economics.js::applyRegionalPrices", "regional_prices.js"],
@@ -694,12 +680,10 @@ STEPS: list[dict] = [
          "fails": {"known": ["One cost curve for every roof: a hard roof to work on costs more."]},
          "change": {"tests": ["tests/test_economics.mjs", "tests/test_reference_cases.mjs"], "judge": "money"}},
         {"title": "Net saving with a loan",
-         "text": "The green box: an average year over the loan, in today's dollars. Bill savings, less the "
-                 "repayments on a loan for the system (and battery) at {loan_rate_pct}% over {loan_years} years. "
-                 "Replacements are added to the loan when they fall due and repaid with interest by its end: "
-                 "the inverter in year {inv_year}, and a battery in year {batt_year} at {batt_repl_pct}% of "
-                 "today's price. Paid upfront, they are paid in cash in their year. The repayment is fixed, so "
-                 "{cpi_pct}% inflation makes it smaller in today's dollars each year.",
+         "text": "The green box: an average year over the loan, in today's dollars. Bill savings, less repayments on "
+                 "a loan at {loan_rate_pct}% over {loan_years} years. Replacements join the loan when due: the "
+                 "inverter in year {inv_year}, a battery in year {batt_year} at {batt_repl_pct}% of today's price. "
+                 "The repayment is fixed, so {cpi_pct}% inflation shrinks it each year in today's dollars.",
          "facts": [("Loan rate", "loan_rate_pct", "%"), ("Loan term", "loan_years", " years"),
                    ("Battery", "batt_per_kwh", " $/kWh")],
          "code": ["bill_tool.js::btAnnuity", "bill_tool.js::btEvaluate", "bill_tool.js::btReturns"],
