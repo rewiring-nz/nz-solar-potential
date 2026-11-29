@@ -69,6 +69,7 @@ run "deprecated APIs"       $PY tests/test_no_deprecations.py
 run "imports and arity"     $PY tests/test_imports_and_arity.py
 run "cloud profiles"        $PY tests/test_cloud_profiles.py
 run "cloud preview publishing" $PY tests/test_publish_preview.py
+run "version pruning keeps milestones" $PY tests/test_publish_prune.py
 run "static documentation"  $PY tests/test_render_docs.py
 run "canonical map links"   $PY tests/test_canonical_map_links.py
 run "ridge snap"            $PY tests/test_ridge_snap.py
@@ -79,6 +80,7 @@ run "roof levels"           $PY tests/test_roof_levels.py
 run "small obstructions"    $PY tests/test_small_obstructions.py
 run "geometry stages"       $PY tests/test_geometry_stage.py
 run "image lean"            $PY tests/test_register_imagery.py
+run "reading drawing frame" $PY tests/test_reading_shift_frame.py
 run "demolished buildings"  $PY tests/test_demolished.py
 run "money groups"          $PY tests/test_money_groups.py
 run "identical roofs, outline fit" $PY tests/test_repeat_roofs.py

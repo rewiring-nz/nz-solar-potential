@@ -327,8 +327,32 @@ def drawing_shifts(region_dir):
                 out.update(json.loads(f.read_text()))
             except Exception:
                 pass
-    out.update(_reading_shifts())
+    # A READING TRACED ON THE SURVEY-YEAR PHOTO IS IN THE LIDAR'S FRAME. The
+    # readers trace on the region's photo (area_paths "imagery"). Where that
+    # is the reference photo (pilot: both names link to one file), the
+    # tracing already sits on the LiDAR and its slide is tracing error, not
+    # lean: moving the drawing back by the slide left it off the map's
+    # photo, and the roof takes its measured lean like any LiDAR geometry.
+    # #4750959 (B3): slide (0.75, 0.75), lean (1.3, 0.1) at sharpness 6.2;
+    # drawn by the slide it sat about 2 m west of the roof, by the lean on
+    # it (owner's blind review of B3, 28 Nov: "not aligned with clearly
+    # where the rooftop is"). Elsewhere the region's photo is the map's own
+    # capture and the reading is drawn where it was traced. The roof-line
+    # reader traces on the map's tiles (tools/line_reader_faces.py), so its
+    # readings are drawn where they were traced in every region.
+    on_ref = _photo_is_reference(region_dir)
+    out.update({b: v[:3] for b, v in _reading_shifts().items() if v[3] or not on_ref})
     return out
+
+
+def _photo_is_reference(region_dir):
+    """True when the region's photo is its survey-year reference photo."""
+    img = Path(region_dir) / "imagery_mosaic.tif"
+    ref = Path(region_dir) / "reference_imagery_mosaic.tif"
+    try:
+        return img.exists() and ref.exists() and img.resolve() == ref.resolve()
+    except OSError:
+        return False
 
 
 _READING_SHIFTS = []
@@ -340,12 +364,14 @@ def _point_faces_lead(building_id):
 
 
 def _reading_shifts():
-    """{building_id: [dx, dy, 1.0]} for roofs built from a reading of the
+    """{building_id: [dx, dy, 1.0, on_map_tiles]} for roofs built from a reading of the
     photo (src/vision_roof.py). The reading was traced on the photo and slid
     onto the LiDAR by a recorded amount, so its drawing moves back by exactly
     that, not by the lean measured for the surveyed outline. A reading that
     was not slid is drawn where it was traced. Roofs with drawn markup keep
-    their own shift: the markup governs them."""
+    their own shift: the markup governs them. on_map_tiles: the reading
+    was traced on the map's tiles (the roof-line reader), not the region's
+    photo (drawing_shifts)."""
     if _READING_SHIFTS:
         return _READING_SHIFTS[0]
     from src.outline_fit import _marked
@@ -367,8 +393,10 @@ def _reading_shifts():
                     # roof (vision_roof.reader_leads)
                     if d == VISION_FACES_DIR and not reader_leads(f.stem):
                         continue
-                    sh = json.loads(f.read_text()).get("shift") or [0.0, 0.0]
-                    got[f.stem] = [-float(sh[0]), -float(sh[1]), 1.0]
+                    doc = json.loads(f.read_text())
+                    sh = doc.get("shift") or [0.0, 0.0]
+                    got[f.stem] = [-float(sh[0]), -float(sh[1]), 1.0,
+                                   d == STUDENT_FACES_DIR and doc.get("reader") == "lines"]
                 except (OSError, ValueError, TypeError):
                     continue
     _READING_SHIFTS.append(got)

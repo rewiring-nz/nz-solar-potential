@@ -33,10 +33,11 @@
   const issueCounts = {};   // label -> number | null (in flight) | undefined
   const VIEWS = [["how", "How it's made"], ["status", "Status"], ["roadmap", "Roadmap"]];
 
-  const TABS = [
-    ["how", "How it works"], ["why", "Why this way"], ["try", "Try instead"],
-    ["fails", "Where it fails"], ["change", "Change it"],
-  ];
+  // Three tabs: what it does (with why), what goes wrong, and the detail a
+  // developer needs. Five tabs under three levels of navigation was more
+  // than a reader could hold; the old names still open the right tab.
+  const TABS = [["how", "How it works"], ["fails", "Known problems"], ["dev", "For developers"]];
+  const OLD_TAB = { why: "how", try: "dev", change: "dev" };
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const repoUrl = p => `https://github.com/${data.repo}/${p}`;
   const fileUrl = path => repoUrl(`blob/main/${path}`);
@@ -48,6 +49,11 @@
     return `<a href="${fileUrl(esc(path))}" target="_blank" rel="noopener"><code>${esc(path)}</code></a>` +
       (sym ? ` <code class="mth-sym">${esc(sym)}</code>` : "");
   }
+  // The register keeps a report's first words only; end a cut one on a whole
+  // word with an ellipsis, not mid-word.
+  const CUT_AT = 88;   // tools/cases.py keeps 90 characters of a report
+  const clip = t => t.length < CUT_AT || /[.!?)"]$/.test(t.trim()) ? t
+    : t.replace(/[\s,;:-]+\S*$/, "").replace(/[\s,;:-]+$/, "") + "…";
   const runCmd = t => (t.endsWith(".mjs") || t.endsWith(".js") ? "node " : "python ") + t;
 
   // ---- pictures -------------------------------------------------------------
@@ -56,16 +62,16 @@
     const pct = v => ((v - sh.min) / span * 100).toFixed(2);
     const edges = [sh.min, ...sh.cuts.map(c => c.at), sh.max];
     const tone = i => i === 0 ? "bad" : (i === sh.outcomes.length - 1 ? "good" : "mid");
-    const bands = sh.outcomes.map((o, i) =>
-      `<span class="mth-band ${tone(i)}" style="left:${pct(edges[i])}%;width:${(pct(edges[i + 1]) - pct(edges[i])).toFixed(2)}%" title="${esc(o)}"></span>`).join("");
+    const COL = { bad: "var(--mth-bad)", mid: "var(--mth-mid)", good: "var(--mth-good)" };
+    const stops = sh.outcomes.map((o, i) => `${COL[tone(i)]} ${pct(edges[i])}% ${pct(edges[i + 1])}%`).join(", ");
     const marks = sh.cuts.map(c =>
-      `<span class="mth-cut" style="left:${pct(c.at)}%" title="${esc(c.source)}"><b>${esc(fmt(c.at, sh.step))}</b></span>`).join("");
+      `<span class="mth-cut" style="left:${pct(c.at)}%" title="${esc(c.source)}"></span>`).join("");
     const start = (sh.cuts[0].at + (sh.cuts[1] ? sh.cuts[1].at : sh.max)) / 2;
     const v0 = Math.round(start / sh.step) * sh.step;
     return `<figure class="mth-fig mth-thr" data-k="${k}">` +
-      `<figcaption>Try it: move the slider</figcaption>` +
-      `<div class="mth-track">${bands}${marks}</div>` +
-      `<input type="range" min="${sh.min}" max="${sh.max}" step="${sh.step}" value="${v0}" aria-label="${esc(sh.ask)}">` +
+      `<figcaption>Try it</figcaption>` +
+      `<div class="mth-range">${marks}<input type="range" min="${sh.min}" max="${sh.max}" step="${sh.step}" value="${v0}" ` +
+      `style="--mth-track: linear-gradient(to right, ${stops})" aria-label="${esc(sh.ask)}"></div>` +
       `<p class="mth-out" aria-live="polite"></p></figure>`;
   }
   function fmt(v, step) {
@@ -101,18 +107,21 @@
     const facts = (it.facts || []).map(f =>
       `<li title="From ${esc(f.source)}"><span>${esc(f.label)}</span><b>${esc(f.value)}</b></li>`).join("");
     const show = it.show ? (it.show.kind === "threshold" ? thresholdHtml(it.show, k) : lossesHtml(it.show)) : "";
-    return `<p class="mth-lead">${esc(it.text)}</p>` +
-      (facts ? `<ul class="mth-chips" aria-label="Figures from the code">${facts}</ul>` : "") + show;
+    return `<p class="mth-lead">${esc(it.text)}</p>` + show +
+      (facts ? `<ul class="mth-chips" aria-label="Figures from the code">${facts}</ul>` : "") +
+      (it.why ? `<p class="mth-why"><b>Why this way</b> ${esc(it.why)}</p>` : "");
   }
-  function tabWhy(it) {
-    return `<p class="mth-lead">${esc(it.why)}</p>`;
+  function tabDev(it) {
+    return `<h5>Other ways to do it</h5>${tabTry(it)}<h5>Change it</h5>${tabChange(it)}` + sourcesHtml() +
+      `<p class="mth-foot">${esc(data.footer)} ` +
+      `<a href="${fileUrl("src/methodology.py")}" target="_blank" rel="noopener">Edit the words</a>.</p>`;
   }
   function tabTry(it) {
     const title = encodeURIComponent(`Idea: ${it.title}`);
     return `<ul class="mth-list">${it.try.map(t => `<li>${esc(t)}</li>`).join("")}</ul>` +
       `<p class="mth-hint">Want to try one, or have another? ` +
       `<a href="${repoUrl(`issues/new?title=${title}`)}" target="_blank" rel="noopener">Open an issue</a> ` +
-      `and say how you would judge it (see <a href="#" data-tab="change">Change it</a>).</p>`;
+      `and say how you would judge it (below).</p>`;
   }
   function labelChip(l) {
     const n = issueCounts[l];
@@ -123,7 +132,7 @@
   function tabFails(it) {
     const f = it.fails;
     const cases = f.cases.map(c =>
-      `<li class="mth-case"><div><span class="mth-defect">${esc(c.defect)}</span>` +
+      `<li class="mth-case"><div><span class="mth-defect">${esc(clip(c.defect))}</span>` +
       `<span class="mth-meta">${esc(place(c.region))} · <span class="mth-st ${esc(c.status)}">${esc(STATUS[c.status] || c.status)}</span></span></div>` +
       (window.solarOpenBuilding ? `<button type="button" class="mth-go" data-b="${c.id}">Show on map</button>` : "") + `</li>`).join("");
     const more = f.cases_total > f.cases.length
@@ -151,7 +160,7 @@
       `<div><h5>${sw ? "3" : "2"}. Prove it still works</h5><ul class="mth-code">${tests}</ul></div>` +
       `</div>` + judge;
   }
-  const TAB_HTML = { how: tabHow, why: tabWhy, try: tabTry, fails: tabFails, change: tabChange };
+  const TAB_HTML = { how: tabHow, fails: tabFails, dev: tabDev };
 
   // ---- the three views -------------------------------------------------------
   function render(focusSel) {
@@ -314,22 +323,21 @@
     const k = `${at.s}.${at.i}`;
     const flow = steps.map((st, i) =>
       `<li><button type="button" class="mth-step${i === at.s ? " on" : ""}" data-s="${i}" aria-current="${i === at.s ? "step" : "false"}">` +
-      `<span class="mth-n">${i + 1}</span><span class="mth-ic" aria-hidden="true">${st.icon || ""}</span>` +
+      `<span class="mth-n">${i + 1}</span>` +
       `<span class="mth-t">${esc(st.title)}</span></button></li>`).join("");
     const list = s.items.map((x, i) => {
       const n = x.fails.cases_total;
       return `<li><button type="button" class="mth-it${i === at.i ? " on" : ""}" data-i="${i}" aria-current="${i === at.i}">` +
-        `${esc(x.title)}${n ? `<span class="mth-badge" title="${n} reported roofs">${n}</span>` : ""}</button></li>`;
+        `${esc(x.title)}</button></li>`;
     }).join("");
     const tabs = TABS.map(([id, label]) => {
-      const n = id === "fails" && it.fails.cases_total ? ` <span class="mth-badge">${it.fails.cases_total}</span>` : "";
+      const n = id === "fails" && it.fails.cases_total ? ` <span class="mth-count">${it.fails.cases_total}</span>` : "";
       return `<button type="button" role="tab" class="mth-tab${id === at.t ? " on" : ""}" data-tab="${id}" aria-selected="${id === at.t}">${label}${n}</button>`;
     }).join("");
     const prev = at.s > 0 ? steps[at.s - 1] : null, next = at.s < steps.length - 1 ? steps[at.s + 1] : null;
     box.querySelector(".mth-body").innerHTML =
-      `<p class="mth-intro">${esc(data.intro)}</p>` +
       `<ol class="mth-flow" aria-label="Steps">${flow}</ol>` +
-      `<p class="mth-sum"><b>${at.s + 1}. ${esc(s.title)}</b> ${esc(s.summary)}</p>` +
+      `<p class="mth-sum">${esc(s.summary)}</p>` +
       `<div class="mth-main">` +
       `<ul class="mth-items" aria-label="Parts of this step">${list}</ul>` +
       `<section class="mth-pane" aria-live="polite"><h3>${esc(it.title)}</h3>` +
@@ -338,8 +346,7 @@
       `<nav class="mth-pager">` +
       (prev ? `<button type="button" class="mth-pg" data-s="${at.s - 1}">&larr; ${esc(prev.title)}</button>` : "<span></span>") +
       (next ? `<button type="button" class="mth-pg" data-s="${at.s + 1}">${esc(next.title)} &rarr;</button>` : "<span></span>") +
-      `</nav>` + sourcesHtml() + `<p class="mth-foot">${esc(data.footer)} ` +
-      `<a href="${fileUrl("src/methodology.py")}" target="_blank" rel="noopener">Edit the words</a>.</p>`;
+      `</nav>`;
     const fig = box.querySelector(".mth-thr");
     if (fig) wireThreshold(fig, it.show);
     if (at.t === "fails") loadIssueCounts(it.fails.labels || []);
@@ -384,19 +391,23 @@
     const m = /^#how(?:=(\d+)(?:\.(\d+))?(?:\.([a-z]+))?)?$/.exec(location.hash);
     if (!m) return false;
     view = "how";
-    at = { s: (+m[1] || 1) - 1, i: (+m[2] || 1) - 1, t: TABS.some(t => t[0] === m[3]) ? m[3] : "how" };
+    const t = OLD_TAB[m[3]] || m[3];
+    at = { s: (+m[1] || 1) - 1, i: (+m[2] || 1) - 1, t: TABS.some(x => x[0] === t) ? t : "how" };
     return true;
   }
 
   function onClick(e) {
     const b = e.target.closest("button, a[data-tab], a[data-view]");
     if (!b || !box.contains(b)) return;
-    if (b.dataset.view) { e.preventDefault(); view = b.dataset.view; render(`.mth-view[data-view="${view}"]`); }
-    else if (b.dataset.area !== undefined) { rmArea = b.dataset.area; render(`.mth-fl[data-area="${CSS.escape(rmArea)}"]`); }
-    else if (b.dataset.hs !== undefined) { view = "how"; at = { s: +b.dataset.hs, i: +b.dataset.hi, t: "how" }; render(".mth-it.on"); }
-    else if (b.dataset.s !== undefined) { at = { s: +b.dataset.s, i: 0, t: at.t }; render(".mth-step.on"); }
-    else if (b.dataset.i !== undefined) { at.i = +b.dataset.i; render(".mth-it.on"); }
-    else if (b.dataset.tab) { e.preventDefault(); at.t = b.dataset.tab; render(`.mth-tab[data-tab="${at.t}"]`); }
+    // focus follows only a keyboard press (detail 0); after a mouse click it
+    // drew a focus ring round the new step
+    const go = sel => render(e.detail === 0 ? sel : undefined);
+    if (b.dataset.view) { e.preventDefault(); view = b.dataset.view; go(`.mth-view[data-view="${view}"]`); }
+    else if (b.dataset.area !== undefined) { rmArea = b.dataset.area; go(`.mth-fl[data-area="${CSS.escape(rmArea)}"]`); }
+    else if (b.dataset.hs !== undefined) { view = "how"; at = { s: +b.dataset.hs, i: +b.dataset.hi, t: "how" }; go(".mth-it.on"); }
+    else if (b.dataset.s !== undefined) { at = { s: +b.dataset.s, i: 0, t: at.t }; go(".mth-step.on"); }
+    else if (b.dataset.i !== undefined) { at.i = +b.dataset.i; go(".mth-it.on"); }
+    else if (b.dataset.tab) { e.preventDefault(); at.t = b.dataset.tab; go(`.mth-tab[data-tab="${at.t}"]`); }
     else if (b.dataset.b) {
       const id = +b.dataset.b;
       b.disabled = true; b.textContent = "Finding it…";

@@ -192,7 +192,7 @@ One orientation per face. No lone panel: every block has at least 2 touching pan
 
 ### Sunny side only
 
-A face more than 112.5° off north stays bare when the roof has a sunnier side, that is, when it gets under 78% of the sunniest face's sun. A face under 65% of the best sun possible at the site never takes panels. Sun share is judged under an open sky and the Queenstown basin's weather in every town, so the same roof gets the same answer anywhere; shade has its own checks. If the sunny side ends up empty, the next-best side is used.
+Every face where panels fit takes them. A face more than 112.5° off north that gets under 78% of the sunniest face's sun, or any face under 65% of the best sun possible at the site, fills last: the map shows its panels only once the density slider is high enough to need them, after every panel on the sunnier side. Sun share is judged under an open sky and the Queenstown basin's weather in every town, so the same roof gets the same answer anywhere; shade has its own checks. If the sunny side ends up empty, the next-best side is used.
 
 **Source:** `src/build_layout_geojson.py (away_from_sun)`
 
@@ -376,7 +376,7 @@ Lists every building that lost all its panels, dropped more than 30% (and 20 pan
 
 ### Publish
 
-The data goes to a new version folder (v<N>) in a Google Cloud Storage bucket; the newest three are kept. The site is on GitHub Pages, and site-config.js points it at the current version. Rolling back is pointing it at an older folder.
+The data goes to a new version folder (v<N>) in a Google Cloud Storage bucket; the newest three are kept, and every fifth version (v85, v90, ...) is kept for good. The site is on GitHub Pages, and site-config.js points it at the current version. Rolling back is pointing it at an older folder.
 
 **Source:** `tools/deploy_from_vm.sh · tools/publish_served.py · site-config.js`
 
