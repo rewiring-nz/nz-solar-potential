@@ -80,6 +80,7 @@ run "roof levels"           $PY tests/test_roof_levels.py
 run "small obstructions"    $PY tests/test_small_obstructions.py
 run "geometry stages"       $PY tests/test_geometry_stage.py
 run "image lean"            $PY tests/test_register_imagery.py
+run "reading drawing frame" $PY tests/test_reading_shift_frame.py
 run "demolished buildings"  $PY tests/test_demolished.py
 run "money groups"          $PY tests/test_money_groups.py
 run "identical roofs, outline fit" $PY tests/test_repeat_roofs.py
