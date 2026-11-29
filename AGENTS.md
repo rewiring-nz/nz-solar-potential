@@ -191,7 +191,7 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   GCS fleet tasks are not yet migrated. Recovery and locks:
   [pipeline reference](docs/data-maintainers/pipeline-reference.md#local-task-queue).
 - `bash tests/run_all.sh`: all local checks (Python, economics, deprecated
-  APIs, repo sync, diagram, synthetic region in `tests/synthetic`). Add
+  APIs, diagram, synthetic region in `tests/synthetic`). Add
   targeted tests under `tests/` when changing algorithms or data contracts.
 - Change `src/output_contract.py` deliberately whenever what the map reads
   changes.
@@ -349,7 +349,43 @@ figure for the same thing. Code enforces this:
   empty area, racking direction, empty space unused), so a review says
   what is wrong as well as which side is better. A one-drawing review of
   a sample of the live map, repeated each release, gives the accuracy
-  over time.
+  over time. Sample mostly homes (`zone_class == "home"`, seeded), because a
+  "most different" sample skews commercial, and use `--aspects` (one pick
+  each for outline, lines, obstructions, panels), because one side is often
+  better on one aspect and worse on another. Decode answers with
+  `tools/score_review.py`. A blind win says which side is less bad, not
+  that either is good: report the faults and notes as well as the tally.
+  When one of the agent's own measures decides in/out, send a blind set
+  that includes what it dropped, and check the measure against the verdicts.
+- **Prove roof-method changes small, then widen.** Get about three houses
+  right first, looking at markup, LiDAR and 3D side by side, then the 100
+  (`tools/roof_ledger.py`: no roof may regress), then the held-back 30.
+  Aggregate scores over dozens of roofs hid a 2 m photo-vs-LiDAR frame
+  offset that three houses showed at once. Compare versions roof by roof
+  on continuous measures with a paired test, and try changes in
+  combination. A 3-roof move in 35 is noise.
+- **Priority order for roof work:** outline and faces/lines, then panel
+  placement, then obstructions. The lowest score is not the priority.
+- **The shipped method costs close to nothing per roof** (LiDAR, photo,
+  local model). The paid photo reader (`src/vision_roof.py`, about US$0.175
+  a roof) is for small label and evaluation batches only.
+- **Log a reported roof before working on it:** `tools/cases.py add <id>
+  "<their words>"`. With every version shown or published, send
+  `tools/cases_sheet.py` before/after sheets of every case (one large image
+  per roof), fixed or not, before asking about publishing.
+- **The public roof benchmark** (`tools/roof_benchmark.py`, served from
+  `gs://solar-potential-map-tiles/benchmark/roof-lines/<version>/`, outside
+  the `v<N>/` folders that publishing prunes) holds the 168 hand-drawn
+  line-set roofs as tiles, the folds, the rebuilt reference faces and the
+  J reader's unseen-roof maps. `fetch` plus `SOLAR_LINE_STRAIGHT=1
+  tools/roof_ledger.py round` reproduces round 0 (13 of 100 right). `pack`
+  refuses an archive that holds a held-back roof. Re-pack as a new version
+  when the line set, folds or reference faces change, and never overwrite
+  a published version.
+- **Contributor workflows** are Claude Code project skills in
+  `.claude/skills/` (`onboard`, `mark-roofs`, `blind-review`, `roof-cases`,
+  `roof-method-change`), summarised for people in `CONTRIBUTING.md`.
+  Update a skill in the same change as the tool it describes.
 - **Stop VM jobs by session; check for orphans.** Launch long jobs with
   `setsid nohup` and stop them with `pkill -s <session>`. Killing a Python
   parent by PID leaves its multiprocessing workers (~1.8 GB each) running.
@@ -639,7 +675,16 @@ figure for the same thing. Code enforces this:
   is set (on in this deployment) or with `?SOLAR_OBST_TOP_DSM=1`. It reads
   every height at the building's LiDAR position, taking off the photo lean
   (`img_dx`/`img_dy`) the geometry was moved by; `?SOLAR_LEAN_HEIGHTS=0` or
-  `SITE.leanHeights = false` turns that off.
+  `SITE.leanHeights = false` turns that off. A tile face is drawn as
+  a plane in 3D only where 70% of the DSM samples under it lie within 0.3 m
+  of the plane (`FIT` in `buildings3d.js`); a face that fails, any roof area
+  no face covers and any building without faces is drawn as the denoised DSM
+  surface. `?SOLAR_3D_ROOF=faces` draws every face regardless, `=lidar` draws
+  the survey everywhere; `Buildings3D.fitAll()` reports each drawn roof's
+  distance from the DSM. The camera button under 3D
+  (`Buildings3D.setDrape`) drapes the LINZ aerial photo over the 3D roofs,
+  for checking the drawn shape against the photo; the panels stay on unless
+  the page's overlay is switched off.
 - Two prepare steps in `src/build_plan.py` (every engine), both on by default
   (`=0` turns either off). `SOLAR_OUTLINE_FIT`: `src/outline_fit.py` slides an outline that is
   clearly offset from the roof the LiDAR sees onto it (writes
@@ -671,17 +716,40 @@ figure for the same thing. Code enforces this:
   height (`src/building_horizon.py` far_profile), blended by the direct-beam
   share (`SolarModel.kept_sun`). The baked `horizon_b64` and
   `horizon_beam_pct` (near field to 300 m) are for display only.
-- The methodology diagram ("How this map is made", `methodology.js`) is
-  written from the code by `src/methodology.py` into `methodology.json`;
-  `tests/test_methodology.py` fails when it is stale, a build stage is not
-  in it, a cited name is gone, or a LINZ layer config names is not described
-  in `data/source_metadata.json` (`tools/fetch_source_metadata.py`).
+- The methodology explorer ("How this map is made", `methodology.js`) is
+  written from the code by `src/methodology.py` into `methodology.json`:
+  steps, then parts, each with five tabs (how it works, why this way, try
+  instead, where it fails, change it). Where it fails lists open roofs from
+  `data/roof_cases.json` picked by words in their defect (`tools/cases.py`
+  rewrites the file when it saves), GitHub labels (open counts fetched live)
+  and known limits; "Show on map" opens a roof through the address index
+  (`window.solarOpenBuilding`). Change it names the files, `SOLAR_*`
+  switches, tests and a `JUDGES` entry (how a change is judged). Prose holds
+  no typed digits. `tests/test_methodology.py` fails when the file is stale,
+  a build stage is not in it, a cited name, switch, test file, label or
+  judge is not real, a case word finds no open roof, or a LINZ layer config
+  names is not described in `data/source_metadata.json`
+  (`tools/fetch_source_metadata.py`). `#how=<step>.<part>.<tab>` opens it.
+- The same button has two more tabs. **Status** reads the live build when
+  opened: `build_summary.json` and `assumptions.json` at `SITE.dataBase`,
+  `dataVersion` from `site-config.js`, the deployed commit from
+  `site_version.json` (written by `tools/build_static_site.py`), open issues
+  from GitHub, and measured accuracy from `roadmap.json` `measures`.
+  **Roadmap** is `roadmap.json` `items` (status underway / next / later, in
+  priority order). `tests/test_roadmap.py` fails when a file, switch or
+  methodology part an entry names is gone, or an evidence quote is no longer
+  in the file it cites. Update or remove an entry in the change that moves
+  it, and re-quote a measure when its ledger figure changes. `#status` and
+  `#roadmap` open them.
 - `tests/test_reference_cases.py` and `.mjs` are worked examples checkable
   by hand (panel kWh, packing, slope, loan, rounding, an hour of solar).
   Browser checks, run on the page before a front-end release:
   `tools/contrast_check.js`, `tools/overflow_check.js`, `tools/econ_check.js`,
   `tools/text_check.js` (no "undefined"/"NaN" or "Doesn't add up" on screen),
-  `tools/money_check.js` (a roof's money pill equals its card's figure).
+  `tools/money_check.js` (a roof's money pill equals its card's figure),
+  `tools/card_check.js` (the open card at size 0, half and density 0: no
+  clipped box, the yellow box's count equals the slider's, no "No layout"
+  on a roof with panels, no saving for 0 panels). None of these run in CI.
 - The card's green box and the money pills show the net saving of an
   average year over the loan, in today's dollars: the mean of btReturns'
   yearly savings, less the loan repayments deflated by `econ.cpi_pct`
@@ -761,6 +829,15 @@ figure for the same thing. Code enforces this:
   face's `sh`), so `generation.js` prices it like any other. Edits are kept
   per roof until the page reloads and stay on the card while that roof is
   open; nothing is written back to the build.
+- The map's right-click menu (long-press on touch, `context_menu.js`) offers
+  Remove panels from this face (every panel whose centre is on the face under
+  the pointer, a face being the facets of one tilt/direction bin), Remove
+  panels in an area (a dragged box), and add/remove one panel. Each opens the
+  roof in the editor without zooming and acts through its delete/add paths
+  (`PanelEditor.removeFaceAt` / `clearArea` / `removeAt` / `addAt`), so it is
+  one Cmd/Ctrl-Z step and the card and pills reprice through `GEN`. Its 3D,
+  Individual panel economics and Savings ($) items click the existing
+  buttons. MapLibre already suppresses the browser's menu over the map only.
 - The search box matches with `address_search.js` (rules in its header;
   `tests/test_address_search.js`): normalised words in any order, street
   abbreviations and macrons folded, a town word optional on labels without
@@ -775,6 +852,24 @@ figure for the same thing. Code enforces this:
   34,900 addresses in v85 (10 Elspeth Street, Cromwell among them);
   `tools/refresh_address_index.py` rebuilds a published version's index from
   LINZ without a rebuild.
+- Advanced > Sun simulation (`sun_shadows.js`) computes shade in the
+  browser for any NZ date and time by sweeping the served height tiles from
+  the sun's side: the 1 m DSM from z15 up (roofs, trees, every building) and
+  the 8 m district DEM below (hills), each finer level fed by the coarser.
+  In 2D the shade is drawn above roofs and panels. In 3D the same sweep hands
+  `buildings3d.js` the incoming shadow height per pixel, and every roof,
+  wall and panel fragment below it is shaded, as is any face turned from the
+  sun. `tests/test_sun_shadows.js` checks shadow lengths, building-on-building
+  shade, hill shade through the level edge and the solstice sun altitude.
+- Phone layout (under 700 px wide, `rooftop-solar.html`): search across the
+  top, the Heat Map / Panel Layout switch, panel density and More along the
+  bottom, and the roof card as a bottom sheet resting at peek (address, kW,
+  MWh/yr and the card's own saving figure), half or full height. The map
+  moves so the selected roof stays above the sheet. More holds the corner
+  buttons and the disclaimer; Edit panels and Export video are not offered.
+  Controls are 42 px or more and text fields 16 px (iOS zooms the page on
+  focus below that). The assumptions and report dialogs live in
+  `.dashboard-stack`, so a phone hides its children, never the stack.
 - The selection spotlight (the dimming around a selected building) fades
   out while every selected building is off screen and returns when one is
   back in view (`focusBox` in `rooftop-solar.html`).

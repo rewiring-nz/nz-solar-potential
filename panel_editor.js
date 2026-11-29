@@ -6,6 +6,10 @@
  *   - drag a panel to move it (the whole selection moves with it);
  *   - Delete / Backspace or the bin removes the selection; the + bubbles grow
  *     a row from one selected panel; Cmd/Ctrl-Z undoes.
+ * The right-click menu (context_menu.js) reaches the same operations from
+ * outside the mode: removeFaceAt, removeAt, addAt and clearArea open the roof
+ * in the editor first, then act through the same delete/add paths, so each is
+ * one undo step and the card reprices from the panels left.
  *
  * WHY THIS SITS ON THE LIVE-LAYOUT OVERLAY rather than a new rendering path:
  * the panels on screen come from vector tiles, which cannot be edited in place.
@@ -68,6 +72,9 @@
     originalCount: 0,
     saved: new Map(),         // buildingId -> {origin, panels, originalCount, undo}
     sent: false,
+    pending: null,            // {buildingId, fn}: run once that roof is open in the editor
+    clearing: null,           // clearArea armed: {el, start, end} while a box is drawn
+    clearEndedAt: 0,          // when the last clearArea box ended (its click is ignored)
   };
 
   // ---------- local metric frame ----------
@@ -512,6 +519,8 @@
     showToolbar();
     render();
     if (!opts.noZoom) frame();
+    const job = S.pending;
+    if (job && job.buildingId === buildingId) { S.pending = null; job.fn(); }
   }
 
   /* Bring the roof close enough to place panels by hand. */
@@ -531,6 +540,8 @@
    * off, so the card's figures stay those of the edited panels. Reset in the
    * editor gives it back the map's layout. */
   function showEdited(buildingId) {
+    // the editor already owns this roof (opened since the timer was set)
+    if (S.active && S.buildingId === buildingId) return false;
     const rec = S.saved.get(buildingId);
     if (!hasEdits(rec) || !canEdit()) return false;
     setOrigin(rec.origin[0], rec.origin[1]);
@@ -546,6 +557,7 @@
    * the edits, and stop taking clicks. */
   function leaveRoof() {
     if (!S.active) return;
+    endClearing();
     save();
     const bid = S.buildingId;
     S.active = false;
@@ -578,10 +590,10 @@
 
   /* Open a roof in the editor once its panel tiles are on the map. Panels only
    * exist as tiles in Panel Layout, so switch to it first. */
-  function start(buildingId) {
+  function start(buildingId, opts) {
     setModeOn(true);
     if (buildingId == null) return;
-    const go = () => enter(buildingId);
+    const go = () => enter(buildingId, opts);
     if (typeof setMode === "function" && typeof mode !== "undefined" && mode !== "layout") {
       setMode("layout");
       map.once("idle", go);
@@ -610,13 +622,103 @@
     // selectBuilding has just cleared the live-layout overlay; take it back
     // after the page has finished opening the roof
     if (S.active) { save(); S.active = false; }
-    setTimeout(() => start(ids[0]), 0);
+    const fromMenu = S.pending && S.pending.buildingId === ids[0];
+    setTimeout(() => start(ids[0], fromMenu ? { noZoom: true } : undefined), 0);
   }
   function onCleared() {
     if (!S.modeOn) return;
     // clearSelection has already emptied the overlay; just keep the edits
     if (S.active) { save(); S.active = false; S.selected.clear(); S.panels = []; S.faces = [];
                     renderGhost(null); if (handleLayer) handleLayer.innerHTML = ""; }
+    updateToolbar();
+  }
+
+  // ---------- operations the right-click menu calls ----------
+  /* Run fn with buildingId open in the editor: at once if it already is,
+   * else after the page opens that roof (as a click would) and the editor
+   * has read its panels. A menu action does not zoom the map. */
+  function runOn(buildingId, point, fn) {
+    if (buildingId == null || !canEdit()) return;
+    if (S.modeOn && S.active && S.buildingId === buildingId) { fn(); return; }
+    S.pending = { buildingId, fn };
+    const sel = currentSelection();
+    if (!(sel.length === 1 && sel[0] === buildingId)) {
+      if (typeof window.__openBuildingAt === "function") window.__openBuildingAt(point);
+      // with the mode on, opening the roof starts the editor (onSelection)
+      if (S.modeOn) return;
+    }
+    start(buildingId, { noZoom: true });
+  }
+
+  const localAt = point => { const ll = map.unproject(point); return toLocal(ll.lng, ll.lat); };
+
+  function removeIndices(set) {
+    if (!set.size) return 0;
+    pushUndo();
+    S.panels = S.panels.filter((_, i) => !set.has(i));
+    S.selected.clear();
+    render();
+    return set.size;
+  }
+
+  /* Every panel whose centre is on the roof face under the point. A face is
+   * the facets sharing one tilt/direction bin and slope (readTiles), so a big
+   * flat roof is one face and its whole field goes in one step. */
+  function removeFaceAt(buildingId, point) {
+    runOn(buildingId, point, () => {
+      const f = faceAt(localAt(point));
+      if (!f) { flash("No roof face there."); return; }
+      const hit = new Set();
+      S.panels.forEach((p, i) => { if (faceAt(centroid(p.ring)) === f) hit.add(i); });
+      const n = removeIndices(hit);
+      flash(n ? `Removed ${n} panel${n === 1 ? "" : "s"} from this face. Cmd/Ctrl-Z undoes.`
+              : "No panels on this face.");
+    });
+  }
+
+  function removeAt(buildingId, point) {
+    runOn(buildingId, point, () => {
+      const i = panelAt(point);
+      if (i >= 0) removeIndices(new Set([i]));
+    });
+  }
+
+  function addAt(buildingId, point) {
+    runOn(buildingId, point, () => {
+      const ring = candidateAt(localAt(point));
+      if (ring) addPanel(ring); else flash("No room for a panel there.");
+    });
+  }
+
+  /* Arm a one-off box: the next drag on the map (mouse or finger) draws it,
+   * and every panel whose centre is inside goes in one step. Escape cancels. */
+  function clearArea(buildingId, point) {
+    runOn(buildingId, point, () => {
+      S.clearing = {};
+      S.selected.clear();
+      renderGhost(null);
+      render();
+      map.dragPan.disable();
+      if (map.touchZoomRotate) map.touchZoomRotate.disable();
+      map.getCanvas().style.cursor = "crosshair";
+      flash("Drag a box over the panels to remove.");
+    });
+  }
+  function endClearing() {
+    if (!S.clearing) return;
+    if (S.clearing.el) S.clearing.el.remove();
+    S.clearing = null;
+    S.clearEndedAt = Date.now();
+    map.dragPan.enable();
+    if (map.touchZoomRotate) map.touchZoomRotate.enable();
+    map.getCanvas().style.cursor = "";
+  }
+
+  let flashMsg = null, flashTimer = null;
+  function flash(msg) {
+    flashMsg = msg;
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { flashMsg = null; updateToolbar(); }, 4000);
     updateToolbar();
   }
 
@@ -643,8 +745,19 @@
     return ` &middot; ${kw.toFixed(1)} kW &middot; ${kwh >= 10000 ? (kwh / 1000).toFixed(1) + " MWh" : Math.round(kwh).toLocaleString() + " kWh"} a year`;
   }
 
+  /* Centred on the map left of the card when the card is open, so the bar
+   * never sits under it (overflow_check counts that as an overlap). */
+  function placeBar() {
+    const side = document.getElementById("side-panel");
+    const r = side && side.classList.contains("visible") ? side.getBoundingClientRect() : null;
+    const left = r && r.width && r.left > innerWidth / 2 ? r.left : innerWidth;
+    bar.style.left = (left / 2) + "px";
+    bar.style.maxWidth = `min(560px, ${Math.max(240, left - 16)}px)`;
+  }
+
   function updateToolbar() {
     if (!bar || !S.modeOn) return;
+    placeBar();
     if (!S.active) {
       bar.innerHTML = `
         <div class="pe-title">Edit panels</div>
@@ -663,7 +776,9 @@
       <div class="pe-count"><b>${n}</b> panel${n === 1 ? "" : "s"}${delta
         ? ` <span class="pe-delta">${delta > 0 ? "+" : "&minus;"}${Math.abs(delta)}</span>` : ""}${figures()}
         ${S.sent ? '<span class="pe-sent">&#10003; sent</span>' : ""}</div>
-      <div class="pe-hint">${nsel
+      <div class="pe-hint">${flashMsg ? flashMsg : S.clearing
+        ? "Drag a box over the panels to remove. Esc cancels."
+        : nsel
         ? `${nsel} selected. Drag to move, <b>Delete</b> or the bin to remove${nsel === 1 ? ", + to add next to it" : ""}.`
         : "Click empty roof to add a panel. Click a panel to select it; shift-click or shift-drag for several."}</div>
       <div class="pe-actions">
@@ -717,6 +832,8 @@
 
     map.on("click", ev => {
       if (!S.modeOn || !S.active) return;
+      // a clearArea box is armed, or has just been drawn: this click is its end
+      if (S.clearing || Date.now() - S.clearEndedAt < 400) return;
       const oe = ev.originalEvent || {};
       const multi = oe.shiftKey || oe.metaKey || oe.ctrlKey;
       const idx = panelAt(ev.point);
@@ -737,7 +854,7 @@
 
     const cvs = map.getCanvas();
     cvs.addEventListener("mousedown", e => {
-      if (!S.modeOn || !S.active || e.button !== 0) return;
+      if (!S.modeOn || !S.active || S.clearing || e.button !== 0) return;
       const pt = canvasPoint(e);
       const idx = panelAt(pt);
       if (idx >= 0 && !(e.shiftKey && !S.selected.has(idx))) {
@@ -823,7 +940,7 @@
     // Hover: highlight the panel under the pointer, or preview where a click
     // would add one.
     map.on("mousemove", ev => {
-      if (!S.modeOn || !S.active || S.dragging || S.box) return;
+      if (!S.modeOn || !S.active || S.dragging || S.box || S.clearing) return;
       const idx = panelAt(ev.point);
       setHover(idx);
       if (idx >= 0) {
@@ -842,12 +959,47 @@
       renderGhost(null);
     });
 
+    // clearArea's box: pointer events, so a finger draws it as a mouse does
+    const box = map.getCanvasContainer();
+    box.addEventListener("pointerdown", e => {
+      if (!S.clearing || !S.active || (e.pointerType === "mouse" && e.button !== 0)) return;
+      const el = document.createElement("div");
+      el.id = "pe-box";
+      map.getCanvasContainer().parentElement.appendChild(el);
+      S.clearing = { el, start: canvasPoint(e), end: null };
+      e.preventDefault(); e.stopPropagation();
+    }, true);
+    window.addEventListener("pointermove", e => {
+      const c = S.clearing;
+      if (!c || !c.el) return;
+      const p = canvasPoint(e), a = c.start;
+      Object.assign(c.el.style, { left: Math.min(a.x, p.x) + "px", top: Math.min(a.y, p.y) + "px",
+        width: Math.abs(p.x - a.x) + "px", height: Math.abs(p.y - a.y) + "px" });
+      c.end = p;
+    });
+    window.addEventListener("pointerup", () => {
+      const c = S.clearing;
+      if (!c || !c.el) return;
+      const a = c.start, b = c.end;
+      endClearing();
+      if (!b) return;
+      const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+      const hit = new Set();
+      S.panels.forEach((p, i) => {
+        const cc = centroid(p.ring), q = map.project(toLngLat(cc[0], cc[1]));
+        if (q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1) hit.add(i);
+      });
+      const n = removeIndices(hit);
+      flash(n ? `Removed ${n} panel${n === 1 ? "" : "s"}. Cmd/Ctrl-Z undoes.` : "No panels in that box.");
+    });
+
     map.on("move", () => { if (S.active) renderHandles(); });
     document.addEventListener("keydown", e => {
       if (!S.modeOn || !S.active) return;
       const t = e.target;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
       if ((e.metaKey || e.ctrlKey) && (e.key === "z" || e.key === "Z")) { e.preventDefault(); undo(); return; }
+      if (e.key === "Escape" && S.clearing) { endClearing(); updateToolbar(); return; }
       if (e.key === "Escape" && S.selected.size) { S.selected.clear(); render(); }
       if ((e.key === "Delete" || e.key === "Backspace") && S.selected.size) {
         e.preventDefault(); deleteSelected();
@@ -863,6 +1015,13 @@
 
   window.PanelEditor = {
     start, enter, toggleMode, onSelection, onCleared,
+    removeFaceAt, removeAt, addAt, clearArea, undo,
+    canUndo: () => S.active && S.undo.length > 0,
+    hasSelection: () => S.active && S.selected.size > 0,
+    deleteSelected,
+    /* What is under a screen point on the open roof: a panel, or room to add one. */
+    panelAt: (bid, point) => S.active && S.buildingId === bid ? panelAt(point) : -1,
+    canAddAt: (bid, point) => !!(S.active && S.buildingId === bid && candidateAt(localAt(point))),
     modeOn: () => S.modeOn,
     isActive: () => S.active,
     buildingId: () => S.buildingId,

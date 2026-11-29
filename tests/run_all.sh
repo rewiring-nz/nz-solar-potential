@@ -61,6 +61,7 @@ if command -v node >/dev/null 2>&1; then
   run "pipeline raster preview (js)" node tests/test_pipeline_raster_preview.js
   run "pipeline area tree (js)" node tests/test_pipeline_tree.js
   run "address search (js)" node tests/test_address_search.js
+  run "sun shadows (js)" node tests/test_sun_shadows.js
 else
   echo ""; echo "=== economics: SKIPPED (no node) ==="
 fi
@@ -86,6 +87,9 @@ run "drawn outline"         $PY tests/test_hand_outline.py
 run "drawn existing solar"  $PY tests/test_drawn_solar.py
 run "ingest keeps outlines" $PY tests/test_ingest_outline.py
 run "plane refresh"         $PY tests/test_plane_refresh.py
+run "face weld"             $PY tests/test_face_weld.py
+run "combine assumptions"   $PY tests/test_combine_assumptions.py
+run "map layer catalogue"   $PY tests/test_map_layer_catalog.py
 run "sunken regions"        $PY tests/test_sunken.py
 run "staircases"            $PY tests/test_staircase.py
 run "plant decks"           $PY tests/test_plant_decks.py
@@ -107,6 +111,8 @@ run "local task queue"       $PY tests/test_local_queue.py
 run "region ids, LINZ localities" $PY tests/test_region_ids.py
 run "LINZ council GeoPackages, locality defaults" $PY tests/test_linz_exports.py
 run "national area catalogue" $PY tests/test_list_areas.py
+run "blind review scoring"  $PY tests/test_score_review.py
+run "roof benchmark fetch"  $PY tests/test_roof_benchmark.py
 run "LERC raster dependencies" $PY tests/test_s3_rasters.py
 run "raster acquisition planning" $PY -m unittest tests.test_raster_acquisition_plan
 run "raster metadata freshness" $PY -m unittest tests.test_raster_freshness
@@ -144,6 +150,7 @@ run "pipeline web panel cloud" $PY tests/test_pipeline_web_cloud.py
 run "dynamic LINZ source discovery" $PY tests/test_surveys.py
 run "diagram vs code"       $PY tools/check_diagram.py
 run "methodology vs code"   $PY tests/test_methodology.py
+run "roadmap vs code"       $PY tests/test_roadmap.py
 run "reference cases"        $PY tests/test_reference_cases.py
 run "wholesale prices"       $PY tests/test_wholesale.py
 if [ $FAST -eq 0 ]; then

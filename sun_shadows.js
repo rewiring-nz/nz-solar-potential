@@ -22,12 +22,23 @@
 // edge from the coarser one. Coarse blocks are shared by every fine tile in
 // view and cached per sun position.
 //
-// Where the survey has no tile (404) nothing casts and nothing is drawn, so a
-// hill outside the surveyed area casts no shadow -- said in the panel note.
+// WHAT CASTS. The tiles from z15 up are the 1 m DSM, so roofs, trees and
+// every other building cast onto each other. At z14 and below they are the
+// 8 m district DEM (tools/build_terrain_tiles.py OVERVIEW_MAX_Z), so the far
+// levels carry the hills and mountains. Where there is no tile (404, outside
+// the DEM too) nothing casts and nothing is drawn.
 //
-// Wiring in preview.html is three lines: this script tag, the
+// WHERE IT SHOWS. In 2D the shade is drawn above the roofs and panels, so a
+// shaded panel reads as shaded. In 3D the same sweep also hands back the
+// INCOMING shadow height for each pixel (the S arriving from the sun's side,
+// before the pixel's own surface is added), and buildings3d.js shades every
+// roof, wall and panel fragment that sits below it: a point at height z is in
+// shade exactly when sIn(x, y) > z, so a building's shadow falls on the wall
+// and roof of the one behind it, and the hills' on both.
+//
+// Wiring in rooftop-solar.html is three lines: this script tag, the
 // #toggle-sun button in #corner-actions, and SunShadows.init(map, ...) in
-// map.on("load"). Everything else lives here, to keep that file's diff small.
+// map.on("load"). Everything else lives here.
 (function () {
   "use strict";
 
@@ -177,6 +188,8 @@
     function sweep(H, ox, oy, mpp, az, tanAlt, edge, wantExcess) {
       const S = new Float32Array(W * W).fill(NONE);
       const E = wantExcess ? new Float32Array(T * T) : null;
+      // the incoming shadow height over the centre tile (for the 3D view)
+      const I = wantExcess ? new Float32Array(T * T).fill(NONE) : null;
       // direction toward the sun in pixel space (x east, y south)
       const dx = Math.sin(az * Math.PI / 180), dy = -Math.cos(az * Math.PI / 180);
       const majorX = Math.abs(dx) >= Math.abs(dy);
@@ -204,15 +217,19 @@
           }
           sIn = sIn > NONE ? sIn - drop : NONE;
           const k = idx(a, b), h = H[k];
-          if (h === NODATA) { S[k] = sIn; continue; }
-          S[k] = h > sIn ? h : sIn;
           if (E) {
             const x = majorX ? a : b, y = majorX ? b : a;
-            if (x >= T && x < 2 * T && y >= T && y < 2 * T) E[(y - T) * T + (x - T)] = sIn - h;
+            if (x >= T && x < 2 * T && y >= T && y < 2 * T) {
+              const c = (y - T) * T + (x - T);
+              I[c] = sIn;
+              if (h !== NODATA) E[c] = sIn - h;
+            }
           }
+          if (h === NODATA) { S[k] = sIn; continue; }
+          S[k] = h > sIn ? h : sIn;
         }
       }
-      return { S, E };
+      return { S, E, I };
     }
 
     const mppAt = (z, ty) => {
@@ -293,7 +310,7 @@
       if (job.cancelled && job.cancelled()) return null;
       if (!H) return { buf: (await blank()).slice(0), ms: Date.now() - t0, blank: true };
       const mpp = mppAt(z, y);
-      const { E } = sweep(H, (x - 1) * T, (y - 1) * T, mpp, job.az, tanAlt, sampler(parent, z), true);
+      const { E, I } = sweep(H, (x - 1) * T, (y - 1) * T, mpp, job.az, tanAlt, sampler(parent, z), true);
       // soft edge: full shade once the shadow is a little above the surface
       const ramp = Math.min(4, Math.max(0.35, 0.5 * mpp));
       const img = ctx.createImageData(T, T), d = img.data;
@@ -308,10 +325,10 @@
         }
       }
       ctx.putImageData(img, 0, 0);
-      return { buf: await encode(c), ms: Date.now() - t0 };
+      return { buf: await encode(c), ms: Date.now() - t0, field: job.field ? I.buffer : null };
     }
 
-    const api = { render };
+    const api = { render, sweep, T, W, NONE, NODATA };
     if (scope && typeof document === "undefined") {
       // live jobs, and how many of them want each sun position
       const live = new Map(), perKey = new Map();
@@ -333,7 +350,8 @@
         try {
           const out = await render(m);
           if (!out || !live.has(m.id)) { scope.postMessage({ id: m.id, cancelled: true }); return; }
-          scope.postMessage({ id: m.id, buf: out.buf, ms: out.ms }, [out.buf]);
+          scope.postMessage({ id: m.id, buf: out.buf, ms: out.ms, field: out.field },
+            out.field ? [out.buf, out.field] : [out.buf]);
         } catch (e) {
           scope.postMessage({ id: m.id, error: String(e && e.message || e) });
         } finally {
@@ -366,7 +384,7 @@
           const m = ev.data, p = pending.get(m.id);
           if (!p) return;
           pending.delete(m.id);
-          if (m.buf) { record(m.ms); p.resolve({ data: m.buf }); }
+          if (m.buf) { record(m.ms); if (m.field) keepField(p.job, m.field); p.resolve({ data: m.buf }); }
           else p.reject(new Error(m.error || "cancelled"));
         };
         workers.push(w);
@@ -381,12 +399,30 @@
     stats.last.push(ms); if (stats.last.length > 50) stats.last.shift();
   }
 
+  // Incoming-shadow fields for the 3D view, by sun position then tile. Only
+  // the newest few sun positions are kept: a field is 256 KB.
+  const fields = new Map(), FIELD_KEYS = 3;
+  let fieldTimer = null;
+  const fieldKey = (az, alt) => az.toFixed(1) + "," + alt.toFixed(2);
+  function keepField(job, buf) {
+    const k = fieldKey(job.az, job.alt);
+    let m = fields.get(k);
+    if (!m) {
+      m = new Map(); fields.set(k, m);
+      while (fields.size > FIELD_KEYS) fields.delete(fields.keys().next().value);
+    }
+    m.set(job.z + "/" + job.x + "/" + job.y, new Float32Array(buf));
+    // a tile that lands after the swap (a pan) reaches the 3D view too
+    if (!fieldTimer) fieldTimer = setTimeout(() => { fieldTimer = null; pushSun(); }, 120);
+  }
+
   function protocolHandler(params, abortController) {
     const m = /^sunshade:\/\/(\d+)\/(\d+)\/(\d+)\?(.*)$/.exec(params.url);
     if (!m) return Promise.reject(new Error("bad sunshade url"));
     const q = new URLSearchParams(m[4]);
     const job = {
       z: +m[1], x: +m[2], y: +m[3], az: +q.get("az"), alt: +q.get("alt"), down: q.get("down") === "1",
+      field: q.get("f") === "1",
       base: new URL(opts.dataBase || "", location.href).href, ver: opts.dataVersion,   // a blob worker cannot resolve a relative URL
     };
     startWorkers();
@@ -395,7 +431,7 @@
       job.cancelled = () => abortController.signal.aborted;
       return mainCore.render(job).then(out => {
         if (!out) throw new Error("cancelled");
-        record(out.ms); return { data: out.buf };
+        record(out.ms); if (out.field) keepField(job, out.field); return { data: out.buf };
       });
     }
     const id = ++jobSeq;
@@ -403,7 +439,7 @@
     // which keeps that worker's decoded-tile cache warm
     const w = workers[((job.x >> 1) + (job.y >> 1)) % workers.length];
     return new Promise((resolve, reject) => {
-      pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject, job });
       abortController.signal.addEventListener("abort", () => {
         if (pending.has(id)) { w.postMessage({ cancel: id }); }
       });
@@ -416,7 +452,9 @@
   // swaps in when it is complete, so dragging the slider never blanks the
   // shadows (setTiles on a single source clears it first).
   // ------------------------------------------------------------------
-  const SHADE_OPACITY = 0.55, MIN_Z = 11, MAX_Z = 17;
+  // 0.7: at 0.55 the shade over dark panels and a photo with its own shadows
+  // was hard to find on screen; past ~0.8 the photo under it is lost
+  const SHADE_OPACITY = 0.7, MIN_Z = 11, MAX_Z = 17;
   // A swap cross-fades over FADE_MS instead of flipping in one frame: during
   // a drag the frames came 70 ms apart and every flip read as a flicker
   // (Josh, 21 Oct: "a bit glitchy when dragging").
@@ -428,8 +466,11 @@
   let layersAdded = false;
 
   function beforeId() {
-    // above imagery and the heat map, under buildings, panels and outlines
-    for (const id of ["buildings-fill", "layout-probe"]) if (map.getLayer(id)) return id;
+    // ABOVE THE ROOFS AND PANELS, under the selection and the editor. Under
+    // them (as first built) the panel fill hid the shade on every panel, and
+    // which panels lose the sun is the question the tool is for. The edit
+    // ghosts and context markers stay on top so editing still reads.
+    for (const id of ["pe-ghost-fill", "pe-ghost-line"]) if (map.getLayer(id)) return id;
     return undefined;
   }
   function addLayers(url) {
@@ -449,6 +490,7 @@
     }
     layersAdded = true;
     frontUrl = url;
+    pushSun();
   }
   function removeLayers() {
     gen++;
@@ -457,6 +499,7 @@
     for (const k of Object.keys(hideTimers)) { if (hideTimers[k]) clearTimeout(hideTimers[k]); hideTimers[k] = null; }
     for (const id of IDS) { if (map.getLayer(id)) map.removeLayer(id); if (map.getSource(id)) map.removeSource(id); }
     layersAdded = false; frontUrl = null; backUrl = null; nextUrl = null;
+    pushSun();
   }
   function clearSwap() {
     if (swapTimer) { clearTimeout(swapTimer); swapTimer = null; }
@@ -498,6 +541,7 @@
         }
       }, FADE_MS + 40);
       frontUrl = backUrl; backUrl = null;
+      pushSun();
       map.triggerRepaint();
       if (nextUrl) { const u = nextUrl; nextUrl = null; showUrl(u); }
       if (!busy()) onSwapped();
@@ -540,8 +584,21 @@
   }
   function tileUrl(sun) {
     if (sun.altitude <= 0.25) return "sunshade://{z}/{x}/{y}?down=1";
-    // rounded so a tiny pan does not refetch every tile
-    return `sunshade://{z}/{x}/{y}?az=${sun.azimuth.toFixed(1)}&alt=${sun.altitude.toFixed(2)}`;
+    // rounded so a tiny pan does not refetch every tile; f=1 asks for the
+    // incoming-shadow field as well, which only the 3D view reads
+    const f = window.Buildings3D && Buildings3D.active ? "&f=1" : "";
+    return `sunshade://{z}/{x}/{y}?az=${sun.azimuth.toFixed(1)}&alt=${sun.altitude.toFixed(2)}${f}`;
+  }
+  // the sun the map is showing now (the front source), handed to the 3D view
+  function frontSun() {
+    if (!state.on || !frontUrl) return null;
+    if (/down=1/.test(frontUrl)) return { down: true };
+    const q = new URLSearchParams(frontUrl.split("?")[1]);
+    const az = +q.get("az"), alt = +q.get("alt");
+    return { az, alt, fields: fields.get(fieldKey(az, alt)) || new Map() };
+  }
+  function pushSun() {
+    if (window.Buildings3D && Buildings3D.setSun) Buildings3D.setSun(frontSun());
   }
 
   function refresh() {
@@ -557,12 +614,16 @@
     ui.date.value = state.date;
     const md = state.date.slice(5);
     ui.quick.forEach(b => b.classList.toggle("on", b.dataset.md === md));
+    ui.now.classList.toggle("on", state.date === nzToday()
+      && Math.abs(state.minutes - nzMinutes(Date.now())) <= 10);
+    ui.rise.textContent = "\u2600 up " + clockLabel(info.rise);
+    ui.set.textContent = "down " + clockLabel(info.set);
     const sun = currentSun();
     lastSun = sun;
     ui.meta.innerHTML = sun.altitude > 0
-      ? `Sun <b>${sun.altitude.toFixed(0)}&deg;</b> high, from the <b>${compassName(sun.azimuth)}</b> (${sun.azimuth.toFixed(0)}&deg;)`
-        + ` &middot; up ${clockLabel(info.rise)}&ndash;${clockLabel(info.set)}`
-      : `<b>Sun is down</b> &middot; up ${clockLabel(info.rise)}&ndash;${clockLabel(info.set)}`;
+      ? `Sun <b>${sun.altitude.toFixed(0)}&deg;</b> above the horizon, shining from the <b>${compassName(sun.azimuth)}</b>`
+        + ` (${sun.azimuth.toFixed(0)}&deg;); shadows fall <b>${(1 / Math.tan(sun.altitude * RAD)).toFixed(1)}&times;</b> as long as things are tall`
+      : `<b>The sun is down.</b> It is up ${clockLabel(info.rise)}&ndash;${clockLabel(info.set)} on this day.`;
     ui.play.innerHTML = state.playing ? "&#10074;&#10074;" : "&#9654;";
     ui.play.setAttribute("aria-label", state.playing ? "Pause" : "Play through the day");
     if (state.on && map) shadeSoon(tileUrl(sun));
@@ -617,39 +678,54 @@
   }
 
   function injectCss() {
+    // The panel carries its own colours for both themes. On the page's
+    // variables it went dark-on-dark in the light theme: the time, the sun's
+    // height and its bearing were unreadable.
     const css = `
-  #sun-panel { position: absolute; left: 12px; bottom: 24px; z-index: 5; width: 300px; box-sizing: border-box;
-    background: rgba(20,20,20,0.92); color: var(--ink, #f2f4f7); border: 1px solid #555; border-radius: 8px;
+  #sun-panel { --sp-bg: rgba(20,20,20,0.92); --sp-line: #555; --sp-ink: #f2f4f7; --sp-ink2: #c3c9d3; --sp-ink3: #9aa3b0;
+    --sp-acc: #ffd24a; --sp-chip: rgba(255,255,255,0.07); --sp-chip-line: rgba(255,255,255,0.18); --sp-track: #3a3a3a;
+    --sp-field: #2e3440; --sp-shade: rgb(6,10,28);
+    position: absolute; left: 12px; bottom: 24px; z-index: 5; width: 300px; box-sizing: border-box;
+    background: var(--sp-bg); color: var(--sp-ink); border: 1px solid var(--sp-line); border-radius: 8px;
     padding: 9px 11px 8px; font-size: 12px; box-shadow: 0 2px 12px rgba(0,0,0,0.45); }
+  html.light #sun-panel { --sp-bg: rgba(255,255,255,0.97); --sp-line: rgba(15,20,30,0.18); --sp-ink: #1c2027;
+    --sp-ink2: #4a5361; --sp-ink3: #5b6472; --sp-acc: #8a5d00; --sp-chip: rgba(15,20,30,0.05);
+    --sp-chip-line: rgba(15,20,30,0.2); --sp-track: #d5d9e0; --sp-field: #fff; box-shadow: 0 2px 12px rgba(15,20,30,0.18); }
   #sun-panel.in-corner { position: static; margin-bottom: 2px; }
   #sun-panel .sun-head { display: flex; justify-content: space-between; align-items: center; font-weight: 700;
     font-size: 12.5px; margin-bottom: 6px; }
-  #sun-panel .sun-head span { color: var(--accent, #ffd24a); }
-  #sun-panel .sun-x { background: none; border: none; color: #aaa; font-size: 17px; line-height: 1; cursor: pointer; padding: 0 2px; }
-  #sun-panel .sun-x:hover { color: #fff; }
+  #sun-panel .sun-head span { color: var(--sp-acc); }
+  #sun-panel .sun-x { background: none; border: none; color: var(--sp-ink3); font-size: 17px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  #sun-panel .sun-x:hover { color: var(--sp-ink); }
   #sun-panel .sun-row { display: flex; align-items: center; gap: 8px; }
-  #sun-panel .sun-play { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid rgba(255,210,74,0.55);
-    background: #252a31; color: var(--accent, #ffd24a); font-size: 12px; cursor: pointer; padding: 0; line-height: 1; }
-  #sun-panel .sun-play:hover { background: #2f3640; }
+  #sun-panel .sun-play { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--sp-acc);
+    background: var(--sp-chip); color: var(--sp-acc); font-size: 12px; cursor: pointer; padding: 0; line-height: 1; }
+  #sun-panel .sun-play:hover { filter: brightness(1.15); }
   #sun-panel .sun-time { flex: none; min-width: 58px; text-align: right; font-weight: 700; font-size: 14px;
-    font-variant-numeric: tabular-nums; }
+    font-variant-numeric: tabular-nums; color: var(--sp-ink); }
   #sun-panel input[type=range] { flex: 1; min-width: 0; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px;
-    background: linear-gradient(to right, #ff9b3d 0%, #ffd24a calc(var(--fill, 50) * 1%), #3a3a3a calc(var(--fill, 50) * 1%), #3a3a3a 100%);
+    background: linear-gradient(to right, #ff9b3d 0%, #ffd24a calc(var(--fill, 50) * 1%), var(--sp-track) calc(var(--fill, 50) * 1%), var(--sp-track) 100%);
     outline: none; margin: 0; }
+  #sun-panel input[type=range]:focus-visible { outline: 2px solid var(--sp-acc); outline-offset: 3px; }
   #sun-panel input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px;
     border-radius: 50%; background: #ffd24a; border: 2px solid #1c1c1c; cursor: pointer; }
   #sun-panel input[type=range]::-moz-range-thumb { width: 13px; height: 13px; border-radius: 50%; background: #ffd24a;
     border: 2px solid #1c1c1c; cursor: pointer; }
+  #sun-panel .sun-ends { display: flex; justify-content: space-between; margin: 3px 66px 0 38px; color: var(--sp-ink3);
+    font-size: 10.5px; font-variant-numeric: tabular-nums; }
   #sun-panel .sun-dates { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; align-items: center; }
-  #sun-panel .sun-dates button { background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.18); color: #ddd;
+  #sun-panel .sun-dates button { background: var(--sp-chip); border: 1px solid var(--sp-chip-line); color: var(--sp-ink2);
     border-radius: 11px; padding: 3px 8px; font-size: 11px; cursor: pointer; font-family: inherit; }
-  #sun-panel .sun-dates button:hover { background: rgba(255,255,255,0.15); }
-  #sun-panel .sun-dates button.on { border-color: rgba(255,210,74,0.7); color: var(--accent, #ffd24a); }
-  #sun-panel input[type=date] { background: #2e3440; color: #fff; border: 1px solid #555; border-radius: 6px;
+  #sun-panel .sun-dates button:hover { color: var(--sp-ink); filter: brightness(1.1); }
+  #sun-panel .sun-dates button.on { border-color: var(--sp-acc); color: var(--sp-acc); }
+  #sun-panel input[type=date] { background: var(--sp-field); color: var(--sp-ink); border: 1px solid var(--sp-chip-line); border-radius: 6px;
     font-size: 11px; padding: 2px 4px; font-family: inherit; color-scheme: dark; flex: 1 1 110px; min-width: 0; }
-  #sun-panel .sun-meta { margin-top: 7px; color: var(--ink-2, #b6bdc9); font-size: 11px; line-height: 1.4; }
-  #sun-panel .sun-meta b { color: var(--ink, #f2f4f7); }
-  #sun-panel .sun-note { margin-top: 4px; color: var(--ink-3, #7e8794); font-size: 10.5px; line-height: 1.35; }
+  html.light #sun-panel input[type=date] { color-scheme: light; }
+  #sun-panel .sun-meta { margin-top: 7px; color: var(--sp-ink2); font-size: 11px; line-height: 1.4; }
+  #sun-panel .sun-meta b { color: var(--sp-ink); }
+  #sun-panel .sun-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px;
+    margin-right: 4px; background: var(--sp-shade); opacity: 0.75; border: 1px solid var(--sp-chip-line); }
+  #sun-panel .sun-note { margin-top: 4px; color: var(--sp-ink3); font-size: 10.5px; line-height: 1.35; }
   @media (max-width: 700px) {
     #sun-panel { left: 8px; right: 8px; width: auto; bottom: 112px; z-index: 7; }
     #sun-panel.in-corner { width: calc(100vw - 24px); max-width: 380px; }
@@ -675,17 +751,19 @@
       <div class="sun-row">
         <button class="sun-play" aria-label="Play through the day">&#9654;</button>
         <input type="range" step="10" aria-label="Time of day (NZ time)">
-        <span class="sun-time"></span>
+        <span class="sun-time" aria-live="polite"></span>
       </div>
+      <div class="sun-ends"><span class="sun-rise"></span><span class="sun-set"></span></div>
       <div class="sun-dates">
-        <button data-md="06-21" title="21 June">Mid-winter</button>
+        <button data-now="1" title="Today, at the time now">Now</button>
+        <button data-md="06-21" title="21 June: the lowest sun, the longest shadows">Mid-winter</button>
         <button data-md="03-21" title="21 March">Equinox</button>
-        <button data-md="12-21" title="21 December">Mid-summer</button>
+        <button data-md="12-21" title="21 December: the highest sun">Mid-summer</button>
         <input type="date" aria-label="Date">
       </div>
       <div class="sun-meta"></div>
-      <div class="sun-note">Shadows from the LiDAR survey of roofs, trees and ground, in NZ time.
-        Hills outside the survey cast no shadow.</div>`;
+      <div class="sun-note"><span class="sun-key"></span>Shade at this moment, cast by buildings and trees
+        (1&nbsp;m LiDAR) and by hills (8&nbsp;m terrain model). NZ time. Drag the slider or press &#9654;.</div>`;
     // above the corner buttons, so the switch that closes it stays in reach
     const host = document.getElementById("corner-actions");
     if (host) { p.classList.add("in-corner"); host.insertBefore(p, host.firstChild); }
@@ -693,7 +771,9 @@
     ui = {
       panel: p, slider: p.querySelector("input[type=range]"), time: p.querySelector(".sun-time"),
       play: p.querySelector(".sun-play"), date: p.querySelector("input[type=date]"),
-      quick: Array.from(p.querySelectorAll(".sun-dates button")), meta: p.querySelector(".sun-meta"),
+      quick: Array.from(p.querySelectorAll(".sun-dates button[data-md]")), meta: p.querySelector(".sun-meta"),
+      now: p.querySelector(".sun-dates button[data-now]"),
+      rise: p.querySelector(".sun-rise"), set: p.querySelector(".sun-set"),
     };
     ui.slider.addEventListener("input", () => { state.minutes = +ui.slider.value; refresh(); });
     // on release, the exact time at once
@@ -702,6 +782,11 @@
     ui.quick.forEach(b => b.addEventListener("click", () => {
       state.date = state.date.slice(0, 4) + "-" + b.dataset.md; refresh();
     }));
+    ui.now.addEventListener("click", () => {
+      state.date = nzToday();
+      state.minutes = Math.round(nzMinutes(Date.now()) / 10) * 10;
+      refresh();
+    });
     ui.date.addEventListener("change", () => {
       if (/^\d{4}-\d\d-\d\d$/.test(ui.date.value)) { state.date = ui.date.value; refresh(); }
     });
@@ -731,8 +816,14 @@
     });
   }
 
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { SunCore, sunPosition, sunTimes, nzToUtc };
+  }
+  if (typeof window === "undefined") return;
   window.SunShadows = {
     init,
+    // the 3D view switching on or off changes whether fields are wanted
+    refresh: () => { if (state.on) refresh(); },
     toggle: on => setOn(on === undefined ? !state.on : !!on),
     set: (o) => { if (o.date) state.date = o.date; if (o.minutes != null) state.minutes = o.minutes; refresh(); },
     state: () => Object.assign({ sun: lastSun, day: dayInfo(), busy: busy() }, state),
