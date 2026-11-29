@@ -477,6 +477,26 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Fixed-scale pictures for large roofs: small gain; the gap is training
+  roofs (30 Nov).** `tools/experiments/fixed_scale_maps.py` cuts a large
+  roof's ground square again from the source photo and LiDAR at 0.08 m/px
+  (up to 3 times the 384 px picture; rebuilt at its own scale it matches
+  the stored picture exactly), runs the reader on the whole of it and
+  shrinks the maps back. Reader J, each roof read by the fold that never
+  saw it, the 25 pilot-region roofs coarser than 0.10 m/px (the source
+  tiles of the other regions are not on the Mac), round switches on: face
+  IoU 0.551 to 0.541 (-0.009 [-0.048, +0.034], 10 better, 9 worse), line F
+  0.531 to 0.587 (+0.055 [-0.023, +0.155], 13 better, 7 worse), edge 0.854
+  to 0.836. The 16 beyond 0.15 m/px: line F +0.057 [+0.004, +0.110], 11
+  better, 2 worse; face IoU +0.003. A small gain on lines at about 20 s a
+  roof on a laptop; stays an experiment. The scale is not the main cause.
+  The training roofs are: of the 716 paid readings and 1,000 reader-labelled
+  roofs the reader trains on, 72 are pictured coarser than 0.10 m/px, 2
+  coarser than 0.15 and none beyond 0.25; of the 168 hand-drawn roofs 57,
+  25 and 7 are. The reader has seen almost no large building except the
+  hand-drawn ones of its own training folds. Next: labels for large
+  buildings (paid readings at about US$0.175 a roof, or more hand markup),
+  then a retrain; the paid reading costs money and is the owner's call.
 - **Larger buildings are read coarser, and windows do not fix it (30 Nov).**
   Owner verdict on the larger-building and town-centre sheets: most are
   okay but not great. Main faces of 20 m2 or more, by area: homes 73%
