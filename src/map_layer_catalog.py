@@ -30,6 +30,42 @@ _RASTER_NAMES = {
     "imagery_pack.tif",
 }
 _SAFE_FILE = re.compile(r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$")
+_SOURCE_INVENTORY = (
+    ("source-council-areas", "Council areas / build regions",
+     "LINZ suburb and locality boundaries used to choose and identify build areas."),
+    ("source-council-outlines", "Building outlines",
+     "LINZ building footprints considered for the estimate. No matching local cache is present."),
+    ("source-lidar", "LiDAR point-cloud tiles",
+     "Raw classified LAS/COPC returns considered for roof-plane and obstruction evidence when a verified survey store is available. The 1 m DSM remains the fallback."),
+    ("source-dsm", "LiDAR / DSM surface models",
+     "The regional LiDAR DSM considered for roof, tree and neighbouring-object heights. Current survey selection is ordinarily 1 m."),
+    ("source-regional-dem", "Regional LiDAR / bare-earth DEM",
+     "Bare-earth elevation associated with the selected LiDAR survey. It is discovered in survey metadata, but is not currently fetched as an active regional build input."),
+    ("source-imagery", "Aerial imagery",
+     "Current aerial imagery considered for visible roof objects, roof lines and photo checks."),
+    ("source-reference-imagery", "Reference aerial imagery",
+     "Survey-year aerial imagery considered for alignment against the elevation capture."),
+    ("source-terrain-dem", "8 m national DEM",
+     "The national bare-earth elevation model considered for distant-terrain horizons and broad context."),
+)
+
+
+def _source_inventory(existing: list[dict]) -> list[dict]:
+    available = {layer["id"] for layer in existing}
+    return [
+        {
+            "id": layer_id,
+            "label": label,
+            "group": "source",
+            "representation": "metadata",
+            "colour": "#64748b",
+            "description": description + " This layer is not cached in the current catalogue.",
+            "regions": [],
+            "defaultVisible": False,
+        }
+        for layer_id, label, description in _SOURCE_INVENTORY
+        if layer_id not in available
+    ]
 
 
 def _relative(path: Path, base: Path) -> str:
@@ -789,6 +825,7 @@ def build_local_catalog(data_dir: Path, *, raster_cache_dir: Path | None = None)
         derived["urls"] = derived_urls
         layers.append(derived)
 
+    layers.extend(_source_inventory(layers))
     return {
         "version": 1,
         "layers": layers,
@@ -800,7 +837,7 @@ def build_local_catalog(data_dir: Path, *, raster_cache_dir: Path | None = None)
 def unavailable_catalog(source: str) -> dict:
     return {
         "version": 1,
-        "layers": [],
+        "layers": _source_inventory([]),
         "warnings": [f"Local source-cache footprints are unavailable for the {source} dataset."],
         "availability": {"source": source, "local_cache": False},
     }
@@ -832,6 +869,7 @@ def build_static_catalog(regions: list[str], out_root: Path, available_files: Pa
     if footprint:
         layers.append(footprint)
 
+    layers.extend(_source_inventory(layers))
     return {
         "version": 1,
         "layers": layers,

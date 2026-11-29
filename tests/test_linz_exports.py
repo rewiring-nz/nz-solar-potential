@@ -100,6 +100,24 @@ class LoadOutlinesTests(unittest.TestCase):
             _, source = localities.load_outlines("k", self.PROPS)
         self.assertEqual(source, {"method": "wfs"})
 
+    def test_cached_council_outlines_do_not_check_or_export_network_data(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            gpkg = Path(d) / "building_outlines.gpkg"
+            _write_gpkg(gpkg, [
+                _row(1, "Sunshine Bay", "Queenstown", "Queenstown-Lakes District"),
+            ])
+            with patch.object(linz_exports, "cached_council_geopackage", return_value=gpkg), \
+                 patch.object(linz_exports, "read_manifest", return_value={
+                     "layer_version": 12, "territorial_authority": "Queenstown-Lakes District"}), \
+                 patch.object(linz_exports, "council_geopackage",
+                              side_effect=AssertionError("must not export")):
+                result = localities.outlines_from_cached_councils(self.PROPS)
+        self.assertIsNotNone(result)
+        outlines, source = result
+        self.assertEqual(len(outlines["features"]), 1)
+        self.assertEqual(source["method"], "council-geopackage")
+        self.assertEqual(source["councils"][0]["layer_version"], 12)
+
 
 class DefaultRegionTests(unittest.TestCase):
     def test_default_is_a_locality_id(self) -> None:

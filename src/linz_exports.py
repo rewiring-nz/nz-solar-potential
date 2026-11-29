@@ -67,6 +67,18 @@ def read_manifest(territorial_authority: str,
     return json.loads(p.read_text()) if p.exists() else None
 
 
+def cached_council_geopackage(territorial_authority: str,
+                              layer: int = BUILDING_OUTLINES_LAYER) -> Path | None:
+    """An existing council export, without checking or refreshing it over the network."""
+    path = cache_dir(territorial_authority, layer) / GPKG_NAME
+    manifest = read_manifest(territorial_authority, layer)
+    if not path.is_file() or not isinstance(manifest, dict):
+        return None
+    if manifest.get("layer") not in (None, layer):
+        return None
+    return path
+
+
 def _get(session: requests.Session, url: str, **kw) -> requests.Response:
     resp = session.get(url, timeout=kw.pop("timeout", 60), **kw)
     resp.raise_for_status()

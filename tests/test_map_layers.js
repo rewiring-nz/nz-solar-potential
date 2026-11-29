@@ -66,7 +66,10 @@
       assert(rejected, "accepted unsafe URL " + url);
     }
   });
-  await test("catalogue validation rejects unknown schema and duplicate IDs", () => {
+  await test("catalogue validation accepts source metadata and rejects unknown schema and duplicate IDs", () => {
+    const metadata = catalogue([{ id: "source-dem", label: "Regional DEM", group: "source",
+      representation: "metadata", description: "Not cached." }]);
+    M.validCatalogue(metadata);
     for (const data of [{}, { version: 2, layers: [] },
       catalogue([footprint("same", "source"), footprint("same", "source")])]) {
       let rejected = false;
@@ -98,6 +101,14 @@
     control.setCatalogue(catalogue([layer]), "https://example.org/");
     await Promise.resolve();
     assert(!control.datasets.get("dsm").visible, "user choice was overwritten");
+  });
+  await test("source metadata stays visible without loading a map dataset", async () => {
+    const control = legend();
+    control.setCatalogue(catalogue([{ id: "source-dem", label: "Regional DEM", group: "source",
+      representation: "metadata", description: "Discovered but not currently cached." }]), "https://example.org/");
+    assert(control.catalogueMetadata.length === 1, "source metadata was omitted");
+    assert(control.catalogueMetadata[0].disabled, "source metadata should be unavailable");
+    assert(control.datasets.size === 0 && control.map.sources.size === 0, "metadata created a dataset");
   });
   await test("tile catalogue paints panels above outlines above raster regardless of enable order", async () => {
     const control = legend();

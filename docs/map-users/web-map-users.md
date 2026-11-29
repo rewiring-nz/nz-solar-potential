@@ -72,7 +72,7 @@ on disk but are not automatically included in the current map.
 
 Detailed dataset controls for local build decisions live in the
 [Build data workspace](../data-maintainers/web-pipeline.md). Open
-**Layers & legend** below the map navigation controls. The workspace shares
+**Layers** below the map navigation controls. The workspace shares
 the grouped layer legend and map-layer definitions with the canonical map.
 Groups can be collapsed, and checkboxes show or hide overlays. Basemap radio
 buttons choose **Aerial (Esri / LINZ)** or **OpenStreetMap** without clearing

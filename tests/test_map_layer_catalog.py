@@ -27,18 +27,25 @@ def _assert_contract(catalogue: dict) -> None:
     assert catalogue["version"] == 1
     assert isinstance(catalogue["warnings"], list)
     for layer in catalogue["layers"]:
+        metadata = layer["representation"] == "metadata"
         assert set((
             "id", "label", "group", "representation", "colour", "description",
-            "regions", "bounds", "defaultVisible",
+            "regions", "defaultVisible",
         )) <= layer.keys()
         assert layer["group"] in {"source", "derived", "analysis"}
-        assert layer["representation"] in {"footprint", "vector", "vector-tiles", "raster-tiles"}
+        assert layer["representation"] in {
+            "metadata", "footprint", "vector", "vector-tiles", "raster-tiles",
+        }
         assert layer["colour"].startswith("#")
-        assert len(layer["bounds"]) == 4
+        if not metadata:
+            assert len(layer["bounds"]) == 4
         assert layer["defaultVisible"] is (layer["id"] in {"source-native-raster", "source-native-imagery"})
         endpoints = sum(key in layer for key in ("data", "url", "urls", "tiles"))
-        assert endpoints == 1
-        if "data" in layer:
+        assert endpoints == (0 if metadata else 1)
+        if metadata:
+            assert layer["group"] == "source"
+            assert layer["regions"] == []
+        elif "data" in layer:
             assert layer["data"]["type"] == "FeatureCollection"
             for feature in layer["data"]["features"]:
                 properties = feature["properties"]
@@ -181,6 +188,13 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         reference = layers["source-reference-imagery"]["data"]["features"]
         assert len(reference) == 1 and reference[0]["properties"]["regions"] == ["alpha"]
         assert layers["source-terrain-dem"]["label"] == "8 m national DEM"
+        assert layers["source-regional-dem"]["representation"] == "metadata"
+        assert "not currently fetched" in layers["source-regional-dem"]["description"]
+        source_ids = {layer["id"] for layer in catalogue["layers"] if layer["group"] == "source"}
+        assert {
+            "source-council-areas", "source-council-outlines", "source-lidar", "source-dsm",
+            "source-regional-dem", "source-imagery", "source-reference-imagery", "source-terrain-dem",
+        } <= source_ids
         outlines = layers["source-council-outlines"]["data"]["features"]
         assert len(outlines) == 1
         assert outlines[0]["properties"]["regions"] == ["alpha", "beta"]
@@ -224,7 +238,8 @@ def test_invalid_packed_registry_fails_closed_for_shared_tiles():
         (pointcloud / ".packed.json").write_text("{", encoding="utf-8")
 
         catalogue = build_local_catalog(data)
-        assert "source-lidar" not in {layer["id"] for layer in catalogue["layers"]}
+        layers = {layer["id"]: layer for layer in catalogue["layers"]}
+        assert layers["source-lidar"]["representation"] == "metadata"
         assert any("invalid packed-subset registry" in warning for warning in catalogue["warnings"])
 
 
@@ -253,8 +268,12 @@ def test_static_catalog_is_restricted_to_selected_emitted_regions_and_files():
         assert layers["analysis-panels"]["url"] == "data/panel_layouts.pmtiles"
         assert layers["analysis-heatmap"]["tiles"] == "data/heatmap_tiles/{z}/{x}/{y}.png"
         assert "analysis-building-cells" not in layers
-        assert all(layer["regions"] == ["selected"] for layer in layers.values())
-        assert all("source-" not in layer["id"] for layer in layers.values())
+        assert all(
+            layer["regions"] == (["selected"] if layer["representation"] != "metadata" else [])
+            for layer in layers.values()
+        )
+        assert layers["source-dsm"]["representation"] == "metadata"
+        assert layers["source-regional-dem"]["representation"] == "metadata"
         assert all(
             not layer.get("url", "").startswith(("../", "/"))
             for layer in layers.values()
@@ -331,7 +350,8 @@ def test_static_catalog_warns_when_selected_cell_file_is_malformed():
         path.parent.mkdir(parents=True)
         path.write_text("{", encoding="utf-8")
         catalogue = build_static_catalog(["broken"], out, Path(tmp))
-        assert not catalogue["layers"]
+        assert catalogue["layers"]
+        assert all(layer["representation"] == "metadata" for layer in catalogue["layers"])
         assert any("could not read derived cell coverage" in warning for warning in catalogue["warnings"])
 
 
@@ -515,7 +535,10 @@ def test_preview_server_computes_local_catalog_only_on_its_explicit_route():
             assert headers["Cache-Control"] == "no-store"
             _assert_contract(body)
             assert body["availability"] == {"source": "local", "local_cache": True}
-            assert [layer["id"] for layer in body["layers"]] == ["source-council-outlines"]
+            ids = [layer["id"] for layer in body["layers"]]
+            assert ids[0] == "source-council-outlines"
+            assert "source-dsm" in ids and "source-regional-dem" in ids
+            assert all(layer["representation"] == "metadata" for layer in body["layers"][1:])
             assert not (root / "data" / "local_map_layers.json").exists()
             assert _get(base + "/data/map_layers.json")[0] == 404
         finally:

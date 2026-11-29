@@ -126,10 +126,12 @@
     const ids = new Set();
     for (const layer of catalogue.layers) {
       const endpointCount = ["data", "url", "urls", "tiles"].filter(key => layer[key] != null).length;
+      const metadata = layer.representation === "metadata";
       if (!layer.id || ids.has(layer.id) || typeof layer.label !== "string" ||
           !["analysis", "source", "derived"].includes(layer.group) ||
-          !["footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation) ||
-          endpointCount !== 1 ||
+          !["metadata", "footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation) ||
+          endpointCount !== (metadata ? 0 : 1) ||
+          (metadata && layer.group !== "source") ||
           (layer.urls && (!Array.isArray(layer.urls) || !layer.urls.length ||
             !layer.urls.every(url => typeof url === "string")))) {
         throw new Error("Invalid map-layer catalogue entry");
@@ -142,6 +144,7 @@
     constructor(options = {}) {
       this.options = options;
       this.entries = [];
+      this.catalogueMetadata = [];
       this.datasets = new Map();
       this.visibilityPreferences = new Map();
       this.messages = [];
@@ -155,7 +158,7 @@
       const details = document.createElement("details");
       details.open = false;
       const summary = document.createElement("summary");
-      summary.textContent = "Layers & legend";
+      summary.textContent = "Layers";
       details.append(summary);
       this.body = document.createElement("div");
       this.body.className = "map-layer-body";
@@ -192,7 +195,10 @@
         .map(element => [element.dataset.group, element.open]));
       const focus = this.body.contains(document.activeElement) ? document.activeElement.dataset.layer : null;
       this.body.replaceChildren();
-      const entries = sorted([...this.entries, ...[...this.datasets.values()].map(d => d.entry)]);
+      const entries = sorted([
+        ...this.entries, ...this.catalogueMetadata,
+        ...[...this.datasets.values()].map(d => d.entry),
+      ]);
       for (const group of GROUPS) {
         const members = entries.filter(e => e.group === group);
         if (!members.length) continue;
@@ -297,6 +303,7 @@
     }
     clearDatasets() {
       this.clearQuery();
+      this.catalogueMetadata = [];
       this.generation++;
       for (const dataset of this.datasets.values()) {
         for (const id of [...dataset.layers].reverse()) {
@@ -307,7 +314,10 @@
       this.datasets.clear();
     }
     allEntries() {
-      return [...this.entries, ...[...this.datasets.values()].map(dataset => dataset.entry)];
+      return [
+        ...this.entries, ...this.catalogueMetadata,
+        ...[...this.datasets.values()].map(dataset => dataset.entry),
+      ];
     }
     clearQuery() {
       this.queryId = null;
@@ -347,9 +357,16 @@
       const visible = new Set([...this.datasets.values()].filter(d => d.visible).map(d => d.entry.id));
       const queryId = this.queryId;
       this.clearDatasets();
+      this.catalogueMetadata = [];
       const generation = this.generation;
       for (const spec of catalogue.layers) {
         if ((skipAnalysis && spec.group === "analysis") || skipKinds.includes(spec.kind)) continue;
+        if (spec.representation === "metadata") {
+          this.catalogueMetadata.push(Object.assign({}, spec, {
+            disabled: true, getVisible: () => false, setVisible: async () => {},
+          }));
+          continue;
+        }
         const source = "dataset-" + spec.id;
         const dataset = { source, layers: [], visible: false };
         dataset.entry = Object.assign({}, spec, {

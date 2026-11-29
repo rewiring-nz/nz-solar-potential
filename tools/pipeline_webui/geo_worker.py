@@ -29,11 +29,29 @@ def _km2(bbox: list[float]) -> dict:
     return {"bbox_km2": bbox_km2(bbox)}
 
 
+def _catalog_props(region: str) -> dict | None:
+    from tools.pipeline_webui import national_catalog as NC
+    catalog = NC.load()
+    row = next((item for item in (catalog or {}).get("regions", [])
+                if item.get("region") == region), None)
+    if not row:
+        return None
+    councils = row.get("councils") or ([row["council"]] if row.get("council") else [])
+    return {"id": row.get("linz_id"), "name": row.get("name"),
+            "major_name": row.get("town"), "territorial_authority": ", ".join(councils)}
+
+
 def _size(region: str) -> dict:
     from src import localities as L
     key = os.environ.get("LINZ_API_KEY", "")
-    props = L.resolve(key, region)
-    outlines = L.fetch_outlines(key, props)
+    props = _catalog_props(region)
+    cached = (L.outlines_from_cached_councils(props)
+              if props and L.outline_source() == "geopackage" else None)
+    if cached is not None:
+        outlines = cached[0]
+    else:
+        props = L.resolve(key, region) if props is None else props
+        outlines = L.fetch_outlines(key, props)
     n = len(outlines["features"])
     if not n:
         raise LookupError(f"{props.get('name')} has no building outlines; choose another area")

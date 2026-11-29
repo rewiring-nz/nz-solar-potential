@@ -475,9 +475,11 @@ figure for the same thing. Code enforces this:
   (layer version, export id); the cache is reused until the layer version
   changes. Exports are spatial only; the attribute selection runs locally.
   Selections from the GeoPackage and from WFS matched exactly (IDs,
-  properties, geometry) on two Queenstown localities. WFS is the fallback
-  (`SOLAR_OUTLINE_SOURCE=wfs`, or any export failure, recorded in
-  `locality.json` `outline_source`).
+  properties, geometry) on two Queenstown localities. Web build estimates and
+  grid selections read an already-cached council GeoPackage without a network
+  version check; uncached councils fall back to WFS. WFS is also the explicit
+  source with `SOLAR_OUTLINE_SOURCE=wfs`, or the build fallback after an export
+  failure, recorded in `locality.json` `outline_source`.
 - LINZ WFS fetches use WFS 1.0.0 with `typeName` and `maxFeatures`; 2.0.0
   returned empty results.
 - Regional DSM, DEM, LiDAR-index and aerial-photo layers are discovered from

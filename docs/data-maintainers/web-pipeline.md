@@ -287,6 +287,13 @@ Local builds queue directly from **Add to queue**. Paid options, such as the
 AI referee, start unticked every time the dialog opens, whatever was chosen
 before; the estimate shows their upper cost when ticked.
 
+Building counts and outline extents use an existing council GeoPackage under
+`data/sources/linz/layer-101290/` when one is cached. This local spatial read
+avoids the slow full-feature WFS request for the estimate; a missing council
+cache falls back to LINZ WFS. The estimate still checks raster metadata and
+cache state, so a fast outline count does not mean the rest of the estimate is
+network-free.
+
 ### Grid cells
 
 Grid cells are a build option, not a list level. Use them for a quick
@@ -592,7 +599,7 @@ local releases keep their pinned dataset. A single-area job combines only that
 area into the current map; earlier regional outputs remain available on disk
 but are not automatically added to this map contract.
 
-**Layers & legend**, below the navigation controls, reuses the shared component
+**Layers**, below the navigation controls, reuses the shared component
 and layer styling used by the canonical map. It groups analysis, derived and
 source datasets above the basemap. Panels
 paint above solar-analysis building outlines, which paint above the heat map.
@@ -600,7 +607,13 @@ Basemap selection switches between the existing Esri/LINZ aerial combination
 and OpenStreetMap without resetting overlays.
 
 For **Local**, the dataset catalogue checks actual files in the checkout,
-including shared cached sources and available intermediate outputs. Source and
+including shared cached sources and available intermediate outputs. The source
+inventory remains complete when a cache is empty: unavailable categories are
+listed as disabled entries with Details explaining why they may be absent.
+This includes building outlines, raw point cloud, regional DSM and DEM
+metadata, aerial and reference imagery, and the 8 m national DEM. The regional
+bare-earth DEM is discovered with the survey but is not currently an active
+build input. Source and
 derived entries are functional layers rather than a checkbox for every region or
 run: all available regional solar-potential files are loaded by the single
 **Building solar potential** layer. Council/build-region boxes, cached building
@@ -620,7 +633,7 @@ valid-data coverage, content integrity nor source freshness is checked by the
 catalogue. Tiles being replaced or needing recovery, and incomplete entries,
 are omitted with a warning.
 
-Imagery has its own pink overlays in **Layers & legend → Source datasets**:
+Imagery has its own pink overlays in **Layers → Source datasets**:
 
 - **Selected imagery: awaiting download** (light pink) shows imagery and
   reference tiles pinned to the latest build estimate in this page.

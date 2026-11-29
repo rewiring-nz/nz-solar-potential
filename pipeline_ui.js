@@ -694,7 +694,7 @@
         applyLayers();
         offset += result.assets.length;
         $("dsm-status").textContent = `${offset} of ${result.total} national DSM tile(s) inspected. Metadata checked ${new Date(checkedAt * 1000).toLocaleString()}. ` +
-          "Snapshot only; outlines are not valid-pixel coverage or necessarily the build source. Use Layers & legend to query.";
+          "Snapshot only; outlines are not valid-pixel coverage or necessarily the build source. Use Layers to query.";
         if (offset >= result.total) break;
         if (!result.assets.length) throw new Error("inspection returned an incomplete batch");
       }

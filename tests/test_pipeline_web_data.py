@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +19,7 @@ from tools.pipeline_webui import locality_proxy as LP
 from tools.pipeline_webui import grid_proxy as GP
 from tools.pipeline_webui import region_catalog as RC
 from tools.pipeline_webui.common import web_dir, write_json_atomic
-from src import grid_selection as GS
+from src import grid_selection as GS, localities
 from src.dataset_timing import format_duration, measure, phase, transfer
 
 FIXTURE = json.loads((ROOT / "tests" / "fixtures" / "linz_localities_wfs.json").read_text())
@@ -261,7 +262,9 @@ def test_grid_materialisation_is_parent_scoped_and_resumable():
              "territorial_authority": "Queenstown-Lakes District",
              "territorial_authority_ascii": "Queenstown-Lakes District"}
     original_resolve, original_wfs = GS.localities.resolve, GS.localities._wfs
+    original_cached = GS.localities.outlines_from_cached_councils
     GS.localities.resolve = lambda _key, _region: props
+    GS.localities.outlines_from_cached_councils = lambda _props: None
     calls = []
 
     def fake_wfs(_key, _layer, _cql, **_kwargs):
@@ -299,6 +302,7 @@ def test_grid_materialisation_is_parent_scoped_and_resumable():
             assert len(calls) == 1
     finally:
         GS.localities.resolve, GS.localities._wfs = original_resolve, original_wfs
+        GS.localities.outlines_from_cached_councils = original_cached
 
 
 def test_empty_grid_selection_reports_actionable_worker_error():
@@ -311,8 +315,10 @@ def test_empty_grid_selection_reports_actionable_worker_error():
         "territorial_authority": "Queenstown-Lakes District",
     }
     original_resolve, original_wfs = GS.localities.resolve, GS.localities._wfs
+    original_cached = GS.localities.outlines_from_cached_councils
     GS.localities.resolve = lambda _key, _region: props
     GS.localities._wfs = lambda *_args, **_kwargs: []
+    GS.localities.outlines_from_cached_councils = lambda _props: None
     try:
         with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
             data = Path(tmp)
@@ -343,6 +349,7 @@ def test_empty_grid_selection_reports_actionable_worker_error():
                 "choose cells containing buildings")
     finally:
         GS.localities.resolve, GS.localities._wfs = original_resolve, original_wfs
+        GS.localities.outlines_from_cached_councils = original_cached
 
 
 def test_dataset_timing_format_and_failure_record():
@@ -1035,6 +1042,27 @@ print("LOADED", loaded)
                          close_fds=sys.platform != "darwin")
     assert out.returncode == 0, out.stderr[-2000:]
     assert "LOADED []" in out.stdout, out.stdout
+
+
+def test_geo_worker_size_prefers_cached_council_outlines_without_resolving():
+    from tools.pipeline_webui import geo_worker as G
+    props = {"name": "Sunshine Bay", "major_name": "Queenstown",
+             "territorial_authority": "Queenstown-Lakes District"}
+    outlines = {"features": [{"geometry": {"type": "Polygon", "coordinates": [
+        [[1_200_000, 5_000_000], [1_200_100, 5_000_000],
+         [1_200_100, 5_000_100], [1_200_000, 5_000_100],
+         [1_200_000, 5_000_000]]
+    ]}}]}
+    with unittest.mock.patch.object(G, "_catalog_props", return_value=props), \
+         unittest.mock.patch.object(localities, "outlines_from_cached_councils",
+                                    return_value=(outlines, {"method": "council-geopackage"})), \
+         unittest.mock.patch.object(localities, "resolve",
+                                    side_effect=AssertionError("must not resolve remotely")), \
+         unittest.mock.patch.object(localities, "fetch_outlines",
+                                    side_effect=AssertionError("must not query WFS outlines")):
+        result = G._size("queenstown-lakes-district/queenstown/sunshine-bay")
+    assert result["buildings"] == 1
+    assert result["bbox_km2"] > 0
 
 
 def test_geo_worker_keeps_the_key_out_of_arguments_and_errors():

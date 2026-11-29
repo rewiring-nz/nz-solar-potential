@@ -118,22 +118,27 @@ def _selection_outlines(parent: str, areas: list[dict], selected_ids: list[str],
         if not selected_polygons:
             raise ValueError("selected grid cell geometries are missing")
 
-        union = unary_union(selected_polygons)
-        components = list(union.geoms) if hasattr(union, "geoms") else [union]
-        candidates = {}
-        locality_filter = localities.outline_filter(parent_props)
-        for component in components:
-            x0, y0, x1, y1 = component.bounds
-            cql = f"{locality_filter} AND BBOX(shape,{x0},{y0},{x1},{y1},'EPSG:2193')"
-            for feature in localities._wfs(api_key, config.LINZ_BUILDING_OUTLINES_LAYER,
-                                           cql, timeout=600):
-                identity = _building_identity(feature)
-                if identity is not None:
-                    candidates[str(identity)] = feature
-        outlines = {
-            "type": "FeatureCollection", "features": list(candidates.values()),
-            "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2193"}},
-        }
+        cached = (localities.outlines_from_cached_councils(parent_props)
+                  if localities.outline_source() == "geopackage" else None)
+        if cached is not None:
+            outlines = cached[0]
+        else:
+            union = unary_union(selected_polygons)
+            components = list(union.geoms) if hasattr(union, "geoms") else [union]
+            candidates = {}
+            locality_filter = localities.outline_filter(parent_props)
+            for component in components:
+                x0, y0, x1, y1 = component.bounds
+                cql = f"{locality_filter} AND BBOX(shape,{x0},{y0},{x1},{y1},'EPSG:2193')"
+                for feature in localities._wfs(api_key, config.LINZ_BUILDING_OUTLINES_LAYER,
+                                               cql, timeout=600):
+                    identity = _building_identity(feature)
+                    if identity is not None:
+                        candidates[str(identity)] = feature
+            outlines = {
+                "type": "FeatureCollection", "features": list(candidates.values()),
+                "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2193"}},
+            }
         selected_outlines = select_buildings(outlines, areas, selected_ids)
         if not selected_outlines["features"]:
             raise LookupError(

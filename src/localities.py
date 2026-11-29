@@ -216,6 +216,35 @@ def _feature_collection(feats: list[dict]) -> dict:
             "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2193"}}}
 
 
+def _outlines_from_paths(props: dict, paths: list[Path], sources: list[dict]) -> tuple[dict, dict]:
+    from src import linz_exports
+    tas = territorial_authorities(props)
+    where = linz_exports.outline_where(props["name"], props.get("major_name"), tas)
+    feats = linz_exports.read_outlines(paths, where, layer=config.LINZ_BUILDING_OUTLINES_LAYER)
+    return _feature_collection(feats), {"method": "council-geopackage", "councils": sources}
+
+
+def outlines_from_cached_councils(props: dict) -> tuple[dict, dict] | None:
+    """Read all matching council exports already present, without network access."""
+    from src import linz_exports
+    tas = territorial_authorities(props)
+    if not tas:
+        return None
+    paths, sources = [], []
+    for ta in tas:
+        path = linz_exports.cached_council_geopackage(
+            ta, layer=config.LINZ_BUILDING_OUTLINES_LAYER)
+        if path is None:
+            return None
+        paths.append(path)
+        manifest = linz_exports.read_manifest(ta, config.LINZ_BUILDING_OUTLINES_LAYER) or {}
+        sources.append({k: manifest.get(k) for k in (
+            "territorial_authority", "layer_version", "layer_published_at",
+            "export_id", "downloaded_utc")})
+    result = _outlines_from_paths(props, paths, sources)
+    return result if result[0]["features"] else None
+
+
 def outlines_from_councils(api_key: str, props: dict, refresh: bool = False,
                            log=None) -> tuple[dict, dict]:
     """Outlines selected from the cached per-council GeoPackages
@@ -234,9 +263,7 @@ def outlines_from_councils(api_key: str, props: dict, refresh: bool = False,
         sources.append({k: manifest.get(k) for k in (
             "territorial_authority", "layer_version", "layer_published_at",
             "export_id", "downloaded_utc")})
-    where = linz_exports.outline_where(props["name"], props.get("major_name"), tas)
-    feats = linz_exports.read_outlines(paths, where, layer=config.LINZ_BUILDING_OUTLINES_LAYER)
-    return _feature_collection(feats), {"method": "council-geopackage", "councils": sources}
+    return _outlines_from_paths(props, paths, sources)
 
 
 def outline_source() -> str:
