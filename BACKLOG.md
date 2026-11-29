@@ -477,6 +477,29 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Where the reader's faces are wrong, by size and class (30 Nov).** J on
+  the 167 unseen roofs, round switches on, each drawn face against the read
+  face that fits it best (right: IoU 0.8 or more):
+
+  | Drawn face | Faces | Share of roof area | Right | Merged into a neighbour | Split or missing |
+  | --- | --- | --- | --- | --- | --- |
+  | under 5 m2 | 245 | 0.7% | 2% | 56% | 40% |
+  | 5 to 20 m2 | 547 | 6.9% | 24% | 33% | 36% |
+  | 20 to 50 m2 | 388 | 14.1% | 57% | 18% | 21% |
+  | 50 m2 or more | 352 | 78.1% | 52% | 9% | 35% |
+
+  Faces of 20 m2 or more, by class: homes 72% right (285 faces), town-centre
+  homes 58% (111), larger buildings 39% (344). Small faces are 7.6% of the
+  area and nearly all wrong; the larger buildings hold most of the lost
+  area. 41 of 71 homes have a main face marked wrong. Nine of those, spread
+  from worst to least (`data/preview/roof100/home_main_faces_wrong.jpg`):
+  on six the reading is close to the drawing by eye and fails on a small
+  offset, a dormer cut from the face or one extra short line; the real
+  misses are a side in deep shadow read as one face (#4731569), a wing
+  under a tree (#4747778) and a slope the drawing divides where the photo
+  shows no line (#4747778, #4746110). The 0.8 rule per face may be stricter
+  than the owner's eye on homes: his verdict on such a sheet is the check.
+
 - **LiDAR planes laid on the photo as a 3D shape (30 Nov, measured, nothing in the build).**
   Asked whether a different representation gives a large gain: faces as
   planes with lines where planes meet is what `src/point_roof.py` already
@@ -490,20 +513,22 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
   | 67 unseen roofs | Face IoU | Line F |
   | --- | --- | --- |
-  | Reader J | 0.739 | 0.861 |
+  | Reader J, the round's switches on | 0.756 | 0.868 |
   | Point planes as built | 0.630 | 0.671 |
   | Point planes, slide and lean fitted to the reader's maps | 0.697 | 0.772 |
   | Point planes, slide and lean fitted to the drawn lines | 0.731 | 0.823 |
-  | Better of reader and fitted planes, per roof | 0.790 | 0.882 |
-  | Better of reader and best-placed planes, per roof | 0.811 | 0.904 |
+  | Better of reader and fitted planes, per roof | 0.798 | 0.884 |
+  | Better of reader and best-placed planes, per roof | 0.817 | 0.906 |
 
   - Placement is over half of the plane method's gap to the reader (faces
-    0.630 to 0.697 of 0.739; best placement median 0.35 m slide, 0.11 m/m
+    0.630 to 0.697 of 0.756; best placement median 0.35 m slide, 0.11 m/m
     lean). The fit lands within 0.25 m of the best slide on 61% of roofs.
   - Even placed perfectly the planes only equal the reader on faces
-    (-0.008 [-0.059, +0.044]) and trail on lines. Not a replacement.
-  - The two err on different roofs (planes better on 30, worse on 31), so
-    a per-roof choice is worth +0.05 to +0.07 face IoU if something can
+    (-0.025 [-0.074, +0.026]) and trail on lines (-0.045 [-0.085, -0.002]).
+    Fitted to the reader's maps they are behind on both (faces -0.059
+    [-0.108, -0.013]). Not a replacement.
+  - The two err on different roofs (best-placed planes better on 24,
+    worse on 33), so a per-roof choice is worth +0.04 to +0.06 face IoU if something can
     make it. On 25 Nov no cheap signal did; with the planes placed, how
     well each reading's lines sit on the photo is a candidate not yet
     tried.
