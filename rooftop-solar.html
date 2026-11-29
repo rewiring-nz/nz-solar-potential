@@ -4769,8 +4769,17 @@ map.on("load", async () => {
     // clicked again. The economics block rode along with it, which is why cost
     // and payback looked frozen across a mode change. Recompute here, where
     // the sections are swapped, so what is shown always matches the mode.
-    if (selectedPanelBuildingId !== -1) updateFittedStats(selectedPanelBuildingId);
-    if (selectedPanelBuildingId !== -1) renderSeasonCurves(selectedPanelBuildingId);
+    // ...for the roof whose panel is open AND still selected. Selecting
+    // another roof comes through here (selectBuilding -> applyToggles) before
+    // that roof's panel is shown, with the old panel still open: recomputing
+    // the old roof then priced it against the new selection's state, drew
+    // that into the card until the new panel replaced it, and logged
+    // "[money] card 350, map 8500" three times on every change of roof, so
+    // the log that guards the pill said nothing (and each change of roof
+    // paid for a full card and curve render of the roof being left).
+    const panelIsSelected = selectedPanelBuildingId !== -1 && selectedPanelBuildingId === selectedBuildingId;
+    if (panelIsSelected) updateFittedStats(selectedPanelBuildingId);
+    if (panelIsSelected) renderSeasonCurves(selectedPanelBuildingId);
     recomputeInViewSummary();
     const mh = document.getElementById("m-heatmap-btn");
     if (mh) {

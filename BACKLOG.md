@@ -2938,8 +2938,26 @@ corner joins); missed joins; folds 1-4; final model on all labels; street.
   the coverage ladder uses plan area against true panel density (about 10%
   conservative on a 25 deg roof); the three horizon products reach 20 or
   30 km; colours and economic size ignore a saved battery.
-- **Browser checks before a front-end release:** tools/contrast_check.js,
-  overflow_check.js, econ_check.js, text_check.js (run each on the page).
+- **Browser checks before a front-end release: one command (29 Nov).**
+  `node tools/browser_checks.js` serves the checkout, opens a roof in
+  headless Chromium and runs all six checks at desktop and phone width
+  (about three minutes; needs the playwright package and the network). On
+  v89 with this checkout: all pass. It also fails on a script error and on
+  the page's own "[money]" log.
+  - *Fixed with it:* selecting another roof re-rendered the roof being left
+    (`syncModeUI`, reached through `selectBuilding` before the new panel is
+    shown) against the new selection's state: the old card showed mixed
+    figures until the new one replaced it, each change of roof paid for a
+    whole extra card and curve render, and the "[money] card 350, map 8500"
+    log fired three times a click, so nobody could read it. The recompute
+    now runs only when the open panel's roof is the selected one; a change
+    of map mode still recomputes the open card.
+  - `tools/money_check.js` clicked the average of a roof's corners, which is
+    off an L-shaped roof ("card did not open"); it now clicks a point it
+    has checked is on that roof.
+  - Not in CI: it needs a browser and the published data. Not covered: the
+    dark theme at phone width as a separate pass, Heat Map mode, the
+    lightboxes (A day in each season, Resilience, How this map is made).
 
 - **3D view.** Solids are drawn over the map, so a hill or tree between the
   camera and a building does not hide it. Cars in the DSM stand as blobs.

@@ -786,8 +786,8 @@ JUDGES: dict = {
             "On the page, every roof's money pill must equal its card's figure.",
         ],
         "run": ["node tests/test_economics.mjs", "node tests/test_bill_tool.mjs",
-                "node tests/test_reference_cases.mjs"],
-        "files": ["tools/econ_check.js", "tools/money_check.js"],
+                "node tests/test_reference_cases.mjs", "node tools/browser_checks.js"],
+        "files": ["tools/econ_check.js", "tools/money_check.js", "tools/browser_checks.js"],
     },
     "inputs": {
         "title": "Same buildings, same areas",

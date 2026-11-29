@@ -17,13 +17,24 @@
   const priced = ids.filter(id => before[id] != null).slice(0, N);
   if (!priced.length) return "FAIL: no roof priced (zoom in, Panel Layout)";
   const bad = [];
+  let skipped = 0;   // no point of the roof could be clicked (off screen, covered)
   for (const id of priced) {
     const f = map.queryRenderedFeatures({ layers: ["buildings-fill"] }).find(x => x.properties.building_id === id);
     if (!f) continue;
     window.__moneyCheck = null;
-    // click the middle of the roof's outline, as a reader would
+    // click on the roof, as a reader would: the middle of its outline, or,
+    // where that is off the roof or on a neighbour (an L-shaped roof, a
+    // courtyard), a point part-way in from one of its edges
     const ring = f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates[0][0];
-    const at = ring.reduce((a, [x, y]) => [a[0] + x / ring.length, a[1] + y / ring.length], [0, 0]);
+    const mid = ring.reduce((a, [x, y]) => [a[0] + x / ring.length, a[1] + y / ring.length], [0, 0]);
+    const onRoof = c => {
+      const hit = map.queryRenderedFeatures(map.project(new maplibregl.LngLat(c[0], c[1])), { layers: ["buildings-fill"] })[0];
+      return hit && hit.properties.building_id === id;
+    };
+    const tries = [mid].concat(ring.slice(1).map(([x, y], i) =>
+      [(x + ring[i][0]) / 2 * 0.7 + mid[0] * 0.3, (y + ring[i][1]) / 2 * 0.7 + mid[1] * 0.3]));
+    const at = tries.find(onRoof);
+    if (!at) { skipped++; continue; }
     const lngLat = new maplibregl.LngLat(at[0], at[1]);
     map.fire("click", { point: map.project(lngLat), lngLat, originalEvent: {} });
     for (let i = 0; i < 40 && !(window.__moneyCheck && window.__moneyCheck.buildingId === id); i++) {
@@ -35,5 +46,5 @@
     if (c.pill != null && Math.abs(c.card - c.pill) > 0.5) bad.push(`#${id}: map ${c.pill} while open, card ${c.card}`);
   }
   return bad.length ? `FAIL: ${bad.length} of ${priced.length} roofs differ: ${bad.slice(0, 5).join("; ")}`
-                    : `ok: map and card agree on ${priced.length} roofs`;
+                    : `ok: map and card agree on ${priced.length - skipped} roofs` + (skipped ? ` (${skipped} not clickable)` : "");
 })();

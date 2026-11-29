@@ -588,7 +588,11 @@ figure for the same thing. Code enforces this:
   `tools/money_check.js` (a roof's money pill equals its card's figure),
   `tools/card_check.js` (the open card at size 0, half and density 0: no
   clipped box, the yellow box's count equals the slider's, no "No layout"
-  on a roof with panels, no saving for 0 panels). None of these run in CI.
+  on a roof with panels, no saving for 0 panels). `node tools/browser_checks.js`
+  runs all six in headless Chromium at desktop and phone width on a roof it
+  opens, with panel economics on for `econ_check`, and fails on a script
+  error or the page's own "[money]" log (pill and card disagreeing). It
+  needs the playwright package and the published data, so it is not in CI.
 - The card's green box and the money pills show the net saving of an
   average year over the loan, in today's dollars: the mean of btReturns'
   yearly savings, less the loan repayments deflated by `econ.cpi_pct`
