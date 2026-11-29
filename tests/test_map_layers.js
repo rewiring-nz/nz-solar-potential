@@ -220,6 +220,23 @@
       assert(requested.length === 2, "not every regional file was loaded");
     } finally { globalThis.fetch = fetch0; }
   });
+  await test("map interaction manager gives one tool ownership and Escape exits", () => {
+    const canvas = { style: {} };
+    const map = { getCanvas: () => canvas };
+    const interaction = new M.Interaction(map);
+    let editorStopped = 0;
+    interaction.activate("edit-panels", {
+      cursor: "crosshair", onDeactivate: () => editorStopped++,
+      onEscape: () => false,
+    });
+    assert(interaction.is("edit-panels") && map.getCanvas().style.cursor === "crosshair",
+      "editor did not own map interaction");
+    interaction.activate("query", { cursor: "crosshair" });
+    assert(!interaction.is("edit-panels") && interaction.is("query") && editorStopped === 1,
+      "switching tools did not stop the editor");
+    interaction.escapeHandler({ key: "Escape", target: {}, preventDefault() {} });
+    assert(!interaction.active && map.getCanvas().style.cursor === "", "Escape did not restore browsing");
+  });
   await test("basemap radio switching preserves overlays and aerial composite", async () => {
     const map = new MapStub();
     const entries = M.basemaps(map);
@@ -340,6 +357,11 @@
         "downloaded imagery is missing from legend");
       await control.selectQuery("imagery-selected-downloaded");
       assert(control.queryId === "imagery-selected-downloaded", "selected tile cannot be queried");
+      assert(control.interaction.is("query"), "query did not own map interaction");
+      const queryInput = control.body.querySelector('[aria-label="Query Selected imagery: downloaded locally"]');
+      assert(queryInput && queryInput.checked, "query control is not visibly active");
+      queryInput.click();
+      assert(!control.queryId && !control.interaction.active, "clicking active query did not restore selection");
     });
   }
   globalThis.mapLayersTestResult = { passed, failures };

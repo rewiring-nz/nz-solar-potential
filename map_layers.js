@@ -140,9 +140,58 @@
     }
     return catalogue;
   }
+  class Interaction {
+    constructor(map) {
+      this.map = map;
+      this.active = null;
+      this.escapeHandler = event => {
+        if (event.key !== "Escape" || !this.active) return;
+        const target = event.target;
+        if (target && (target.isContentEditable ||
+            target.tagName === "TEXTAREA" ||
+            (target.tagName === "INPUT" && !["checkbox", "radio", "button"].includes(target.type)))) return;
+        if (this.active.onEscape && this.active.onEscape() !== false) {
+          event.preventDefault();
+          return;
+        }
+        event.preventDefault();
+        this.deactivate();
+      };
+      if (root.document) root.document.addEventListener("keydown", this.escapeHandler);
+    }
+    bind(map) {
+      this.map = this.map || map;
+      return this;
+    }
+    is(id) { return Boolean(this.active && this.active.id === id); }
+    activate(id, options = {}) {
+      if (this.active && this.active.id !== id) {
+        const previous = this.active;
+        this.active = null;
+        this.applyCursor("");
+        if (previous.onDeactivate) previous.onDeactivate();
+      }
+      this.active = { id, ...options };
+      this.applyCursor(options.cursor || "");
+    }
+    deactivate(id) {
+      if (!this.active || (id && this.active.id !== id)) return;
+      const previous = this.active;
+      this.active = null;
+      this.applyCursor("");
+      if (previous.onDeactivate) previous.onDeactivate();
+    }
+    applyCursor(cursor) {
+      if (this.map && typeof this.map.getCanvas === "function") {
+        this.map.getCanvas().style.cursor = cursor;
+      }
+    }
+  }
+
   class Legend {
     constructor(options = {}) {
       this.options = options;
+      this.interaction = options.interaction || new Interaction();
       this.entries = [];
       this.catalogueMetadata = [];
       this.datasets = new Map();
@@ -153,6 +202,7 @@
     }
     onAdd(map) {
       this.map = map;
+      this.interaction.bind(map);
       this.container = document.createElement("div");
       this.container.className = "maplibregl-ctrl map-layer-legend";
       const details = document.createElement("details");
@@ -240,14 +290,17 @@
             const queryLabel = document.createElement("label");
             queryLabel.className = "map-layer-query";
             const query = document.createElement("input");
-            query.type = "radio";
-            query.name = "map-query-layer";
+            query.type = "checkbox";
             query.checked = this.queryId === entry.id;
             query.disabled = Boolean(entry.pending);
             query.setAttribute("aria-label", `Query ${entry.label}`);
             query.addEventListener("change", async () => {
-              try { await this.selectQuery(entry.id); }
-              catch (error) { this.setMessages([...this.messages, `${entry.label}: ${error.message}`]); }
+              try {
+                if (query.checked) await this.selectQuery(entry.id);
+                else this.clearQuery();
+              } catch (error) {
+                this.setMessages([...this.messages, `${entry.label}: ${error.message}`]);
+              }
             });
             queryLabel.append(query, document.createTextNode("Query"));
             row.append(queryLabel);
@@ -290,7 +343,7 @@
         const clear = document.createElement("button");
         clear.type = "button";
         clear.className = "map-layer-clear-query";
-        clear.textContent = "Stop querying features";
+        clear.textContent = `Return to ${this.options.browseLabel || "map browsing"} (Esc)`;
         clear.addEventListener("click", () => this.clearQuery());
         this.body.append(clear);
       }
@@ -319,12 +372,17 @@
         ...[...this.datasets.values()].map(dataset => dataset.entry),
       ];
     }
-    clearQuery() {
+    clearQueryState() {
+      const changed = Boolean(this.queryId);
       this.queryId = null;
       if (this.popup) this.popup.remove();
       this.popup = null;
-      if (this.options.onQuery) this.options.onQuery(null);
+      if (changed && this.options.onQuery) this.options.onQuery(null);
       this.render();
+    }
+    clearQuery() {
+      this.clearQueryState();
+      this.interaction.deactivate("query");
     }
     async selectQuery(id) {
       const entry = this.allEntries().find(item => item.id === id);
@@ -335,6 +393,10 @@
       await entry.setVisible(true);
       if (!this.allEntries().includes(entry)) return;
       this.queryId = id;
+      this.interaction.activate("query", {
+        cursor: "crosshair",
+        onDeactivate: () => this.clearQueryState(),
+      });
       if (this.options.onQuery) this.options.onQuery(entry);
       this.render();
     }
@@ -396,6 +458,10 @@
       }
       if (queryId && this.datasets.has(queryId)) {
         this.queryId = queryId;
+        this.interaction.activate("query", {
+          cursor: "crosshair",
+          onDeactivate: () => this.clearQueryState(),
+        });
         if (this.options.onQuery) this.options.onQuery(this.datasets.get(queryId).entry);
         this.render();
       }
@@ -552,7 +618,7 @@
       },
     }));
   }
-  const api = { Legend, basemaps, aerialStyle, sorted, safeURL, validCatalogue, uniqueFeatures,
+  const api = { Interaction, Legend, basemaps, aerialStyle, sorted, safeURL, validCatalogue, uniqueFeatures,
     attributeContent, facetColorExpression, facetOutlineExpression, facetValidExpression,
     facetLegendElement, facetFillOpacity: FACET_FILL_OPACITY };
   root.MapLayers = api;

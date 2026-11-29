@@ -593,7 +593,11 @@
   MapNavigation.bindLinks(map, document.querySelectorAll("[data-map-page]"),
     () => target === "local" ? "local" : "published");
   map.addControl(new maplibregl.NavigationControl(), "top-right");
-  const layerLegend = new MapLayers.Legend({ beforeId: "localities-fill" });
+  const mapInteraction = new MapLayers.Interaction(map);
+  const layerLegend = new MapLayers.Legend({
+    beforeId: "localities-fill", interaction: mapInteraction,
+    browseLabel: "selecting areas",
+  });
   map.addControl(layerLegend, "top-right");
   let layerRequest = 0;
   let layersTarget = null;
@@ -754,7 +758,7 @@
     ]);
 
     map.on("click", "localities-fill", (e) => {
-      if (layerLegend.queryId || !e.features.length) return;
+      if (mapInteraction.active || !e.features.length) return;
       if (map.queryRenderedFeatures(e.point, { layers: ["grid-cells-fill"] }).length) return;
       const leaf = byLinz.get(e.features[0].id);
       if (!leaf || e.features[0].state.hidden) return;
@@ -762,15 +766,19 @@
       revealRow(leaf.id);
     });
     map.on("click", "grid-cells-fill", (e) => {
-      if (layerLegend.queryId || !e.features.length) return;
+      if (mapInteraction.active || !e.features.length) return;
       const leaf = gridShown && tree.leaves.get(gridShown.cells.get(e.features[0].properties.grid_id));
       if (!leaf) return;
       toggleLeaves([leaf]);
       revealRow(leaf.id);
     });
     ["localities-fill", "grid-cells-fill"].forEach((id) => {
-      map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
+      map.on("mouseenter", id, () => {
+        if (!mapInteraction.active) map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", id, () => {
+        map.getCanvas().style.cursor = mapInteraction.active?.cursor || "";
+      });
     });
     mapReady = true;
     scheduleDsmView();

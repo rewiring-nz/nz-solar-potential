@@ -583,7 +583,22 @@
     S.modeOn = on;
     const btn = document.getElementById("toggle-edit-panels");
     if (btn) { btn.classList.toggle("active", on); btn.setAttribute("aria-pressed", on ? "true" : "false"); }
-    if (!on) { leaveRoof(); hideToolbar(); return; }
+    const interaction = window.mapInteraction;
+    if (!on) {
+      if (interaction) interaction.deactivate("edit-panels");
+      leaveRoof();
+      hideToolbar();
+      return;
+    }
+    if (interaction) interaction.activate("edit-panels", {
+      cursor: "crosshair",
+      onDeactivate: () => setModeOn(false),
+      onEscape: () => {
+        if (S.clearing) { endClearing(); updateToolbar(); return true; }
+        if (S.selected.size) { S.selected.clear(); render(); return true; }
+        return false;
+      },
+    });
     showToolbar();
     updateToolbar();
   }

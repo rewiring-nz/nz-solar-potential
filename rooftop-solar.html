@@ -1753,6 +1753,8 @@ const map = new maplibregl.Map({
   },
   ...startView()
 });
+const mapInteraction = new MapLayers.Interaction(map);
+window.mapInteraction = mapInteraction;
 MapNavigation.bindLinks(map, document.querySelectorAll("[data-map-page]"));
 
 // Exposed for diagnosis. Debugging a camera that ends up inside a hillside
@@ -7686,8 +7688,12 @@ map.on("load", async () => {
     if (hits.length === 0 && !(ev.shiftKey || ev.metaKey || ev.ctrlKey)) clearSelection();
   });
 
-  map.on("mouseenter", "buildings-fill", () => map.getCanvas().style.cursor = "pointer");
-  map.on("mouseleave", "buildings-fill", () => map.getCanvas().style.cursor = "");
+  map.on("mouseenter", "buildings-fill", () => {
+    if (!mapInteraction.active) map.getCanvas().style.cursor = "pointer";
+  });
+  map.on("mouseleave", "buildings-fill", () => {
+    map.getCanvas().style.cursor = mapInteraction.active?.cursor || "";
+  });
 });
 </script>
 <script>
