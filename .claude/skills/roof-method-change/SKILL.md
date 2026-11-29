@@ -62,10 +62,16 @@ SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round baseline data/line_set/h
 
 A round with the surveyed outline slid onto the reader's edge
 (`ROOF100_EDGE=regions_fit`) needs the surveyed outlines:
-`data/regions/*/building_outlines.geojson`, or
-`data/line_set/survey_outlines.geojson`, which a maintainer writes with
-`python tools/roof_benchmark.py survey` and which is not in benchmark v1.
-Without either the round stops and says so.
+`data/regions/*/building_outlines.geojson`, then
+`data/line_set/survey_outlines.geojson` for any roof those lack. A
+maintainer writes that file with `python tools/roof_benchmark.py survey`
+(`--also <dir>` adds region outline files copied from the VM; a checkout
+holds only the regions built on it); it is not in benchmark v1. Without
+either the round stops and says so. It gives 18 of 99 right against 14
+with the reader's own edge. `python tools/experiments/outline_causes.py
+data/line_set/heldout_J <score.json>` then says, roof by roof, why an
+outline is still wrong: the survey's shape, where it was slid to, or
+which edge was chosen.
 
 `python tools/roof_ledger.py ceiling <label>` runs the same round on the
 drawn lines themselves, fed in as a perfect reading (51 of 99 with

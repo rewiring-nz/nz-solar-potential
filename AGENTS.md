@@ -367,10 +367,14 @@ figure for the same thing. Code enforces this:
   panel (balcony, canopy, wall) is not roof: the ledger leaves it out, as
   `tools/line_targets.py` does (`ROOF100_USABLE_ONLY=0` for the old rule).
   A round on the slid surveyed outline (`ROOF100_EDGE=regions_fit`) reads
-  `data/regions/*/building_outlines.geojson`, else
-  `data/line_set/survey_outlines.geojson` (written by `roof_benchmark.py
-  survey` where the regions are; in the `core` part, not in v1), and stops
-  when it has neither. `pack`
+  `data/regions/*/building_outlines.geojson`, then
+  `data/line_set/survey_outlines.geojson` for any roof those lack (written
+  by `roof_benchmark.py survey` where the regions are, with `--also <dir>`
+  for region outline files copied from the VM: 9 of the 168 are Wanaka,
+  Hawea and Kingston roofs; in the `core` part, not in v1), and stops when
+  it has neither. It gives 18 of 99 right against 14 with the reader's own
+  edge (outline 47 against 34); `tools/experiments/outline_causes.py` says
+  why each remaining outline is wrong. `pack`
   refuses an archive that holds a held-back roof. Re-pack as a new version
   when the line set, folds or reference faces change, and never overwrite
   a published version.

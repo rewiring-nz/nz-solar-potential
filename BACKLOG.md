@@ -572,38 +572,112 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     yardstick. To settle: which rule is meant (a canopy is not roof, or it
     is a face), then re-export the tiles from the current labels and
     re-pack the benchmark as a new version.
-  - **Round 2 on the 99-roof rule: NOT yet run; the re-pack is waiting
-    (29 Nov).** `regions_fit` reads the surveyed outlines from
-    `data/regions/*/building_outlines.geojson`, which benchmark v1 does not
-    hold. The code side is done: `tools/roof_benchmark.py survey` writes the
-    168 line-set roofs' outlines (never a held-back roof) to
-    `data/line_set/survey_outlines.geojson` (EPSG:2193, `building_id`),
-    `roof_compare.py`'s `survey()` reads that file when `data/regions` is
-    absent, the file is in the `core` part, and `pack` checks its ids
-    against the held-back roofs. `regions_fit` now stops with a message
-    when it finds no surveyed outline; before, it scored every roof with
-    the reader's own edge, so a `regions_fit` round run without
-    `data/regions` was a `regions_own` round under another name.
-    **Waiting on the owner, on the machine that holds `data/regions`:**
-    `python tools/roof_benchmark.py survey`, then `pack` and publish as a
-    new version (bump `VERSION`; never over v1).
-    **Why it was not run here:** the second cloud session also had no
-    `data/regions` (the Mac's folders were not offered to it), and the
-    LINZ key saved on the cloud environment is rejected by LINZ (WFS,
-    query and export all refuse it), so the outlines could not be fetched
-    either. The published map tiles were not used as a stand-in: their
-    outlines are already slid by `outline_fit` and cut to tile precision,
-    and the question is what the surveyed outline does.
-    **Still to do, in order, once the file exists:** (1) `SOLAR_LINE_STRAIGHT=1
-    SOLAR_LINE_PLANES=1 SOLAR_LINE_EDGE_FIT=1 SOLAR_ST_KEEP_EDGE=1
-    ROOF100_EDGE=regions_fit tools/roof_ledger.py round r2_new
-    data/line_set/heldout_J`, and `regions_own` as the control; (2) on the
-    slid outline, `SOLAR_LINE_OUTLINE_SNAP_MOVE=4`,
-    `SOLAR_LINE_SEED_ENCLOSED=0.5`, `SOLAR_LINE_RIM=6` singly and together,
-    paired on all unseen roofs (`roof_compare.py score ... regions_fit`,
-    `compare`); (3) the roofs whose outline is still wrong, by cause:
-    survey outline the wrong shape, slid to the wrong place, or the
-    reader's edge kept by `best_edge` when the survey one was right.
+  - **Round 2 on the 99-roof rule: 18 of 99 right against 14, outline 47
+    against 34 (29 Nov, on the Mac).** J reader's maps of unseen roofs,
+    `SOLAR_LINE_STRAIGHT=1 SOLAR_LINE_PLANES=1 SOLAR_LINE_EDGE_FIT=1
+    SOLAR_ST_KEEP_EDGE=1`:
+
+    | edge (`ROOF100_EDGE`) | right | outline | lines | faces |
+    | --- | --- | --- | --- | --- |
+    | `regions_own`, the reader's own (round `r2_new_own`) | 14 | 34 | 41 | 24 |
+    | `regions_fit`, the slid surveyed outline (round `r2_new`) | 18 | 47 | 41 | 25 |
+
+    By class, right: homes 10 and 10, centre homes 4 and 5, larger 0 and 3
+    (larger outline 0 -> 9). Outline gained 18, lost 5; newly right 5370347,
+    4735130, 4735015, 5370340, 4749465; no longer right 4736600. Paired on
+    all 167 unseen roofs with a drawing, own -> slid: face IoU +0.008
+    [+0.003, +0.013] (better 37, worse 14, sign p 0.00), line F +0.009
+    [-0.003, +0.024]; outline right 48 -> 77, roofs right 19 -> 24. The gain
+    is on the larger roofs (face IoU +0.015 [+0.006, +0.028]) and centre
+    homes (+0.010 [+0.001, +0.019]); homes +0.001 [-0.005, +0.007]. The slid
+    outline merges more faces (+53) and shifts fewer (-68).
+    **The surveyed outlines file holds 168 of 168.** This Mac's
+    `data/regions` gave 159; the other 9 (4724923, 4732904, 4736995,
+    4741892, 4743267, 4748924, 5374910, 5375171, 5375740) are Wanaka, Hawea
+    and Kingston roofs, built only on the VM, whose
+    `building_outlines.geojson` were copied from it and read with
+    `roof_benchmark.py survey --also <dir>`. None of the 9 is in the 99.
+    `roof_compare.py`'s `survey()` now reads the region files first and the
+    file for any roof they lack (before, it read the file only when there
+    were no region files, so those 9 kept the reader's edge). The file is
+    ignored by Git. **Waiting on the owner:** `pack` and publish as a new
+    version (bump `VERSION`; never over v1).
+  - **The three ceiling switches on the slid outline: nothing outside
+    noise (29 Nov).** All 167, paired against the slid outline alone:
+
+    | switch | face IoU | line F | outline right | right on the 99 |
+    | --- | --- | --- | --- | --- |
+    | none | | | 77 | 18 |
+    | `SOLAR_LINE_OUTLINE_SNAP_MOVE=4` | +0.000 [-0.001, +0.001] | +0.001 [-0.000, +0.004] | 78 | 19 |
+    | `SOLAR_LINE_SEED_ENCLOSED=0.5` | +0.000 [-0.000, +0.000] | +0.001 [-0.000, +0.002] | 77 | 18 |
+    | `SOLAR_LINE_RIM=6` | -0.001 [-0.003, +0.002] | -0.000 [-0.004, +0.004] | 76 | 19 |
+    | all three | -0.001 [-0.003, +0.002] | +0.000 [-0.003, +0.004] | 77 | 20 |
+
+    The 20 is two roofs (4729367 from the snap rule's lines, 4736600 from
+    the rim's faces) and none lost; on every roof the three move 9 better
+    and 8 worse on face IoU, and the rim makes larger roofs worse (face IoU
+    -0.005 [-0.011, +0.001]; all three -0.005 [-0.011, -0.001]; merged +11
+    and +9). Snap: outline gained 4735075, 4741892, 4747486, lost 4743267,
+    4750934. Rim: lines gained 4740551, 4741798, lost 4719731, 4730603,
+    4735263; outline lost 4718601. The enclosed rule changes no part on any
+    roof. All three stay switches, off.
+  - **Why the outline is still wrong on 90 of the 167 (52 of the 99) with
+    the slid outline (29 Nov).** `tools/experiments/outline_causes.py
+    data/line_set/heldout_J <score.json>` applies the ledger's outline test
+    to each candidate edge. Edge right, of 167: surveyed outline as it lies
+    32, reader's own 48, slid 65, **at its best position 92**, the one
+    `best_edge` takes 78, the better of own and slid each time 89.
+
+    | cause | roofs | of the 99 |
+    | --- | --- | --- |
+    | survey wrong at any position: larger by 8% or more | 17 | 12 |
+    | survey wrong at any position: smaller by 8% or more | 10 | 3 |
+    | survey wrong at any position: same area, different shape | 15 | 9 |
+    | survey a near miss: same area, 85 to 95% of the edge within 0.5 m | 16 | 11 |
+    | survey right at its best position, slid to the wrong place | 19 | 7 |
+    | slid survey taken, the reader's own was right | 8 | 5 |
+    | reader's own kept, the slid survey was right | 3 | 3 |
+    | chosen edge right, moved by a later step | 2 | 2 |
+
+    - *Survey the wrong shape, 58.* Larger: a deck, terrace or canopy is in
+      the surveyed outline and not in the drawn roof (4741338, a roof
+      terrace, 1.36 times the drawn area; 4726047, a lower triangle beside
+      the roof, 1.30; 4740503, 1.95). 8 of the 17 hold a face flagged
+      not-roof. Smaller: part of the roof is not in the survey (4731569,
+      0.74; 4742252, a link between two wings, 0.88; 4725292, 0.86). Whether
+      those are additions since the survey has not been checked against the
+      survey dates. Near miss and same area: the survey's corners and
+      returns differ from the drawn ones by 0.5 to 1 m (4724740, 4728128,
+      4740662). The example readings are from a render, not a measurement.
+    - *Slid to the wrong place, 19.* Of the 92 roofs whose survey is right
+      at its best position the slide lands within 0.25 m of that position
+      on 53, 0.25 to 0.5 m on 23, 0.5 to 1 m on 10, over 1 m on 6
+      (5372392, 0.5 m; 4751041, 1.0 m; 4735106, 1.7 m on a blurred photo
+      where the drawing itself sits off the roof in the picture). The
+      building's own offset is 0.59 m at the median, so the slide is needed.
+      **Tuning the slide does not fix it:** roof-map weight 0, 0.5, 1, 2, 4,
+      a 1 px against a 2 px step and a blur of 1 or 2 px give 62 to 70 slid
+      outlines right of 167 (both halves alike). The reader's edge map does
+      not place a rigid outline better than this.
+    - *The choice, 11.* Where the slid survey was taken and the reader's
+      own was right (8) the slid one is itself close: IoU 0.91 to 0.95,
+      87 to 92% of the edge within 0.5 m (4727413, 4746196, 4735075). Where
+      the reader's own was kept (3) its edge map was 0.2 or more stronger
+      along its own soft edge (4742423, 5370320).
+    - *Seen in passing:* where a not-roof face is the only link between two
+      parts of a roof, the ledger scores the larger part alone as the
+      outline (5372219, parts of 111 and 58 m2; 4726050, 2,266 and 622 m2;
+      one of them in the 99). Not changed.
+
+    **Next: fit each edge of the slid outline on its own.** 43 of the 90
+    (near miss 16, wrong place 19, slid taken when own was right 8) are a
+    surveyed outline of the right shape lying 0.3 to 1 m off along some
+    edges, which one rigid shift cannot remove and whose weights do not
+    matter. Rule to try, behind a switch: after the slide, move each
+    straight edge along its own normal, up to about 1 m, to the crest of
+    the reader's edge map, keeping its direction, and re-cut the corners.
+    The 27 roofs where the survey is larger or smaller need the reader's
+    roof map to cut or extend the outline, which is a second step.
   - `scikit-image` was in no requirements file though `src/line_graph.py`,
     `src/face_regions.py` and the ledger import it; added to
     `requirements.txt`. The lock still lacks it (and torch): freeze both

@@ -6,6 +6,7 @@ VM, the private bucket or a LINZ key.
     python tools/roof_benchmark.py fetch                 # core + baseline (~190 MB)
     python tools/roof_benchmark.py fetch --training      # also the training readings (~540 MB)
     python tools/roof_benchmark.py survey                # maintainer: the roofs' surveyed outlines, from data/regions
+                                  [--also <dir>]         # and from <dir>/<region>/building_outlines.geojson
     python tools/roof_benchmark.py pack <out dir>        # maintainer: write the archives
 
 WHAT IT HOLDS. Every hand-drawn roof in the line set (168, all 100 of
@@ -141,6 +142,10 @@ def write_survey(region_files, ids, held, out):
 
 def cmd_survey(a):
     files = list((ROOT / "data/regions").glob("*/building_outlines.geojson"))
+    # regions built on another machine (the VM holds Wanaka, Hawea and Kingston): a folder of
+    # <region>/building_outlines.geojson copied from it
+    for d in a.also or []:
+        files += list(Path(d).glob("*/building_outlines.geojson"))
     if not files:
         sys.exit("no data/regions/*/building_outlines.geojson here: run this where the regions were built")
     ids = roof_ids([f"{LS}/typed_sharp/hand"])
@@ -241,6 +246,8 @@ def main():
     f.add_argument("--base-url", default=BASE_URL)
     f.set_defaults(fn=cmd_fetch)
     v = sub.add_parser("survey", help="maintainer: write the line-set roofs' surveyed outlines from data/regions")
+    v.add_argument("--also", action="append", metavar="DIR",
+                   help="a further folder of <region>/building_outlines.geojson (regions built elsewhere)")
     v.set_defaults(fn=cmd_survey)
     p = sub.add_parser("pack", help="maintainer: write the archives, manifest and README")
     p.add_argument("out")
