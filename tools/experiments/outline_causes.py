@@ -57,7 +57,7 @@ for f in sorted(glob.glob(f'{MAPS}/*.npz')):
         return dict(ok=bool(iou >= .90 and found >= .95 and real >= .95), iou=float(iou), found=found, real=real)
     own = LG.roof_outline(p[7], p[5]); own = own if own is not None and own.is_valid and own.area > 50 else None
     o = big(affine_transform(surv[bid], [size / (b2 - b0), 0, 0, -size / (b3 - b1), -b0 / (b2 - b0) * size, size + b1 / (b3 - b1) * size]).buffer(0))
-    fit, fiou = LG.slide_outline(o, p[5], p[7], 2.5 / mpp, 0.25 / mpp)
+    fit, fiou = LG.fit_outline(o, p[5], p[7], 1.0 / mpp)
     took = 'fit' if (own is None and fiou >= LG.EDGE_FIT_MIN_IOU) or (own is not None and fiou >= LG.EDGE_FIT_MIN_IOU and LG.edge_strength(fit, p[5]) >= LG.edge_strength(own, p[5]) - LG.EDGE_FIT_MARGIN) else 'own'
     # the surveyed outline at its best position: every shift within 4 m, by IoU with the drawn edge, then 1 px steps
     bx = by = 0; bi = -1; r = int(4 / mpp); st = max(1, int(0.25 / mpp))

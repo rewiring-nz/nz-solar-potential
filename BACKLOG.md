@@ -668,16 +668,53 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
       parts of a roof, the ledger scores the larger part alone as the
       outline (5372219, parts of 111 and 58 m2; 4726050, 2,266 and 622 m2;
       one of them in the 99). Not changed.
+  - **Each edge of the slid outline fitted on its own: no gain (29 Nov).**
+    `SOLAR_LINE_EDGE_EACH=<metres>` (`line_graph.fit_edges`, off): after the
+    slide, each straight edge 1 m or longer moves along its own normal,
+    within the reach, to where the edge map is strongest along it, if the
+    map there is 0.5 or more and 0.3 or more above the map where the edge
+    lies; corners are re-cut where neighbouring edges' lines cross. Paired
+    on the 167 against the slid outline:
 
-    **Next: fit each edge of the slid outline on its own.** 43 of the 90
-    (near miss 16, wrong place 19, slid taken when own was right 8) are a
-    surveyed outline of the right shape lying 0.3 to 1 m off along some
-    edges, which one rigid shift cannot remove and whose weights do not
-    matter. Rule to try, behind a switch: after the slide, move each
-    straight edge along its own normal, up to about 1 m, to the crest of
-    the reader's edge map, keeping its direction, and re-cut the corners.
-    The 27 roofs where the survey is larger or smaller need the reader's
-    roof map to cut or extend the outline, which is a second step.
+    | reach | face IoU | line F | outline right (167) | right (99) |
+    | --- | --- | --- | --- | --- |
+    | none | | | 77 | 18 |
+    | 0.5 m | -0.001 [-0.005, +0.001] | -0.002 [-0.007, +0.002] | 80 | 19 |
+    | 1.5 m | -0.001 [-0.005, +0.003] | +0.000 [-0.004, +0.005] | 77 | 17 |
+
+    At 0.5 m the outline gained 4727413, 4732043, 4735378, 4747492, 5370320,
+    5371581 and lost 4734696, 4740680, 5371118; right gained 4735378,
+    5371581. At 1.5 m outline gained 7 and lost 7. Before the later steps
+    (`outline_causes.py`), the fitted slid outline is right on 71 to 73 of
+    167 against 65, and with looser thresholds (map 0.25, gain 0.05) on 65
+    to 68 with as many lost as gained (13 and 13 at 1 m). Stays a switch,
+    off.
+
+    **Why: the edge map itself is off on some edges.**
+    `tools/experiments/outline_crest.py data/line_set/heldout_J <score.json>`
+    finds, for each drawn outer edge 1 m or longer (2,196 edges, 16.4 km),
+    where the edge map is strongest within 1.5 m. The map reaches 0.5
+    somewhere on 76% of the length; of that, the crest is 0.25 m or more
+    from the drawn edge on 33%, 0.5 m or more on 13%, 1 m or more on 3%
+    (upper bounds: a parallel edge within 1.5 m can be taken for the crest),
+    with no lean in or out (+0.03 m). 48 of 167 roofs have an edge 2 m or
+    longer whose crest is 0.5 m or more off. The outline test wants 95% of
+    the edge within 0.5 m, so an edge moved onto the crest fails where the
+    crest does, and the rigid slide is the better of the two there because
+    it averages the map over the whole outline. Seen in renders (not
+    measured): on 5370320 the map runs along the inside of a parapet the
+    drawing puts outside; on 4735015 it follows a lower roof's edge beside
+    the drawn one.
+
+    **Next: the reader's edge map, not the fitting.** Slide tuning, the
+    choice rule and the per-edge fit all end between 77 and 80 outlines
+    right of 167; the survey at its best position gives 92. What moves the
+    outline from here is an edge map that lies on the drawn edge: train the
+    outline channel with a thinner target and a loss on the crest's
+    distance from the drawn edge, and measure it with `outline_crest.py`
+    (13% of seen length 0.5 m or more off, 24% unseen) before any ledger
+    round. The 27 roofs where the survey is larger or smaller need the
+    reader's roof map to cut or extend the outline; that is separate.
   - `scikit-image` was in no requirements file though `src/line_graph.py`,
     `src/face_regions.py` and the ledger import it; added to
     `requirements.txt`. The lock still lacks it (and torch): freeze both

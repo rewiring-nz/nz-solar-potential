@@ -94,6 +94,10 @@ def roof_outline(roof, edge_map=None):
 
 EDGE_FIT_ROOF_W = 2.0
 EDGE_FIT_MARGIN, EDGE_FIT_MIN_IOU = 0.2, 0.6
+# Each edge of the slid outline may then move this far (metres) along its own
+# normal onto the reader's edge map (fit_edges). 0: off.
+EDGE_FIT_EACH_M = float(os.environ.get("SOLAR_LINE_EDGE_EACH", "0"))
+EDGE_EACH_MIN_PX, EDGE_EACH_GAIN, EDGE_EACH_MIN = 8.0, 0.3, 0.5
 
 
 def edge_strength(poly, edge_map):
@@ -123,12 +127,81 @@ def best_edge(survey, own, edge_map, roof, px_per_m):
     g = max(g.geoms, key=lambda q: q.area) if g.geom_type == "MultiPolygon" else g
     if g.is_empty or g.geom_type != "Polygon":
         return own
-    fit, iou = slide_outline(g, edge_map, roof, 2.5 * px_per_m, 0.25 * px_per_m)
+    fit, iou = fit_outline(g, edge_map, roof, px_per_m)
     if own is None:
         return fit if iou >= EDGE_FIT_MIN_IOU else None
     if iou >= EDGE_FIT_MIN_IOU and edge_strength(fit, edge_map) >= edge_strength(own, edge_map) - EDGE_FIT_MARGIN:
         return fit
     return own
+
+
+def fit_outline(outline, edge_map, roof, px_per_m):
+    """The surveyed outline slid onto the reader's edge (slide_outline), then,
+    with SOLAR_LINE_EDGE_EACH, each edge fitted on its own (fit_edges).
+    Returns (polygon, the slid outline's overlap with the roof map)."""
+    fit, iou = slide_outline(outline, edge_map, roof, 2.5 * px_per_m, 0.25 * px_per_m)
+    if EDGE_FIT_EACH_M > 0:
+        fit = fit_edges(fit, edge_map, EDGE_FIT_EACH_M * px_per_m)
+    return fit, iou
+
+
+def fit_edges(outline, edge_map, reach_px):
+    """The outline with each straight edge moved along its own normal onto
+    the crest of the reader's edge map.
+
+    One shift of the whole outline cannot put every edge on the roof's edge:
+    the survey traces walls or an older roof, eaves differ from side to
+    side, and a leaning building moves its high edges further than its low
+    ones. Of 90 roofs whose edge is still wrong with the slid outline, 43
+    have the right shape lying 0.3 to 1 m off along some edges. Rule: an
+    edge EDGE_EACH_MIN_PX or longer moves, within `reach_px`, to the offset
+    where the (lightly blurred) edge map is strongest along it, if the map
+    there is EDGE_EACH_MIN or more and EDGE_EACH_GAIN or more above the map
+    where the edge lies; every other edge keeps its line. Corners are the
+    crossings of neighbouring edges' lines, so edges stay straight and keep
+    their directions. The outline is returned unchanged if the result is not
+    a simple polygon or its area changes by more than a fifth.
+
+    Off by default: on 167 unseen roofs the outline is right on 80 (0.5 m
+    reach) and 77 (1.5 m) against 77 without, face IoU -0.001 [-0.005,
+    +0.001]. The edge map's own crest is 0.5 m or more from the drawn edge
+    on up to 13% of its length (tools/experiments/outline_crest.py), and an
+    edge moved onto it is wrong where it is."""
+    from scipy.ndimage import gaussian_filter
+    es = gaussian_filter(edge_map.astype(np.float32), 1.0)
+    c = np.asarray(outline.simplify(0.5).exterior.coords)[:-1]
+    n = len(c)
+    if n < 3:
+        return outline
+    offs = np.arange(-int(reach_px), int(reach_px) + 1, 0.5)
+    lines = []
+    for i in range(n):
+        a, b = c[i], c[(i + 1) % n]
+        L = float(np.hypot(*(b - a)))
+        t = (b - a) / max(L, 1e-9)
+        nm = np.array([t[1], -t[0]])
+        d = 0.0
+        if L >= EDGE_EACH_MIN_PX:
+            u = np.arange(2.0, L - 2.0 + 1e-6, 1.0)
+            base = a[None] + u[:, None] * t[None]
+            v = np.array([map_coordinates(es, [base[:, 1] + o * nm[1], base[:, 0] + o * nm[0]], order=1, mode="constant").mean() for o in offs])
+            k = int(np.argmax(v - 1e-3 * np.abs(offs)))
+            if v[k] >= EDGE_EACH_MIN and v[k] >= v[len(offs) // 2] + EDGE_EACH_GAIN:
+                d = float(offs[k])
+        lines.append((a + d * nm, t, d * nm))
+    out = []
+    for i in range(n):
+        (p, t, _), (q, s, _) = lines[i - 1], lines[i]
+        x = t[0] * s[1] - t[1] * s[0]
+        if abs(x) < 0.05:                     # nearly parallel neighbours: no crossing to speak of
+            out.append(c[i] + (lines[i - 1][2] + lines[i][2]) / 2)
+        else:
+            w = ((q[0] - p[0]) * s[1] - (q[1] - p[1]) * s[0]) / x
+            out.append(p + w * t)
+    g = Polygon(out)
+    if not g.is_valid or g.is_empty or abs(g.area / outline.area - 1) > 0.2:
+        return outline
+    return g
 
 
 def slide_outline(outline, edge_map, roof, reach_px, step_px):

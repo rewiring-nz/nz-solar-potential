@@ -71,7 +71,10 @@ either the round stops and says so. It gives 18 of 99 right against 14
 with the reader's own edge. `python tools/experiments/outline_causes.py
 data/line_set/heldout_J <score.json>` then says, roof by roof, why an
 outline is still wrong: the survey's shape, where it was slid to, or
-which edge was chosen.
+which edge was chosen. `python tools/experiments/outline_crest.py
+data/line_set/heldout_J <score.json>` measures how far the reader's edge
+map lies from the drawn edge, the ceiling of any rule that moves an
+outline onto that map; measure a new reader with it first.
 
 `python tools/roof_ledger.py ceiling <label>` runs the same round on the
 drawn lines themselves, fed in as a perfect reading (51 of 99 with

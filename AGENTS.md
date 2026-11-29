@@ -374,7 +374,10 @@ figure for the same thing. Code enforces this:
   Hawea and Kingston roofs; in the `core` part, not in v1), and stops when
   it has neither. It gives 18 of 99 right against 14 with the reader's own
   edge (outline 47 against 34); `tools/experiments/outline_causes.py` says
-  why each remaining outline is wrong. `pack`
+  why each remaining outline is wrong. Fitting each edge of the slid
+  outline on its own (`SOLAR_LINE_EDGE_EACH`, off) gains nothing: the edge
+  map's crest is 0.5 m or more off the drawn edge on up to 13% of its
+  length (`tools/experiments/outline_crest.py`). `pack`
   refuses an archive that holds a held-back roof. Re-pack as a new version
   when the line set, folds or reference faces change, and never overwrite
   a published version.
