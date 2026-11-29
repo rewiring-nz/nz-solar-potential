@@ -14,8 +14,9 @@ and the tile's frame. Also the five folds the reader is trained and scored
 on, the faces rebuilt from the drawn lines that the ledger scores against,
 and the current reader's maps for each roof as read by the fold model that
 never saw it (data/line_set/heldout_J). With those, `tools/roof_ledger.py
-round` reproduces the ledger's round 0 exactly (13 of 100 right; outline
-32, lines 37, faces 24). The markup itself, data/roof_labels.json, is
+round` reproduces the ledger's round 0 exactly (13 of 99 right; outline
+31, lines 38, faces 24; one of the 100 has no roof face once balconies and
+canopies are left out). The markup itself, data/roof_labels.json, is
 already in Git.
 
 WHAT IT LEAVES OUT. The 30 held-back roofs (data/roof_set.json holdout):
@@ -182,7 +183,7 @@ def cmd_fetch(a):
     except ImportError:
         print("scikit-image is not installed and the ledger needs it: pip install -r requirements.txt")
     print("ready. Try:  SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round baseline data/line_set/heldout_J")
-    print("expect:      all 100 right 13, outline 32, lines 37, faces 24")
+    print("expect:      all 99 right 13, outline 31, lines 38, faces 24")
 
 
 def main():

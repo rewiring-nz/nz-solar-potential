@@ -29,11 +29,12 @@ def score(maps_dir, method, out):
     from skimage.morphology import skeletonize
     import src.line_graph as LG
     labels = json.load(open('data/roof_labels.json'))['buildings']
-    # ROOF100_USABLE_ONLY=1: a face the marker flagged as never able to take a panel (a wall inside
-    # the outline, a canopy, a balcony) is not roof. tools/line_targets.py already takes it out of
-    # the roof the reader is taught, so a reader that does as taught was marked wrong on the edge
-    # and a face short: 12 of the 100 reference roofs hold such a face and none could be right.
-    usable_only = os.environ.get('ROOF100_USABLE_ONLY') == '1'
+    # A BALCONY IS NOT ROOF. A face the marker flagged as never able to take a panel (a wall inside
+    # the outline, a canopy, a balcony) is left out of the drawing a reading is scored against.
+    # tools/line_targets.py already takes it out of the roof the reader is taught, so a reader that
+    # did as taught was marked wrong on the edge and a face short: 12 of the 100 reference roofs
+    # hold such a face. ROOF100_USABLE_ONLY=0 scores them as faces, as figures before 30 Nov did.
+    usable_only = os.environ.get('ROOF100_USABLE_ONLY', '1') != '0'
     notroof = {k: [f['ring'] for f in v.get('faces') or [] if f.get('ring') and len(f['ring']) >= 3 and not f.get('usable', True)]
                for k, v in labels.items()}
     for k, rings in json.load(open('data/line_set/faces_joined_side.json')).items():

@@ -388,7 +388,8 @@ COMPLETE = int(os.environ.get("SOLAR_LINE_COMPLETE", "0"))
 SEED_ENCLOSED = float(os.environ.get("SOLAR_LINE_SEED_ENCLOSED", "0"))
 SEED_FLOOR_PX2 = 40
 COMPLETE_STRONG, COMPLETE_MIN_PX, COMPLETE_GAP_PX = 0.5, 14, 3
-COMPLETE_REACH_PX, COMPLETE_REACH_SHARE, COMPLETE_MEET_PX, COMPLETE_SIDE = 30.0, 1.0, 5, 0.3
+COMPLETE_REACH_PX, COMPLETE_REACH_SHARE, COMPLETE_MEET_PX, COMPLETE_SIDE = float(os.environ.get("SOLAR_LINE_COMPLETE_REACH", "30")), float(os.environ.get("SOLAR_LINE_COMPLETE_SHARE", "1.0")), 5, 0.3
+COMPLETE_SIDE_FAR_PX = 9
 
 
 def complete_lines(barrier, inside):
@@ -424,9 +425,14 @@ def complete_lines(barrier, inside):
         for (px, py), (qx, qy) in (((x1, y1), (x0, y0)), ((x0, y0), (x1, y1))):       # p: the end, q: the other end
             ux, uy = (px - qx) / ln, (py - qy) / ln
             reach = int(min(max(COMPLETE_REACH_PX, COMPLETE_REACH_SHARE * ln), 4 * COMPLETE_REACH_PX))
-            # the end is complete if another line leaves it: strong map off the line's own axis, near the end
-            ys, xs = np.mgrid[max(0, py - COMPLETE_MEET_PX):min(h, py + COMPLETE_MEET_PX + 1), max(0, px - COMPLETE_MEET_PX):min(w, px + COMPLETE_MEET_PX + 1)]
-            off = np.abs((xs - px) * -uy + (ys - py) * ux) > 2.5
+            # the end is complete if another line leaves it: line map well off the line's own
+            # direction, a little way from the end. "Off its axis by 2.5 px within 5 px" was true of
+            # every end of a real reading, whose lines are soft and 3 px or more to each side: on 40
+            # unseen roofs the step added a line on 3. Now: 30 degrees or more off the axis (to
+            # either side, ahead or behind), 5 to 9 px from the end.
+            ys, xs = np.mgrid[max(0, py - COMPLETE_SIDE_FAR_PX):min(h, py + COMPLETE_SIDE_FAR_PX + 1), max(0, px - COMPLETE_SIDE_FAR_PX):min(w, px + COMPLETE_SIDE_FAR_PX + 1)]
+            dist = np.hypot(xs - px, ys - py)
+            off = (dist >= COMPLETE_MEET_PX) & (dist <= COMPLETE_SIDE_FAR_PX) & (np.abs((xs - px) * -uy + (ys - py) * ux) >= 0.5 * dist)
             if (barrier[ys, xs][off] >= COMPLETE_SIDE).any() or rim[max(0, py - 3):py + 4, max(0, px - 3):px + 4].any():
                 continue
             hit = None
@@ -922,14 +928,17 @@ def straight_faces(lab, outline, barrier=None):
 
 
 # SOLAR_LINE_RIM=<px>: THE LINES ARE CARRIED TO THE ROOF EDGE before the roof is
-# cut. A roof line ends on the roof edge or on another line, but the line maps
-# stop short of the edge: the reader's targets are drawn that way (the line
-# map is cleared within 3 to 4 px of the edge, tools/line_targets.py), so the
-# reader stops there too. Through that gap the two faces either side are one
-# basin of the smoothed map, which no later step can divide: whether a gable's
-# two sides came out as two faces depended on how the smoothed value in a
-# 4 px gap rounded. With the drawn lines themselves as the reading, 80 drawn
-# faces on 20 of 88 reference roofs merged into a neighbour this way. Rule:
+# cut. A roof line ends on the roof edge or on another line, but a line map
+# can stop short of the edge. Through that gap the two faces either side are
+# one basin of the smoothed map, which no later step can divide: whether a
+# gable's two sides came out as two faces depended on how the smoothed value
+# in a 4 px gap rounded. Measured per line end that meets the edge (981 ends,
+# 123 drawn roofs): the training targets start 3 px or more inside the edge
+# on 8% of ends (lines the hand left short), the J reader's maps of unseen
+# roofs on 39%, and 10 px or more on 25%, which this band does not reach.
+# (The closed-line ceiling maps, tools/roof_ledger.py ROOF100_CLOSED, are
+# cleared within 4 px of the edge by closed_lines: the 80 faces merged on 20
+# of 88 roofs there were mostly that test's own gap, not the targets'.) Rule:
 # inside the band of this width along the edge, the line map takes the value
 # it has where the band meets the rest of the roof, straight across the band.
 RIM_PX = int(os.environ.get("SOLAR_LINE_RIM", "0"))

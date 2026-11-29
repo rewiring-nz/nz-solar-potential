@@ -57,11 +57,11 @@ public, no account needed). The 30 held-back roofs are not in it.
 ```bash
 python tools/roof_benchmark.py fetch
 SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round baseline data/line_set/heldout_J
-# expect: all 100 right 13, outline 32, lines 37, faces 24
+# expect: all 99 right 13, outline 31, lines 38, faces 24
 ```
 
 `python tools/roof_ledger.py ceiling <label>` runs the same round on the
-drawn lines themselves, fed in as a perfect reading (51 of 100 with
+drawn lines themselves, fed in as a perfect reading (51 of 99 with
 `SOLAR_LINE_STRAIGHT=1`). A roof wrong there is lost by the maps-to-faces
 step (`src/line_graph.py`), not by the reader, and can be worked on without
 a model. `ROOF100_CLOSED=1` feeds in the edges of the reference faces

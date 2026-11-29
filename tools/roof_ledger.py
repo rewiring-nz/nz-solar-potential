@@ -14,6 +14,10 @@ markup and within 0.5 m:
            the two have the same number of faces (a face under 0.5 m wide is
            inside the tolerance and is neither required nor counted).
 
+A drawn face flagged as never able to take a panel (a balcony, a canopy, a
+wall inside the outline) is not roof and is left out of the drawing: one of
+the 100 has no other face, so 99 are scored.
+
 Each roof is read by a model that did not train on it (five folds,
 data/line_set/folds.json), so a right roof says something about the next
 roof and not about memory. The 30 held-back roofs of data/roof_set.json are
@@ -27,8 +31,8 @@ never in the 100.
         training targets (the `target` of its tile) fed in as if the reader had read them
         perfectly. What is wrong in that round is lost by the maps-to-faces step
         (src/line_graph.py) or by the reference, not by the reader, and needs no model to
-        work on. With SOLAR_LINE_STRAIGHT=1 on the public benchmark's tiles: 51 of 100
-        (outline 74, lines 70, faces 59).
+        work on. With SOLAR_LINE_STRAIGHT=1 on the public benchmark's tiles: 51 of 99
+        (outline 76, lines 73, faces 60).
 """
 import json, os, subprocess, sys
 from pathlib import Path
