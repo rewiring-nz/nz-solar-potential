@@ -1710,7 +1710,7 @@
     $("queue-updates").textContent = "";
     $("queue-list").dataset.stale = "false";
     const lanes = res.lanes || {};
-    queueJobs = Object.values(lanes).flatMap((lane) => lane.jobs || []);
+    queueJobs = Object.values(lanes).flatMap((lane) => lane.work_items || lane.jobs || []);
     recentQueueJobs = Object.values(lanes).flatMap((lane) => lane.recent || []);
     const localJobs = [...queueJobs, ...recentQueueJobs].filter(job => (job.target || "local") === "local");
     const rasterSignature = JSON.stringify(localJobs.map(job => [job.job_id, job.status]));
@@ -1720,7 +1720,8 @@
       rasterLayersCheckedAt = Date.now();
       loadLayers();
     }
-    const total = Object.values(lanes).reduce((n, l) => n + l.jobs.length, 0);
+    const total = Object.values(lanes).reduce((n, l) =>
+      n + (l.work_items || l.jobs || []).length, 0);
     $("queue-count").textContent = total ? "(" + total + ")" : "";
     if (!queueInitialized) {
       $("stage-queue").open = total > 0;
@@ -1730,12 +1731,18 @@
     const focusKey = focused && $("queue-list").contains(focused) && (focused.dataset.q ? ["q", focused.dataset.q] :
       focused.dataset.job ? ["job", focused.dataset.job] : null);
     const focusLabel = focused && focused.textContent;
-    $("queue-list").innerHTML = Object.entries(lanes).map(([name, lane]) => `
-      <div class="lane"><h3>${name === "local" ? "Local lane (this computer)" : "Cloud lane (shared VM)"}
-        <span class="muted">· ${lane.jobs.length ? lane.jobs.length + " job(s)" : "idle"}</span></h3>
-        ${lane.jobs.map(j => PipelineProgress.renderQueueCard(j, j.job_id === lane.active, writable,
-          undefined, openQueueJobs.has(j.job_id))).join("")}
-      </div>`).join("");
+    $("queue-list").innerHTML = Object.entries(lanes).map(([name, lane]) => {
+      const items = lane.work_items || lane.jobs || [];
+      const running = items.filter(item => item.status === "running").length;
+      const queued = items.filter(item => item.status === "queued").length;
+      const summary = items.length ? `${running} running · ${queued} queued` : "idle";
+      return `
+        <div class="lane"><h3>${name === "local" ? "Local lane (this computer)" : "Cloud lane (shared VM)"}
+          <span class="muted">· ${summary}</span></h3>
+          ${items.map(j => PipelineProgress.renderQueueCard(j, j.job_id === lane.active, writable,
+            undefined, openQueueJobs.has(j.job_id))).join("")}
+        </div>`;
+    }).join("");
     $("queue-list").querySelectorAll("[data-job]").forEach((el) => el.addEventListener("click", () => showJob(el.dataset.job)));
     $("queue-list").querySelectorAll("[data-map-region]").forEach((button) =>
       button.addEventListener("click", () => showAreaOnMap(button.dataset.mapRegion)));

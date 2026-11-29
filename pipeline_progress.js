@@ -130,6 +130,8 @@
     const preview = safeLink(job.preview_url) ||
       (job.status === "succeeded" && (job.target || "local") === "local" ? "/rooftop-solar.html" : null);
     const targetName = job.target || "local";
+    const batchNote = job.batch_size > 1
+      ? `<span class="muted"> · batch ${esc((job.run_index || 0) + 1)} of ${esc(job.batch_size)}</span>` : "";
     return `<details class="qrow ${esc(job.status)}" data-qjob="${esc(job.job_id)}"${open ? " open" : ""}>
       <summary title="${esc(jobTitle(job))}">
         <span class="qname">${esc(jobTitle(job))}</span>
@@ -142,7 +144,7 @@
       </summary>
       <div class="qbody">
       <h3 class="job-area-titles">${renderAreaTitles(job)}</h3>
-      <div class="muted job-id">${esc(targetName)} · ${esc(job.job_id)}</div>
+      <div class="muted job-id">${esc(targetName)}${batchNote} · ${esc(job.job_id)}</div>
       ${renderProgress(job, now)}
       ${estimate ? `<div class="muted">${esc(estimate)}</div>` : ""}
       ${cost ? `<div class="muted">${cost}</div>` : ""}

@@ -32,13 +32,16 @@ if os.environ.get("SOLAR_RASTER_PLAN_JOB"):
     print("APPROVED_RASTER_PLAN=" + json.dumps(job["raster_plan"]), flush=True)
 run = data / "pipeline_runs" / ("run-" + region.replace("/", "_"))
 run.mkdir(parents=True, exist_ok=True)
+starts = data / "parallel-starts"
+starts.mkdir(exist_ok=True)
+(starts / region.replace("/", "_")).write_text(str(time.monotonic()))
 print("PIPELINE_RUN_DIR=" + str(run), flush=True)
 def status(overall, s):
     (run / "status.json").write_text(json.dumps({"overall": overall, "area": region,
         "steps": [{"key": "a", "status": s, "seconds": 1}, {"key": "b", "status": "PENDING"}]}))
 status("RUNNING", "PASS")
 if region.startswith("parallel"):
-    time.sleep(0.4)
+    time.sleep(0.8)
 if region == "slow":
     def stop(*_):
         print("interrupted cleanly", flush=True)
@@ -122,15 +125,28 @@ def test_parallel_batch_uses_selected_workers_and_combines_once():
         commands = []
         original = m.command_builder
         m.command_builder = lambda *args: commands.append(original(*args)) or commands[-1]
-        started = time.monotonic()
-        ids = m.start_batch(_estimate("parallel-a", "parallel-b"), workers=2)
+        ids = m.start_batch(_estimate("parallel-a", "parallel-b", "parallel-c"), workers=2)
         assert len(ids) == 1
         job = _wait(m, ids[0])
         assert job["workers"] == 2 and job["status"] == "succeeded"
-        assert [run["status"] for run in job["runs"]] == ["succeeded", "succeeded"]
+        assert [run["status"] for run in job["runs"]] == ["succeeded", "succeeded", "succeeded"]
         assert all("--regional-only" in command for command in commands)
         assert job["final_combine"]["status"] == "succeeded"
-        assert time.monotonic() - started < 0.75
+        starts = sorted(float(path.read_text())
+                        for path in (m.data / "parallel-starts").iterdir())
+        assert starts[1] - starts[0] < 0.5 and starts[2] - starts[0] >= 0.6
+
+        aggregate = m.load(ids[0])
+        aggregate["status"] = "running"
+        for index, run in enumerate(aggregate["runs"]):
+            run["status"] = "running" if index < 2 else "queued"
+        m._save(aggregate)
+        with m.lock:
+            m.lanes["local"].active = ids[0]
+            m.lanes["local"].queue = []
+        items = m.queue()["local"]["work_items"]
+        assert [item["status"] for item in items] == ["running", "running", "queued"]
+        assert len(items) == 3 and all(item["target"] == "local" for item in items)
 
 
 def test_single_region_success_needs_no_extra_combine():

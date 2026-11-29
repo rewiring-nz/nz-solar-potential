@@ -361,19 +361,43 @@ class JobManager:
         out = {}
         for name, (active, queued) in snapshot.items():
             jobs = []
+            work_items = []
             for job_id in ([active] if active else []) + queued:
                 try:
                     job = self.load(job_id)
                 except JobError:
                     continue
-                job = compact(job)
-                job["queue_position"] = queued.index(job_id) + 1 if job_id in queued else None
-                jobs.append(job)
+                queue_position = queued.index(job_id) + 1 if job_id in queued else None
+                aggregate = compact(job)
+                aggregate["queue_position"] = queue_position
+                jobs.append(aggregate)
+                runs = job.get("runs") or []
+                if job.get("target") != "local" or len(runs) <= 1:
+                    work_items.append(aggregate)
+                    continue
+                for index, run in enumerate(runs):
+                    item = dict(aggregate)
+                    item.update({
+                        "regions": [run.get("region")],
+                        "status": run.get("status") or "queued",
+                        "queue_position": queue_position,
+                        "run_index": index,
+                        "batch_job_id": job_id,
+                        "batch_status": job.get("status"),
+                        "batch_size": len(runs),
+                    })
+                    item.pop("progress", None)
+                    item.pop("progress_known", None)
+                    item.pop("current_stage", None)
+                    item.pop("current_region", None)
+                    item.pop("area_number", None)
+                    work_items.append(item)
             finished = [j for j in recent
                         if (j.get("lane") or lane_for(j.get("target", "local"))) == name
                         and j["job_id"] not in ([active] if active else []) + queued]
             out[name] = {"targets": list(LANES[name]), "active": active,
-                         "jobs": jobs, "queued": len(queued),
+                         "jobs": jobs, "work_items": work_items,
+                         "queued": len(queued),
                          "recent": [compact(j) for j in finished[:RECENT_QUEUE_LIMIT]]}
         return out
 
