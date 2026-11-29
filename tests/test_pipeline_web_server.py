@@ -92,7 +92,11 @@ def test_api_end_to_end():
             assert status == 200 and layers["version"] == 1
             assert layers["availability"] == {"source": "local", "local_cache": True}
             status, unavailable = c.request("GET", "/api/layers?source=developer")
-            assert status == 200 and not unavailable["layers"]
+            assert status == 200
+            assert unavailable["layers"]
+            assert all(layer["representation"] == "metadata"
+                       and not layer["defaultVisible"]
+                       for layer in unavailable["layers"])
             assert unavailable["availability"] == {"source": "developer", "local_cache": False}
             assert "unavailable" in unavailable["warnings"][0]
             assert c.request("GET", "/api/layers?source=remote")[0] == 400

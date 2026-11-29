@@ -109,7 +109,8 @@ class NativeImageryWebTests(unittest.TestCase):
             return geo_worker._raster_plan(json.loads(input_text))
 
         def planner(*args, **kwargs):
-            return plan_regions(*args, **kwargs, get_json=self.docs.__getitem__)
+            kwargs["get_json"] = self.docs.__getitem__
+            return plan_regions(*args, **kwargs)
 
         with patch.object(E, "region_size", return_value=size), \
                 patch.object(geo_worker, "run", side_effect=worker), \
