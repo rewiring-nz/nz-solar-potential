@@ -25,6 +25,7 @@ SOURCE_LAYER = "nz_building_outlines"
 PMTILES_LAYER = "council_buildings"
 MIN_ZOOM = 13
 MAX_ZOOM = 16
+RENDER_SCHEMA = 1
 SELECT = "building_id,name,use,suburb_locality,town_city,territorial_authority"
 
 
@@ -36,13 +37,15 @@ def _source_signature(gpkg: Path, manifest: dict) -> dict:
         "minzoom": MIN_ZOOM,
         "maxzoom": MAX_ZOOM,
         "source_layer": PMTILES_LAYER,
+        "render_schema": RENDER_SCHEMA,
     }
 
 
 def _cached(manifest_path: Path, signature: dict) -> bool:
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-        return manifest.get("source") == signature and (manifest_path.parent / "buildings.pmtiles").is_file()
+        pmtiles = manifest_path.parent / "buildings.pmtiles"
+        return manifest.get("source") == signature and pmtiles.is_file() and pmtiles.stat().st_size > 0
     except (OSError, UnicodeError, json.JSONDecodeError):
         return False
 

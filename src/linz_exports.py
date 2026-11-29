@@ -119,8 +119,10 @@ def cache_council_boundary(session: requests.Session, crop_url: str, out_dir: Pa
     }
     path = out_dir / BOUNDARY_NAME
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps({"type": "FeatureCollection", "features": [feature]},
-                               separators=(",", ":")), encoding="utf-8")
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps({"type": "FeatureCollection", "features": [feature]},
+                              separators=(",", ":")), encoding="utf-8")
+    tmp.replace(path)
     return path
 
 
@@ -242,6 +244,7 @@ def council_geopackage(api_key: str, territorial_authority: str, refresh: bool =
     tmp = out_dir / (MANIFEST_NAME + ".tmp")
     tmp.write_text(json.dumps(record, indent=1))
     tmp.replace(out_dir / MANIFEST_NAME)
+    (out_dir / BOUNDARY_NAME).unlink(missing_ok=True)
     try:
         cache_council_boundary(session, crop_url, out_dir)
     except (requests.RequestException, RuntimeError, TypeError, ValueError):

@@ -43,7 +43,7 @@ def _catalog_props(region: str) -> dict | None:
             "major_name": row.get("town"), "territorial_authority": ", ".join(councils)}
 
 
-def _size(region: str) -> dict:
+def _size(region: str, unavailable_exports: set[str] | None = None) -> dict:
     from src import localities as L
     key = os.environ.get("LINZ_API_KEY", "")
     props = _catalog_props(region)
@@ -53,7 +53,20 @@ def _size(region: str) -> dict:
         outlines = cached[0]
     else:
         props = L.resolve(key, region) if props is None else props
-        outlines = L.load_outlines(key, props)[0]
+        councils = L.territorial_authorities(props)
+        if L.outline_source() == "geopackage" and not (
+                unavailable_exports is not None
+                and any(council in unavailable_exports for council in councils)):
+            try:
+                outlines = L.outlines_from_councils(key, props)[0]
+            except Exception as exc:
+                if unavailable_exports is not None:
+                    unavailable_exports.update(councils)
+                print(f"  council GeoPackage unavailable ({type(exc).__name__}); using LINZ WFS",
+                      file=sys.stderr)
+                outlines = L.fetch_outlines(key, props)
+        else:
+            outlines = L.fetch_outlines(key, props)
     n = len(outlines["features"])
     if not n:
         raise LookupError(f"{props.get('name')} has no building outlines; choose another area")
@@ -69,9 +82,10 @@ def _sizes(request: dict) -> dict:
             or len(set(regions)) != len(regions)):
         raise ValueError("area size batch must contain 1 through 25 unique region IDs")
     sizes, errors = {}, {}
+    unavailable_exports: set[str] = set()
     for region in regions:
         try:
-            sizes[region] = _size(region)
+            sizes[region] = _size(region, unavailable_exports)
         except LookupError as exc:
             errors[region] = str(exc)
         except Exception as exc:

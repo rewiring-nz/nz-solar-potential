@@ -592,13 +592,16 @@ def _council_outline_layer(data: Path, warnings: list[str]) -> dict | None:
             bounds = None
             extent_kind = "gpkg_metadata_extent"
             if boundary_path.is_file():
-                from shapely.geometry import shape
-                boundary = json.loads(boundary_path.read_text(encoding="utf-8"))
-                boundary_features = boundary.get("features") if isinstance(boundary, dict) else None
-                if len(boundary_features or []) == 1 and boundary_features[0].get("geometry"):
-                    geometry = boundary_features[0]["geometry"]
-                    bounds = list(shape(geometry).bounds)
-                    extent_kind = "council_crop_boundary"
+                try:
+                    from shapely.geometry import shape
+                    boundary = json.loads(boundary_path.read_text(encoding="utf-8"))
+                    boundary_features = boundary.get("features") if isinstance(boundary, dict) else None
+                    if len(boundary_features or []) == 1 and boundary_features[0].get("geometry"):
+                        geometry = boundary_features[0]["geometry"]
+                        bounds = list(shape(geometry).bounds)
+                        extent_kind = "council_crop_boundary"
+                except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError, IndexError) as exc:
+                    _warn(warnings, boundary_path, data, f"invalid council boundary; using GPKG extent ({type(exc).__name__})")
             if geometry is None:
                 with sqlite3.connect(gpkg) as connection:
                     rows = connection.execute(
