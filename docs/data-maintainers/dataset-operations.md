@@ -194,7 +194,7 @@ tools/deploy_from_vm.sh --push-reviewed "why"    # publish past a gate whose lis
 
 The gate is `tools/predeploy_check.py`: it compares the new build against the
 live one. Publishing (`tools/publish_served.py`) uploads a new version
-folder, keeps the newest three, and commits only the `site-config.js` change.
+folder, keeps the newest three and every fifth version, and commits only the `site-config.js` change.
 A version folder is never changed after upload.
 
 **Roll back** by pointing `site-config.js` `dataBase` and `dataVersion` at an
