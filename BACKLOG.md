@@ -486,8 +486,9 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   output (the rerank bands shady panels with small arrays and orders that
   band by mean yield). Before/after of six roofs that gained:
   `docs/review/shady_faces_29nov.jpg` (homes draw them outlined: reached by
-  the slider, not shown on Auto). Publishing as v90 waits for the owner's OK
-  (the session's permission check refuses each publish).
+  the slider, not shown on Auto).
+- **v90 live (29 Nov, be2ccd5b on main).** B4 published: 35 regions,
+  1,332,026 panels, 759.4 GWh. v87 pruned; v88 and v89 kept for rollback.
 - **v89 live (29 Nov).** v88 with the reading-frame drawing shift only (pilot
   re-emitted); gate against v88: no panel changes.
 
