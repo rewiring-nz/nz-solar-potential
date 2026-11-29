@@ -477,6 +477,29 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Larger buildings are read coarser, and windows do not fix it (30 Nov).**
+  Owner verdict on the larger-building and town-centre sheets: most are
+  okay but not great. Main faces of 20 m2 or more, by area: homes 73%
+  right, 18% split; town-centre homes 59%, 23%; larger 41%, 51% split, and
+  30% of the reader's line length on larger roofs lies on no drawn line.
+  Every roof is framed whole in 384 px, so homes are read at a median
+  0.075 m/px, larger buildings at 0.143 and a quarter beyond 0.3. Larger
+  roofs at 0.10 to 0.15 m/px (22): face IoU 0.75, line F 0.76; beyond 0.15
+  (25): 0.60 and 0.56. Building size and kind change with the scale, so
+  this is a lead and not a cause shown. Tried on four larger roofs
+  (`tools/experiments/windowed_maps.py`: the picture enlarged to 0.08 m/px,
+  read in overlapping 384 px windows, maps blended and shrunk back). All
+  maps from the windows: the roof map marks neighbours and lawn, since a
+  window does not centre one building, and faces collapse (face IoU 0.19
+  against 0.49). Line maps from the windows with the whole-picture roof and
+  outline maps: lines are crisper by eye but weaker, fewer faces close,
+  face IoU up on two roofs (0.19 to 0.43, 0.28 to 0.47) and down on two
+  (0.68 to 0.51, 0.82 to 0.44), line F down on all four. Not usable as a
+  reading-time change. Two limits of the test: the enlarged picture holds
+  no more detail than the 384 px one (the source photo is 0.1 m/px), and
+  the reader never trained on part of a building. The real test is tiles
+  cut at a fixed scale from the source photo with the reader trained on
+  them, which needs the tile build (not on the Mac).
 - **Owner verdict on the nine homes marked wrong (30 Nov).** Nine of the
   41 homes with a main face (20 m2 or more) under 0.8 IoU, spread from most
   to least wrong area, shown as drawing against reading. Verdict: the
