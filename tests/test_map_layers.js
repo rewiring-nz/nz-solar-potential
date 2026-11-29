@@ -88,6 +88,17 @@
     assert(control.map.getLayer("dataset-source-line").layout.visibility === "none", "not hidden");
     assert(control.map.getLayer("selection"), "removed selection");
   });
+  await test("default-visible layers remain disabled across refresh and absence", async () => {
+    const control = legend();
+    const layer = { ...footprint("dsm", "source"), defaultVisible: true };
+    control.setCatalogue(catalogue([layer]), "https://example.org/");
+    await Promise.resolve();
+    await control.datasets.get("dsm").entry.setVisible(false);
+    control.setCatalogue(catalogue([]), "https://example.org/");
+    control.setCatalogue(catalogue([layer]), "https://example.org/");
+    await Promise.resolve();
+    assert(!control.datasets.get("dsm").visible, "user choice was overwritten");
+  });
   await test("tile catalogue paints panels above outlines above raster regardless of enable order", async () => {
     const control = legend();
     control.setCatalogue(catalogue([
@@ -177,6 +188,27 @@
       assert(failed && !control.datasets.get("bad").visible && !control.map.sources.size, "failure appeared successful");
     } finally { globalThis.fetch = fetch0; }
   });
+  await test("one functional vector layer combines regional GeoJSON files", async () => {
+    const control = legend();
+    const fetch0 = globalThis.fetch;
+    const requested = [];
+    globalThis.fetch = async url => {
+      requested.push(url);
+      const id = url.endsWith("one.geojson") ? "one" : "two";
+      return { ok: true, json: async () => ({ type: "FeatureCollection", features: [
+        { type: "Feature", id, properties: {}, geometry: null },
+      ] }) };
+    };
+    try {
+      control.setCatalogue(catalogue([{ id: "derived", label: "Derived", group: "derived",
+        representation: "vector", colour: "#111111", urls: ["data/one.geojson", "data/two.geojson"] }]),
+        "https://example.org/");
+      await control.datasets.get("derived").entry.setVisible(true);
+      const data = control.map.sources.get("dataset-derived").data;
+      assert(data.features.map(feature => feature.id).join() === "one,two", "regional features were not combined");
+      assert(requested.length === 2, "not every regional file was loaded");
+    } finally { globalThis.fetch = fetch0; }
+  });
   await test("basemap radio switching preserves overlays and aerial composite", async () => {
     const map = new MapStub();
     const entries = M.basemaps(map);
@@ -228,6 +260,75 @@
       "actual MapLibre rejected or changed the facet expression");
       globalThis.layerTestMap = map;
       globalThis.layerTestControl = control;
+    });
+    await test("map navigation retains extent across differently sized map containers", async () => {
+      const source = globalThis.layerTestMap;
+      source.jumpTo({ center: [172.695, -43.51], zoom: 14, bearing: 0, pitch: 0 });
+      const href = MapNavigation.linkFor("http://localhost:8765/rooftop-solar.html", source, "local");
+      const view = MapNavigation.viewFromURL(href);
+      const container = document.createElement("div");
+      container.style.cssText = "height:300px;width:700px";
+      document.body.append(container);
+      const destination = new maplibregl.Map({ container,
+        style: { version: 8, sources: {}, layers: [] }, ...view });
+      try {
+        await new Promise(resolve => destination.on("load", resolve));
+        const original = source.getBounds();
+        const restored = destination.getBounds();
+        assert(Math.abs(destination.getCenter().lng - source.getCenter().lng) < .000001 &&
+          Math.abs(destination.getCenter().lat - source.getCenter().lat) < .000001,
+        "map centre did not survive navigation");
+        assert(restored.getWest() <= original.getWest() + .000001 &&
+          restored.getEast() >= original.getEast() - .000001 &&
+          restored.getSouth() <= original.getSouth() + .000001 &&
+          restored.getNorth() >= original.getNorth() - .000001,
+        "new viewport clipped the original map extent");
+        const link = document.createElement("a");
+        link.href = "http://localhost:8765/pipeline.html";
+        MapNavigation.bindLinks(destination, [link], null, href);
+        assert(new URL(link.href).searchParams.get("mapbbox") ===
+          new URL(href).searchParams.get("mapbbox"),
+        "unmoved return link accumulated extra viewport margins");
+        const rotated = new URL(href);
+        rotated.searchParams.set("bearing", "12");
+        rotated.searchParams.set("pitch", "20");
+        destination.fitBounds(view.bounds, {
+          ...MapNavigation.viewFromURL(rotated.href).fitBoundsOptions, duration: 0,
+        });
+        assert(destination.getBearing() === 12 && destination.getPitch() === 20,
+        "fitting the shared extent reset camera rotation or pitch");
+      } finally { destination.remove(); container.remove(); }
+    });
+    await test("actual imagery legend paints pink and updates downloaded selection", async () => {
+      const map = globalThis.layerTestMap;
+      const control = globalThis.layerTestControl;
+      const asset = { item_id: "photo-tile", collection_id: "photos", asset_key: "visual",
+        bbox_wgs84: [168.65, -45.04, 168.67, -45.02], cache_state: "missing",
+        uses: [{ region: "area", role: "imagery", layer_id: 123118 }] };
+      const pending = PipelineRasterPreview.imageryMapLayers([asset], catalogue([]));
+      control.setCatalogue(catalogue(pending), location.href);
+      await control.datasets.get("imagery-selected-missing").entry.setVisible(true);
+      assert(map.getPaintProperty("dataset-imagery-selected-missing-line", "line-color") === "#f9a8d4",
+        "selected missing imagery is not light pink");
+      const downloaded = { ...pending[0], id: "source-native-imagery",
+        label: "Imagery tiles: downloaded locally", colour: "#be185d",
+        data: { type: "FeatureCollection", features: [{
+          ...pending[0].data.features[0],
+          properties: { name: "photo-tile", collection_id: "photos", asset_key: "visual" },
+        }] } };
+      const refreshed = PipelineRasterPreview.imageryMapLayers([asset], catalogue([downloaded]));
+      control.setCatalogue(catalogue([downloaded, ...refreshed]), location.href);
+      await control.datasets.get("imagery-selected-downloaded").entry.setVisible(true);
+      await control.datasets.get("source-native-imagery").entry.setVisible(true);
+      assert(!map.getLayer("dataset-imagery-selected-missing-line"), "stale pending overlay remains");
+      assert(map.getPaintProperty("dataset-imagery-selected-downloaded-line", "line-color") === "#db2777",
+        "downloaded selection is not bright pink");
+      assert(map.getPaintProperty("dataset-source-native-imagery-line", "line-color") === "#be185d",
+        "downloaded cache is not dark pink");
+      assert(control.body.textContent.includes("Imagery tiles: downloaded locally"),
+        "downloaded imagery is missing from legend");
+      await control.selectQuery("imagery-selected-downloaded");
+      assert(control.queryId === "imagery-selected-downloaded", "selected tile cannot be queried");
     });
   }
   globalThis.mapLayersTestResult = { passed, failures };

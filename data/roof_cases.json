@@ -985,10 +985,11 @@
    "first_flagged": "2026-10-30",
    "defect": "24 Beach St: lots of badly placed panels, from panels over ridges to panels over obstructi",
    "quotes": [
-    "24 Beach St: lots of badly placed panels, from panels over ridges to panels over obstructions."
+    "24 Beach St: lots of badly placed panels, from panels over ridges to panels over obstructions.",
+    "The roof in 3D is clearly not even close to the actual roof shape. That is dangerous because it creates a fake idea of precision when actually you are getting the roof wrong. This should not happen."
    ],
-   "status": "open",
-   "flagged_times": 1
+   "status": "wrong",
+   "flagged_times": 2
   },
   {
    "id": 5370317,
@@ -1539,6 +1540,28 @@
    "defect": "too few panels on both the live map and candidate B1",
    "quotes": [
     "Both bad and too few panels"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 5371119,
+   "region": null,
+   "first_flagged": "2026-11-29",
+   "defect": "The 3D is failing compared to the actual roof. The roof ridges don't even join in 3D, even",
+   "quotes": [
+    "The 3D is failing compared to the actual roof. The roof ridges don't even join in 3D, even though they clearly do on the roof. Roofs rarely have these crazy sharp edges or overlapping edges."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 5372566,
+   "region": null,
+   "first_flagged": "2026-11-29",
+   "defect": "This building is not showing in 3D with imagery draped",
+   "quotes": [
+    "This building is not showing in 3D with imagery draped"
    ],
    "status": "open",
    "flagged_times": 1

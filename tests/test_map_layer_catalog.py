@@ -35,8 +35,8 @@ def _assert_contract(catalogue: dict) -> None:
         assert layer["representation"] in {"footprint", "vector", "vector-tiles", "raster-tiles"}
         assert layer["colour"].startswith("#")
         assert len(layer["bounds"]) == 4
-        assert layer["defaultVisible"] is False
-        endpoints = sum(key in layer for key in ("data", "url", "tiles"))
+        assert layer["defaultVisible"] is (layer["id"] in {"source-native-raster", "source-native-imagery"})
+        endpoints = sum(key in layer for key in ("data", "url", "urls", "tiles"))
         assert endpoints == 1
         if "data" in layer:
             assert layer["data"]["type"] == "FeatureCollection"
@@ -47,8 +47,9 @@ def _assert_contract(catalogue: dict) -> None:
                 path = properties.get("cached_path", "")
                 assert not path.startswith("/") and ".." not in path.split("/")
         elif layer["representation"] == "vector":
-            assert not layer["url"].startswith(("/", "http:", "https:"))
-            assert ".." not in layer["url"].split("/")
+            urls = layer.get("urls") or [layer["url"]]
+            assert all(not url.startswith(("/", "http:", "https:")) for url in urls)
+            assert all(".." not in url.split("/") for url in urls)
         elif layer["representation"] == "vector-tiles":
             assert layer["sourceLayer"] and layer["kind"]
         else:
@@ -107,7 +108,9 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
             _write_laz(pack / "points" / "partial.laz", [1250012, 1250018], [5000012, 5000018])
             (pack / "pack.json").write_text('{"tiles":["partial.laz"]}', encoding="utf-8")
 
+        _write_raster(data / "dem_wide_mosaic.tif")
         _write_raster(regions / "alpha" / "dsm_mosaic.tif")
+        _write_raster(regions / "alpha" / "reference_imagery_mosaic.tif")
         (regions / "beta" / "dsm_mosaic.tif").symlink_to(regions / "alpha" / "dsm_mosaic.tif")
         bad_raster = regions / "beta" / "imagery_mosaic.tif"
         bad_raster.write_text("not a raster", encoding="utf-8")
@@ -128,7 +131,9 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         }), encoding="utf-8")
         for region in ("alpha", "beta"):
             (regions / region / "locality.json").write_text(json.dumps({
-                "linz": {"territorial_authority": "Council"},
+                "region": region,
+                "bbox": [168.65, -45.05, 168.68, -45.02],
+                "linz": {"territorial_authority": "Council", "name": region.title()},
             }), encoding="utf-8")
 
         _cells(data / "out" / "alpha" / "cells.json")
@@ -173,15 +178,21 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         dsm = layers["source-dsm"]["data"]["features"]
         assert len(dsm) == 1
         assert dsm[0]["properties"]["regions"] == ["alpha", "beta"]
+        reference = layers["source-reference-imagery"]["data"]["features"]
+        assert len(reference) == 1 and reference[0]["properties"]["regions"] == ["alpha"]
+        assert layers["source-terrain-dem"]["label"] == "8 m national DEM"
         outlines = layers["source-council-outlines"]["data"]["features"]
         assert len(outlines) == 1
         assert outlines[0]["properties"]["regions"] == ["alpha", "beta"]
         assert outlines[0]["properties"]["linz_layer"] == 7
         assert outlines[0]["properties"]["extent_kind"] == "gpkg_metadata_extent"
         assert {feature["properties"]["status"] for feature in subsets} == {"cached_subset"}
-        derived = layers["derived-solar-potential:alpha"]
+        derived = layers["derived-solar-potential"]
         assert derived["representation"] == "vector"
-        assert derived["url"] == "data/regions/alpha/solar_potential.geojson"
+        assert derived["urls"] == ["data/regions/alpha/solar_potential.geojson"]
+        assert derived["regions"] == ["alpha"]
+        assert not any(layer["id"].startswith("derived-solar-potential:") for layer in catalogue["layers"])
+        assert layers["source-council-areas"]["data"]["features"][0]["properties"]["territorial_authority"] == "Council"
         assert layers["analysis-panels"]["url"] == "data/panel_layouts.pmtiles"
         assert layers["analysis-panels"]["sourceLayer"] == "layout"
         assert layers["analysis-panels"]["kind"] == "panel"
@@ -339,6 +350,134 @@ def test_local_catalog_does_not_infer_combined_layers_from_region_summaries():
         assert not [layer for layer in catalogue["layers"] if layer["group"] == "analysis"]
 
 
+def test_native_raster_catalogue_shows_only_managed_readable_tiles():
+    import fcntl
+    import hashlib
+    from src.raster_cache import CachePolicy, RasterCache
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        data = root / "data"
+        data.mkdir()
+        source = root / "source.tif"
+        _write_raster(source)
+        payload = source.read_bytes()
+        asset = {
+            "collection_url": "https://example.test/collection.json",
+            "collection_id": "survey", "item_id": "tile", "asset_key": "data",
+            "url": source.as_uri(), "size_bytes": len(payload),
+            "checksum": "1220" + hashlib.sha256(payload).hexdigest(),
+            "revision": "1", "bbox_wgs84": [0, 0, 1, 1],
+        }
+        cache = RasterCache(root / "external-cache", CachePolicy(100000, 0, 10000))
+        with cache.lease(asset) as cached_path:
+            key = cached_path.stem
+        _write_raster(data / "regions" / "alpha" / "dsm_mosaic.tif")
+        _write_raster(cache.directory / "assets" / ("b" * 64 + ".tif"))
+
+        catalogue = build_local_catalog(data, raster_cache_dir=cache.directory)
+        _assert_contract(catalogue)
+        layers = {layer["id"]: layer for layer in catalogue["layers"]}
+        assert "source-dsm" in layers
+        native = layers["source-native-raster"]
+        assert len(native["data"]["features"]) == 1
+        properties = native["data"]["features"][0]["properties"]
+        assert properties["name"] == "tile"
+        assert properties["extent_kind"] == "native_raster_header_extent"
+        assert properties["integrity"] == properties["freshness"] == "not checked"
+        assert "cached_path" not in properties
+        assert "not valid-data coverage" in native["description"]
+        assert "external-cache" not in json.dumps(catalogue)
+        assert catalogue["warnings"]
+
+        from tools.pipeline_webui.geo_worker import _catalog
+        from tools.pipeline_serve import LOCAL_CATALOG_PATH, RangeHandler
+        with patch.dict("os.environ", {"SOLAR_RASTER_CACHE_DIR": str(cache.directory)}):
+            worker_catalogue = _catalog(str(data))
+            assert any(layer["id"] == "source-native-raster" for layer in worker_catalogue["layers"])
+            handler = lambda *a, **kw: RangeHandler(*a, directory=str(root), **kw)
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                status, _, served = _get(f"http://127.0.0.1:{server.server_address[1]}" + LOCAL_CATALOG_PATH)
+                assert status == 200
+                assert any(layer["id"] == "source-native-raster" for layer in served["layers"])
+            finally:
+                server.shutdown()
+                server.server_close()
+
+        default_cache = RasterCache(data / "raster_cache", CachePolicy(100000, 0, 10000))
+        with default_cache.lease(asset):
+            pass
+        with patch.dict("os.environ", {}, clear=True):
+            assert any(layer["id"] == "source-native-raster" for layer in _catalog(str(data))["layers"])
+            handler = lambda *a, **kw: RangeHandler(*a, directory=str(root), **kw)
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                status, _, served = _get(f"http://127.0.0.1:{server.server_address[1]}" + LOCAL_CATALOG_PATH)
+                assert status == 200
+                assert any(layer["id"] == "source-native-raster" for layer in served["layers"])
+            finally:
+                server.shutdown()
+                server.server_close()
+
+        with (cache.directory / "locks" / f"{key}.lock").open("rb") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            busy = build_local_catalog(data, raster_cache_dir=cache.directory)
+            assert not any(layer["id"] == "source-native-raster" for layer in busy["layers"])
+            assert any("busy" in warning for warning in busy["warnings"])
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+
+        (cache.directory / "partial" / f"{key}.previous").touch()
+        recovering = build_local_catalog(data, raster_cache_dir=cache.directory)
+        assert not any(layer["id"] == "source-native-raster" for layer in recovering["layers"])
+        assert any("replacement requires cache recovery" in warning for warning in recovering["warnings"])
+
+
+def test_native_imagery_has_distinct_pink_layer_and_omits_preserved_photos():
+    import hashlib
+    from src.raster_cache import CachePolicy, RasterCache
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        data = root / "data"
+        data.mkdir()
+        source = root / "source.tif"
+        _write_raster(source)
+        payload = source.read_bytes()
+        cache = RasterCache(root / "cache", CachePolicy(100000, 0, 10000))
+        for item, public in (("imagery", True), ("dsm", False)):
+            asset = {
+                "collection_url": "https://example.test/collection.json",
+                "collection_id": item, "item_id": item, "asset_key": "visual",
+                "url": source.as_uri(), "size_bytes": len(payload),
+                "checksum": "1220" + hashlib.sha256(payload).hexdigest(),
+                "revision": "1", "bbox_wgs84": [0, 0, 1, 1],
+            }
+            with cache.lease(asset) as cached_path:
+                key = cached_path.stem
+            metadata = cache.directory / "metadata" / f"{key}.json"
+            record = json.loads(metadata.read_text())
+            bucket = "nz-imagery" if public else "nz-elevation"
+            record["url"] = f"https://{bucket}.s3-ap-southeast-2.amazonaws.com/survey/rgb/2193/tile.tiff"
+            metadata.write_text(json.dumps(record))
+        _write_raster(data / "regions" / "area" / "imagery_mosaic.tif")
+        _write_raster(data / "regions" / "area" / "previous_imagery" / "old" / "imagery_mosaic.tif")
+        catalogue = build_local_catalog(data, raster_cache_dir=cache.directory)
+        _assert_contract(catalogue)
+        layers = {layer["id"]: layer for layer in catalogue["layers"]}
+        photos = layers["source-native-imagery"]
+        assert photos["colour"] == "#be185d"
+        assert photos["defaultVisible"]
+        assert [f["properties"]["collection_id"] for f in photos["data"]["features"]] == ["imagery"]
+        assert [f["properties"]["collection_id"] for f in
+                layers["source-native-raster"]["data"]["features"]] == ["dsm"]
+        assert layers["source-imagery"]["colour"] == photos["colour"]
+        assert len(layers["source-imagery"]["data"]["features"]) == 1
+        assert "previous_imagery" not in json.dumps(catalogue)
+
+
 def _get(url: str) -> tuple[int, dict, dict]:
     try:
         with urllib.request.urlopen(url, timeout=10) as response:
@@ -405,6 +544,8 @@ if __name__ == "__main__":
     test_combine_writes_static_catalog_for_its_region_selection()
     test_static_catalog_warns_when_selected_cell_file_is_malformed()
     test_local_catalog_does_not_infer_combined_layers_from_region_summaries()
+    test_native_raster_catalogue_shows_only_managed_readable_tiles()
+    test_native_imagery_has_distinct_pink_layer_and_omits_preserved_photos()
     test_preview_server_computes_local_catalog_only_on_its_explicit_route()
     test_publication_keeps_legacy_explorer_redirect_but_not_its_former_app()
     print("map layer catalogue tests passed")

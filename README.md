@@ -8,6 +8,7 @@ how many panels fit, what they would generate, and what that is worth.
 - How it works, in plain English:
   [How a roof estimate is made](docs/researchers/how-a-roof-estimate-is-made.md)
 - Try it on your own area: [docs/data-maintainers/quickstart.md](docs/data-maintainers/quickstart.md)
+- Help improve it (mark roofs, judge drawings, change the code): [CONTRIBUTING.md](CONTRIBUTING.md)
 
 Coverage: 32,838 buildings in 35 regions across Queenstown Lakes and
 Cromwell: Queenstown, Frankton, Arrowtown, Kingston, Wanaka, Albert Town,

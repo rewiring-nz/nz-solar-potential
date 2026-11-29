@@ -8,11 +8,14 @@ import re
 import sqlite3
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 
 _COLOURS = {
     "lidar": "#7c3aed",
     "raster": "#0ea5e9",
+    "native_raster": "#d97706",
+    "imagery": "#be185d",
     "outlines": "#64748b",
     "coverage": "#16a34a",
     "buildings": "#f59e0b",
@@ -295,7 +298,7 @@ def _pointcloud_layer(data: Path, warnings: list[str]) -> dict | None:
     )
 
 
-def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
+def _raster_layer(data: Path, warnings: list[str]) -> list[dict]:
     import rasterio
 
     candidates: dict[Path, tuple[Path, set[str]]] = {}
@@ -319,11 +322,13 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
         for path in regions.rglob("*"):
             if not path.is_file() or path.suffix.lower() not in {".tif", ".tiff"}:
                 continue
+            if "previous_imagery" in path.relative_to(regions).parts:
+                continue
             if path.name in _RASTER_NAMES:
                 region = path.parent.parent.relative_to(regions).as_posix() if path.parent.name == "pack" \
                     else path.parent.relative_to(regions).as_posix()
                 add_candidate(path, region)
-    dsm_features, imagery_features, terrain_features = [], [], []
+    dsm_features, imagery_features, reference_imagery_features, terrain_features = [], [], [], []
     region_bounds: dict[str, list[float]] = {}
     ordered = sorted(candidates.values(), key=lambda item: (not bool(item[1]), str(item[0])))
     for path, path_regions in ordered:
@@ -351,6 +356,9 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
         if "dsm" in path.name.lower():
             target = dsm_features
             source_type = "dsm"
+        elif path.name.startswith("reference_imagery"):
+            target = reference_imagery_features
+            source_type = "reference_imagery"
         elif "imagery" in path.name.lower():
             target = imagery_features
             source_type = "imagery"
@@ -367,14 +375,101 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
 
     result = []
     for layer in (
-        _layer("source-dsm", "DSM rasters", "source", "footprint", dsm_features,
-               _COLOURS["raster"], "Raster header extents, not valid-data coverage."),
-        _layer("source-imagery", "Aerial imagery rasters", "source", "footprint", imagery_features,
-               _COLOURS["raster"], "Raster header extents, not valid-data coverage."),
-        _layer("source-terrain-dem", "Terrain DEM rasters", "source", "footprint", terrain_features,
-               _COLOURS["raster"], "Raster header extents, not valid-data coverage."),
+        _layer("source-dsm", "LiDAR / DSM surface models", "source", "footprint", dsm_features,
+               _COLOURS["raster"], "Regional elevation rasters used for roof and obstruction analysis. "
+               "Raster header extents, not valid-data coverage."),
+        _layer("source-imagery", "Aerial imagery", "source", "footprint", imagery_features,
+               _COLOURS["imagery"], "Aerial photos used for obstruction and roof-line analysis. "
+               "Raster header extents, not valid-data coverage."),
+        _layer("source-reference-imagery", "Reference aerial imagery", "source", "footprint",
+               reference_imagery_features, _COLOURS["imagery"],
+               "Reference photos used to align imagery and elevation. Raster header extents, not "
+               "valid-data coverage."),
+        _layer("source-terrain-dem", "8 m national DEM", "source", "footprint", terrain_features,
+               _COLOURS["raster"], "LINZ's national 8 m elevation model used for distant-terrain horizons. "
+               "Raster header extents, not valid-data coverage."),
     ):
         if layer:
+            result.append(layer)
+    return result
+
+
+def _native_raster_layers(directory: Path, data: Path, warnings: list[str]) -> list[dict]:
+    import fcntl
+    import rasterio
+
+    directory = Path(directory)
+    assets = directory / "assets"
+    if not assets.is_dir():
+        _warn(warnings, directory, data, "configured native raster cache has no assets directory")
+        return []
+    features, imagery_features = [], []
+    for path in sorted(assets.glob("*.tif")):
+        key = path.stem
+        if not re.fullmatch(r"[a-f0-9]{64}", key) or path.is_symlink() or not path.is_file():
+            continue
+        metadata = directory / "metadata" / f"{key}.json"
+        lock_path = directory / "locks" / f"{key}.lock"
+        if metadata.is_symlink() or lock_path.is_symlink():
+            _warn(warnings, path, data, "native raster cache metadata or lock is a symlink")
+            continue
+        try:
+            with lock_path.open("rb") as lock:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+                try:
+                    if (directory / "partial" / f"{key}.previous").exists():
+                        _warn(warnings, path, data, "interrupted replacement requires cache recovery")
+                        continue
+                    record = json.loads(metadata.read_text(encoding="utf-8"))
+                    if (not isinstance(record, dict)
+                            or type(record.get("size_bytes")) is not int
+                            or record["size_bytes"] <= 0
+                            or record["size_bytes"] != path.stat().st_size
+                            or not isinstance(record.get("sha256"), str)
+                            or not re.fullmatch(r"[a-f0-9]{64}", record["sha256"])
+                            or any(not isinstance(record.get(field), str) or not record[field]
+                                   for field in ("collection_id", "item_id", "asset_key"))):
+                        _warn(warnings, path, data, "invalid or incomplete native raster metadata")
+                        continue
+                    with rasterio.open(path) as dataset:
+                        if dataset.crs is None:
+                            raise ValueError("raster has no CRS")
+                        bounds = _wgs84_bounds(dataset.bounds, dataset.crs)
+                        if bounds is None:
+                            raise ValueError("invalid raster header bounds")
+                    source_url = urlparse(record["url"] if isinstance(record.get("url"), str) else "")
+                    imagery = (source_url.hostname in (
+                        "nz-imagery.s3-ap-southeast-2.amazonaws.com",
+                        "nz-imagery.s3.ap-southeast-2.amazonaws.com",
+                        "nz-imagery.s3.amazonaws.com",
+                    ) and "/rgb/" in source_url.path)
+                    target = imagery_features if imagery else features
+                    target.append(_feature(
+                        f"native-raster:{key}", record["item_id"], bounds, [],
+                        source="native_raster_tile", status="cached",
+                        extent_kind="native_raster_header_extent", subset=False,
+                        collection_id=record["collection_id"], asset_key=record["asset_key"],
+                        integrity="not checked", freshness="not checked",
+                    ))
+                finally:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        except BlockingIOError:
+            _warn(warnings, path, data, "native raster is busy; extent omitted")
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError,
+                rasterio.errors.RasterioError) as exc:
+            _warn(warnings, path, data, f"could not inspect native raster ({type(exc).__name__})")
+    result = []
+    for identifier, label, entries, colour in (
+        ("source-native-raster", "Native raster cache tiles", features, _COLOURS["native_raster"]),
+        ("source-native-imagery", "Imagery tiles: downloaded locally", imagery_features, _COLOURS["imagery"]),
+    ):
+        layer = _layer(
+            identifier, label, "source", "footprint", entries, colour,
+            "Downloaded native tile header rectangles, not valid-data coverage; cache freshness "
+            "and content integrity are not checked by this catalogue.",
+        )
+        if layer:
+            layer["defaultVisible"] = True
             result.append(layer)
     return result
 
@@ -402,6 +497,36 @@ def _authority_regions(data: Path, authority: str) -> list[str]:
         if key == authority_key:
             result.append(region)
     return sorted(set(result))
+
+
+def _region_layer(data: Path, warnings: list[str]) -> dict | None:
+    root = data / "regions"
+    if not root.is_dir():
+        return None
+    features = []
+    for path in sorted(root.rglob("locality.json")):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            region = str(doc.get("region") or path.parent.relative_to(root).as_posix())
+            bounds = _valid_bounds(doc.get("bbox"))
+            if bounds is None:
+                raise ValueError("invalid locality bounds")
+            linz = doc.get("linz") if isinstance(doc.get("linz"), dict) else {}
+            label = str(linz.get("name") or region)
+            features.append(_feature(
+                f"region:{region}", label, bounds, [region], source="linz_locality",
+                status="cached", extent_kind="locality_bbox", linz_id=linz.get("id"),
+                territorial_authority=linz.get("territorial_authority"),
+                region_id=region, cached_path=_relative(path, data),
+            ))
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            _warn(warnings, path, data, f"could not read region metadata ({type(exc).__name__})")
+    return _layer(
+        "source-council-areas", "Council areas / build regions", "source", "footprint",
+        features, "#14b8a6",
+        "LINZ suburb/locality bounding areas used to define regional builds. These boxes are build "
+        "regions, not exact council boundaries or source-feature coverage.",
+    )
 
 
 def _council_outline_layer(data: Path, warnings: list[str]) -> dict | None:
@@ -604,14 +729,16 @@ def _local_combined_regions(data: Path, warnings: list[str]) -> list[str]:
         return []
 
 
-def build_local_catalog(data_dir: Path) -> dict:
+def build_local_catalog(data_dir: Path, *, raster_cache_dir: Path | None = None) -> dict:
     """Describe only cached local sources and region outputs on disk."""
     data = Path(data_dir)
     warnings: list[str] = []
     layers = []
     for layer in (
         _pointcloud_layer(data, warnings),
+        *(_native_raster_layers(raster_cache_dir, data, warnings) if raster_cache_dir is not None else []),
         *_raster_layer(data, warnings),
+        _region_layer(data, warnings),
         _council_outline_layer(data, warnings),
     ):
         if layer:
@@ -624,6 +751,8 @@ def build_local_catalog(data_dir: Path) -> dict:
     layers.extend(analysis)
 
     out_root = data / "out"
+    derived_features = []
+    derived_urls = []
     if out_root.is_dir():
         for cells_path in sorted(out_root.rglob("cells.json")):
             region = cells_path.parent.relative_to(out_root).as_posix()
@@ -642,18 +771,23 @@ def build_local_catalog(data_dir: Path) -> dict:
             if not _SAFE_FILE.fullmatch(url):
                 _warn(warnings, vector_path, data, "unsafe vector URL omitted")
                 continue
-            feature = _feature(f"solar-potential:{region}", region, bounds, [region],
-                               source="solar_potential", status="built",
-                               cached_path=_relative(vector_path, data))
-            layer = _layer(
-                f"derived-solar-potential:{region}",
-                f"Solar potential: {region}", "derived", "vector",
-                [feature], _COLOURS["buildings"],
-                "Per-building solar-potential GeoJSON in EPSG:4326.",
-                url=url,
-            )
-            if layer:
-                layers.append(layer)
+            derived_urls.append(url)
+            derived_features.append(_feature(
+                f"solar-potential:{region}", region, bounds, [region],
+                source="solar_potential", status="built",
+                cached_path=_relative(vector_path, data),
+            ))
+
+    derived = _layer(
+        "derived-solar-potential", "Building solar potential", "derived", "vector",
+        derived_features, _COLOURS["buildings"],
+        "Per-building solar-potential results. One functional layer combines all available regional "
+        "GeoJSON outputs in EPSG:4326.",
+    )
+    if derived:
+        derived.pop("data", None)
+        derived["urls"] = derived_urls
+        layers.append(derived)
 
     return {
         "version": 1,

@@ -26,6 +26,17 @@
 // that meet within 0.6 m are then nudged together, so a ridge closes rather
 // than showing a sliver of step.
 //
+// A FACE IS A PLANE ONLY WHERE THE SURVEY AGREES. A face from the tiles is
+// the build's reading of the roof and can be wrong. Each is checked against
+// the DSM under it (ROOF_MODE, FIT): one that fails is not drawn, and that
+// part of the roof, like any part no face covers and any building with no
+// faces, is the surveyed surface itself, noise removed (Hs, lidarZ). Measured
+// on 24 Beach St (#4735237) and 88 Beach St (#5371119): the drawn roof's mean
+// distance from the DSM falls from 0.25 to 0.18 m and from 0.30 to 0.21 m.
+// Over samples of central Queenstown and Fernhill about 80% of face area
+// passes and stays a plane. The aerial photo can be draped over the roofs to
+// check the shape against the roof (setDrape).
+//
 // GROUND. Each building stands on the 25th percentile of the DSM sampled 2
 // to 5 m outside its footprint -- low enough to skip parked cars, hedges
 // and neighbouring roofs (see GROUND_Q for why not lower).
@@ -53,6 +64,19 @@
 // map. Lighting is baked into vertex colours, so it cannot be upset by the
 // mirrored axis of web mercator. three.js loads on the first switch to 3D,
 // so the 2D map's download is unchanged.
+//
+// THE SUN (sun_shadows.js on). Lighting is otherwise baked from a fixed
+// north-west light. While the sun simulation runs, every roof, wall, panel
+// and obstruction fragment is shaded on the GPU by two tests: its face turned
+// away from the sun (normal from screen-space derivatives, turned toward the
+// eye), and the sun simulation's incoming-shadow field above it (full shade
+// once sIn is 0.75 m over the fragment, none under 0.25 m: on a lit flat roof
+// sIn sits one pixel's drop, ~0.3 m, under the DSM, and the fitted plane is
+// the DSM's median, so a tighter start speckled lit roofs). That is what the
+// LiDAR surface and the hills cast, other buildings included.
+// The field lies in LiDAR position, so each vertex carries its building's
+// photo lean and is looked up at (x, y) minus it, as the heights were read.
+// Sunlit faces brighten with the cosine of the sun's angle on them.
 //
 // Which panels show is decided by preview.html's own panelVisible() -- the
 // density slider, the open building's system size, the economics bands, and
@@ -90,6 +114,17 @@
   // reaches 0.23 m, but buries 16% of boxes in the plane of a tilted face.
   const OBST_TOP_DSM = /[?&]SOLAR_OBST_TOP_DSM=1\b/.test(location.search)
     || !!(window.SITE && window.SITE.obstTopFromDsm);
+  // WHAT THE ROOF IS DRAWN FROM (switch: ?SOLAR_3D_ROOF=faces|lidar, or
+  // Buildings3D.setRoofMode). "auto", the default: a face from the tiles is
+  // drawn as a plane only where FIT.min of the DSM samples under it lie within
+  // FIT.tol of that plane; every other part of the roof is the surveyed
+  // surface itself. "faces" draws every face as a plane whatever the survey
+  // says (the view before this rule); "lidar" draws the survey everywhere.
+  let ROOF_MODE = (/[?&]SOLAR_3D_ROOF=(faces|lidar|auto)\b/.exec(location.search) || [])[1] || "auto";
+  // FIT_TOL_M is half the weld's step limit (WELD_STEP_M, 0.6 m): two faces
+  // that each lie within it of one surveyed surface meet within the limit, so
+  // faces that pass are welded into one skin where the survey shows no step.
+  const FIT = { tol: 0.3, min: 0.7 };
   const EARTH = 40075016.686;
   const LAYER_ID = "buildings-3d";
   // 2D layers the meshes replace: drawn on the flat ground under a 3D roof
@@ -216,6 +251,48 @@
     if (!e || !e.h) return NaN;
     const v = e.h[(py & 255) * T + (px & 255)];
     return v > -500 ? v : NaN;
+  }
+
+  // DSM pixel size in local metres (about 0.85 m at Queenstown's latitude)
+  const dsmPx = () => 1 / (NPX * S.O.s);
+  // THE SURVEYED SURFACE, NOISE REMOVED: of the 3 x 3 DSM pixels round a
+  // point, the mean of those within SMOOTH_BAND_M of their median. The median
+  // keeps a roof edge a step and drops single-pixel spikes (aerials, flues, a
+  // stray return) that would stand up as needles; averaging only the pixels
+  // near it takes the survey's 0.1-0.2 m ripple off a sheet of iron without
+  // reaching across a step to the level beside it.
+  const SMOOTH_BAND_M = 0.3;
+  const _m9 = new Float64Array(9);
+  function Hs(X, Y) {
+    const d = dsmPx();
+    let n = 0;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const v = H(X + i * d, Y + j * d);
+      if (isFinite(v)) _m9[n++] = v;
+    }
+    if (!n) return NaN;
+    const a = _m9.subarray(0, n).sort();
+    const med = a[n >> 1];
+    let sum = 0, k = 0;
+    for (let i = 0; i < n; i++) if (Math.abs(a[i] - med) <= SMOOTH_BAND_M) { sum += a[i]; k++; }
+    return sum / k;
+  }
+  // Between pixel centres, for MEASURING a plane against the survey: nearest
+  // pixels put a staircase of up to half a pixel's rise on every slope (0.25 m
+  // on a 30 degree face), which would count against a face that is right.
+  function Hb(X, Y) {
+    X -= HLEAN[0]; Y -= HLEAN[1];
+    const fx = (S.O.mx + X * S.O.s) * NPX - 0.5, fy = (S.O.my - Y * S.O.s) * NPX - 0.5;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), u = fx - x0, v = fy - y0;
+    const at = (px, py) => {
+      const e = dsm.get((px >> 8) + "/" + (py >> 8));
+      if (!e || !e.h) return NaN;
+      const z = e.h[(py & 255) * T + (px & 255)];
+      return z > -500 ? z : NaN;
+    };
+    const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), d = at(x0 + 1, y0 + 1);
+    if (!(isFinite(a) && isFinite(b) && isFinite(c) && isFinite(d))) return H(X + HLEAN[0], Y + HLEAN[1]);
+    return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
   }
 
   // ---------------------------------------------------------------- geometry helpers
@@ -487,7 +564,16 @@
 
   function buildRec(bid, F) {
     HLEAN = LEAN_HEIGHTS && F.lean ? F.lean : [0, 0];
-    try { return buildRecAt(bid, F); } finally { HLEAN = [0, 0]; }
+    try {
+      const r = buildRecAt(bid, F);
+      if (r) r.lean = HLEAN.slice();
+      return r;
+    } finally { HLEAN = [0, 0]; }
+  }
+  // one [dx, dy] per vertex, for the sun field lookup
+  function leanFill(dst, off, nVerts, r) {
+    const l = (r && r.lean) || [0, 0];
+    for (let i = 0; i < nVerts; i++) { dst[(off + i) * 2] = l[0]; dst[(off + i) * 2 + 1] = l[1]; }
   }
   function buildRecAt(bid, F) {
     const t0 = performance.now();
@@ -504,7 +590,7 @@
 
     // every DSM sample inside the footprint: the height ceiling, and the flat
     // roof of a building with no modelled faces
-    const inside = [];
+    const inside = [], insideXY = [];
     {
       const area = outl.reduce((s, rings) => s + Math.abs(ringArea(rings[0])), 0);
       const step = Math.max(0.8, Math.sqrt(area / 400));
@@ -513,7 +599,7 @@
         for (let y = b[1] + step / 2; y <= b[3]; y += step) for (let x = b[0] + step / 2; x <= b[2]; x += step) {
           if (!inRings(rings, x, y) || edgeDist(rings, x, y) < 0.5) continue;
           const z = H(x, y);
-          if (isFinite(z)) inside.push(z);
+          if (isFinite(z)) { inside.push(z); insideXY.push([x, y]); }
         }
       }
     }
@@ -529,8 +615,37 @@
       const pl = fitPlane(pts, fc.q);
       const bbf = [Infinity, Infinity, -Infinity, -Infinity];
       fc.polys.forEach(rings => bboxOf(rings, bbf));
-      faces.push({ q: fc.q, polys: fc.polys, a: pl.a, b: pl.b, c: pl.c, c0: pl.c, n: pl.n, bb: bbf });
+      faces.push({ q: fc.q, polys: fc.polys, a: pl.a, b: pl.b, c: pl.c, c0: pl.c, n: pl.n, bb: bbf, pts });
     });
+    // ---- A FACE IS DRAWN AS A PLANE ONLY WHERE THE SURVEY AGREES WITH IT.
+    // The tiles' faces are the build's reading of the roof, and a reading can
+    // be wrong: a sawtooth roof read as one near-flat face, a face laid over
+    // two levels. Drawn as crisp planes those look measured when they are not.
+    // So each face is checked against the DSM under it (obstructions left out:
+    // they stand above the roof by design): the share of samples within
+    // FIT.tol of its plane must reach FIT.min. A face that fails is not
+    // drawn; its area takes the surveyed surface itself (lidarZ below), and
+    // its panels keep their tilt but sit at the surveyed height.
+    const inObst = (x, y) => F.obst.some(o => inRings(o.rings, x, y));
+    const soft = [];
+    {
+      const kept = [];
+      for (const f of faces) {
+        let n = 0, ok = 0;
+        for (const p of f.pts) {
+          if (inObst(p[0], p[1])) continue;
+          const z = Hb(p[0], p[1]);
+          if (!isFinite(z)) continue;
+          n++;
+          if (Math.abs(z - (f.a * p[0] + f.b * p[1] + f.c)) <= FIT.tol) ok++;
+        }
+        f.fit = n ? ok / n : 1;
+        f.soft = ROOF_MODE === "lidar" || (ROOF_MODE !== "faces" && n >= 3 && f.fit < FIT.min);
+        (f.soft ? soft : kept).push(f);
+      }
+      faces.length = 0;
+      faces.push(...kept);
+    }
     // close ridges: faces whose edges meet within 0.6 m are nudged together
     if (faces.length > 1) {
       const cons = faces.map(() => []);
@@ -656,13 +771,41 @@
       return planeZ(f, x, y);
     }
     const flatTop = inside.length ? percentile(inside, 0.6) : ground + 3;
-    // the roof surface for the footprint fill: the lower envelope of the
-    // face planes within reach, else the nearest face, else flat
+    // THE SURVEYED ROOF where no face is drawn: the denoised DSM. At the
+    // footprint's edge a DSM pixel is often the ground beside the wall (the
+    // outline and the survey differ by up to a pixel); a point within
+    // EDGE_PULL_M of the edge that reads more than 1.5 m under the roof just
+    // inside it takes that roof's height, so the eave does not dive.
+    const EDGE_PULL_M = 1.3;
+    function lidarZ(x, y) {
+      let z = Hs(x, y);
+      let zn = -Infinity;
+      for (const [ox, oy] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) {
+        if (!insideAny(x + ox, y + oy)) continue;
+        const v = Hs(x + ox, y + oy);
+        if (isFinite(v) && v > zn) zn = v;
+      }
+      if (zn > -Infinity && (!isFinite(z) || zn - z > 1.5)) {
+        let d = Infinity;
+        for (const rings of outl) d = Math.min(d, edgeDist(rings, x, y));
+        if (!isFinite(z) || d < EDGE_PULL_M) z = zn;
+      }
+      if (!isFinite(z)) z = flatTop;
+      return Math.min(hi, Math.max(lo, z));
+    }
+    // the roof surface for the footprint fill: under and beside a drawn face
+    // (within GAP_M: the slivers between faces and out to the eave) the lower
+    // envelope of the face planes within reach; everywhere else the survey
     const area = outl.reduce((s, rings) => s + Math.abs(ringArea(rings[0])), 0);
-    const g = Math.min(2, Math.max(0.75, Math.sqrt(area) / 12));
+    let faceArea = 0;
+    for (const f of faces) for (const rings of f.polys) faceArea += Math.abs(ringArea(rings[0]));
+    // the survey is drawn somewhere on this roof: fill at the DSM's own grain
+    const needLidar = !faces.length || soft.length > 0 || faceArea < 0.9 * area;
+    const g = Math.min(needLidar ? 1 : 2, Math.max(0.75, Math.sqrt(area) / 12));
     const reach = 1.2 * g + 0.3;
+    const GAP_M = 0.6;
     function roofZ(x, y) {
-      if (!faces.length) return Math.min(hi, Math.max(lo, flatTop));
+      if (!faces.length) return lidarZ(x, y);
       let best = Infinity, near = null, nd = Infinity;
       for (const f of faces) {
         const bd = Math.hypot(Math.max(f.bb[0] - x, 0, x - f.bb[2]), Math.max(f.bb[1] - y, 0, y - f.bb[3]));
@@ -675,6 +818,7 @@
         if (d <= reach) best = Math.min(best, planeZ(f, x, y));
         if (d < nd) { nd = d; near = f; }
       }
+      if (needLidar && nd > GAP_M) return lidarZ(x, y);
       if (best === Infinity) {
         if (!near) for (const f of faces) {
           let d = Infinity;
@@ -695,9 +839,11 @@
     };
 
     // ---- output buffers
-    const tp = [], tcG = [], tcH = [], lp = [], lc = [];
+    const tp = [], tcG = [], tcH = [], td = [], lp = [], lc = [];
+    let DR = 0;   // 1 while roof surfaces are emitted: they take the photo when draped
     const tri = (A, B, Cc, col, colH) => {
       tp.push(A[0], A[1], A[2], B[0], B[1], B[2], Cc[0], Cc[1], Cc[2]);
+      td.push(DR, DR, DR);
       for (let i = 0; i < 3; i++) { tcG.push(col[0], col[1], col[2]); tcH.push((colH || col)[0], (colH || col)[1], (colH || col)[2]); }
     };
     const seg = (A, B, col) => { lp.push(A[0], A[1], A[2], B[0], B[1], B[2]); lc.push(col[0], col[1], col[2], col[0], col[1], col[2]); };
@@ -712,7 +858,24 @@
       tri(A, B, Cc, lit(base, f), colHbase ? lit(colHbase, f) : null);
     };
 
+    // The fill's light where the survey is drawn: per corner, from the slope
+    // of the surface across one grid step either side, so the surveyed roof
+    // is shaded as a continuous skin. One flat shade per triangle turned the
+    // survey's remaining ripple into a field of facets.
+    const fillLit = P => {
+      if (!needLidar) { triLit(P[0], P[1], P[2], C.roof, RA, RD); return; }
+      const cols = P.map(p => {
+        const dx = (fillZ(p[0] + g, p[1]) - fillZ(p[0] - g, p[1])) / (2 * g);
+        const dy = (fillZ(p[0], p[1] + g) - fillZ(p[0], p[1] - g)) / (2 * g);
+        const l = Math.hypot(dx, dy, 1);
+        return lit(C.roof, shade(-dx / l, -dy / l, 1 / l, RA, RD));
+      });
+      tp.push(P[0][0], P[0][1], P[0][2], P[1][0], P[1][1], P[1][2], P[2][0], P[2][1], P[2][2]);
+      td.push(DR, DR, DR);
+      for (const c of cols) { tcG.push(c[0], c[1], c[2]); tcH.push(c[0], c[1], c[2]); }
+    };
     // ---- footprint fill on a grid, clipped to the footprint
+    DR = 1;
     const gx = v => Math.floor(v / g);
     for (const rings of outl) {
       const b = bboxOf(rings);
@@ -745,8 +908,8 @@
           if (!inRings(rings, x0 + g / 2, y0 + g / 2)) continue;
           polys = [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]];
           const P = polys[0].map(p => [p[0], p[1], fillZ(p[0], p[1])]);
-          triLit(P[0], P[1], P[2], C.roof, RA, RD);
-          triLit(P[0], P[2], P[3], C.roof, RA, RD);
+          fillLit([P[0], P[1], P[2]]);
+          fillLit([P[0], P[2], P[3]]);
           continue;
         }
         const outer = clipRing(rings[0], x0, y0, x1, y1);
@@ -754,12 +917,13 @@
         const holes = rings.slice(1).map(h => clipRing(h, x0, y0, x1, y1)).filter(h => h.length >= 3 && Math.abs(ringArea(h)) > 1e-4);
         const tr = triangulate([outer, ...holes]);
         const P = tr.pts.map(p => [p[0], p[1], fillZ(p[0], p[1])]);
-        for (const f of tr.faces) triLit(P[f[0]], P[f[1]], P[f[2]], C.roof, RA, RD);
+        for (const f of tr.faces) fillLit([P[f[0]], P[f[1]], P[f[2]]]);
       }
     }
 
     // ---- footprint walls, split where the fill grid crosses them so the
     // wall top meets the fill exactly
+    DR = 0;
     const topPos = [];   // the eave line, for the selection outline
     for (const rings of outl) for (const r of rings) {
       for (let i = 0; i < r.length; i++) {
@@ -802,7 +966,9 @@
       for (const rings of f.polys) {
         const tr = triangulate(rings);
         const P = tr.pts.map(p => [p[0], p[1], z(p[0], p[1])]);
+        DR = 1;
         for (const t of tr.faces) tri(P[t[0]], P[t[1]], P[t[2]], colG, colH);
+        DR = 0;
         for (const r of rings) for (let i = 0; i < r.length; i++) {
           const p = r[i], q = r[(i + 1) % r.length];
           const A = [p[0], p[1], z(p[0], p[1])], B = [q[0], q[1], z(q[0], q[1])];
@@ -820,9 +986,10 @@
     }
 
     // the face a point sits on (for panels and obstructions)
+    const allFaces = faces.concat(soft);
     function faceAt(x, y) {
       let near = null, nd = Infinity;
-      for (const f of faces) for (const rings of f.polys) {
+      for (const f of allFaces) for (const rings of f.polys) {
         if (inRings(rings, x, y)) return f;
         const d = edgeDist(rings, x, y);
         if (d < nd) { nd = d; near = f; }
@@ -838,7 +1005,9 @@
       for (const p of r) { cx += p[0]; cy += p[1]; }
       cx /= r.length; cy /= r.length;
       const f = faceAt(cx, cy);
-      const roofAt = (x, y) => (f ? planeZ(f, x, y) : roofZ(x, y));
+      // on a face that is not drawn the roof is the survey, which already
+      // holds whatever stands there: the box comes out under 0.15 m and is skipped
+      const roofAt = (x, y) => (f && !f.soft ? planeZ(f, x, y) : roofZ(x, y));
       const hs = [], zs = [];
       const ob = bboxOf(o.rings);
       for (let y = ob[1] + 0.25; y <= ob[3]; y += 0.5) for (let x = ob[0] + 0.25; x <= ob[2]; x += 0.5) {
@@ -866,7 +1035,9 @@
       const tr = triangulate(o.rings);
       const P = tr.pts.map(p => [p[0], p[1], zt]);
       const tc = lit(C.obst, shade(0, 0, 1, 0.6, 0.42));
+      DR = 1;
       for (const t of tr.faces) tri(P[t[0]], P[t[1]], P[t[2]], tc);
+      DR = 0;
       for (let i = 0; i < r.length; i++) {
         const p = r[i], q = r[(i + 1) % r.length];
         const zb = Math.min(roofAt(p[0], p[1]), roofAt(q[0], q[1])) - ground - 0.1;
@@ -889,7 +1060,17 @@
       for (const p of r) { cx += p[0]; cy += p[1]; }
       cx /= r.length; cy /= r.length;
       const f = faceAt(cx, cy);
-      const z = f ? (x, y) => surfZ(f, x, y) - ground + PANEL_UP : (x, y) => fillZ(x, y) + FILL_DROP + PANEL_UP;
+      let z;
+      if (f && f.soft) {
+        // the face is not drawn: the panel keeps the face's tilt and rests on
+        // the surveyed surface, at the highest of its corners and centre
+        let d = -Infinity;
+        for (const p of r.concat([[cx, cy]])) {
+          const v = lidarZ(p[0], p[1]) - (f.a * p[0] + f.b * p[1]);
+          if (v > d) d = v;
+        }
+        z = (x, y) => f.a * x + f.b * y + d - ground + PANEL_UP;
+      } else z = f ? (x, y) => surfZ(f, x, y) - ground + PANEL_UP : (x, y) => fillZ(x, y) + FILL_DROP + PANEL_UP;
       const tr = triangulate(rings);
       const P = tr.pts.map(p => [p[0], p[1], z(p[0], p[1])]);
       const pos = [];
@@ -905,17 +1086,39 @@
     }
     const panels = F.panels.map(p => liftPanel(p.q, p.rings));
 
+    // HOW FAR THE DRAWN ROOF IS FROM THE SURVEY: over the footprint samples
+    // (obstructions left out), the drawn surface against the DSM
+    const fit = { n: 0, mean: 0, within05: 0, lidarShare: 0 };
+    {
+      let sum = 0, w = 0, ls = 0;
+      for (const [x, y] of insideXY) {
+        if (inObst(x, y)) continue;
+        const zs = Hb(x, y);
+        if (!isFinite(zs)) continue;
+        let f = null;
+        for (const ff of faces) { if (ff.polys.some(rings => inRings(rings, x, y))) { f = ff; break; } }
+        const zd = f ? surfZ(f, x, y) : roofZ(x, y);
+        if (!f) ls++;
+        const e = Math.abs(zd - zs);
+        sum += e; fit.n++;
+        if (e <= 0.5) w++;
+      }
+      if (fit.n) { fit.mean = sum / fit.n; fit.within05 = w / fit.n; fit.lidarShare = ls / fit.n; }
+    }
+
     let zmax = 0;
     for (let i = 2; i < tp.length; i += 3) if (tp[i] > zmax) zmax = tp[i];
     const dt = performance.now() - t0;
     S.stats.buildMs += dt;
     if (dt > (S.stats.maxMs || 0)) { S.stats.maxMs = dt; S.stats.maxBid = bid; }
     return {
-      bid, osig: F.osig, outl, bb, zmax, ground, boxes,
-      tp: new Float32Array(tp), tcG: new Float32Array(tcG), tcH: new Float32Array(tcH),
+      bid, osig: F.osig, outl, bb, zmax, ground, boxes, fit,
+      softFaces: soft.map(f => ({ slope: f.q.slope_deg, aspect: f.q.aspect_deg, fit: f.fit, n: f.pts.length })),
+      faceFits: allFaces.map(f => [f.fit, f.pts.length, +f.q.slope_deg]),
+      tp: new Float32Array(tp), tcG: new Float32Array(tcG), tcH: new Float32Array(tcH), td: new Float32Array(td),
       lp: new Float32Array(lp), lc: new Float32Array(lc), top: new Float32Array(topPos),
       panels, liftPanel,
-      faces: faces.map(f => ({ slope: f.q.slope_deg, aspect: f.q.aspect_deg, a: f.a, b: f.b, c: f.c, c0: f.c0, n: f.n, rel: f.a * ((f.bb[0] + f.bb[2]) / 2) + f.b * ((f.bb[1] + f.bb[3]) / 2) + f.c - ground })),
+      faces: faces.map(f => ({ slope: f.q.slope_deg, aspect: f.q.aspect_deg, a: f.a, b: f.b, c: f.c, c0: f.c0, n: f.n, fit: f.fit, rel: f.a * ((f.bb[0] + f.bb[2]) / 2) + f.b * ((f.bb[1] + f.bb[3]) / 2) + f.c - ground })),
     };
   }
 
@@ -934,7 +1137,6 @@
   function refresh() {
     if (!S.on || !S.map) return;
     const m = S.map, z = m.getZoom();
-    updateHint();
     const ctr = m.getCenter();
     if (!S.O) setOrigin(ctr.lng, ctr.lat);
     else {
@@ -975,7 +1177,7 @@
     }
     // what is drawn: built buildings near the view
     // zoomed well out, a scatter of roofs built earlier would only look
-    // patchy: draw none, and the caption says to zoom in
+    // patchy: draw none
     // (the flat 2D panel layers come back meanwhile: on flat ground they
     // lie true)
     const meshes = z >= BUILD_MIN_ZOOM - 1;
@@ -988,7 +1190,7 @@
     });
     S.inRange = keep;
     sync();
-    updateHint();
+    drapeEnsure();
     pump();
   }
   let pumping = false;
@@ -1128,14 +1330,17 @@
     const heat = S.heat;
     let nt = 0, nl = 0;
     for (const r of b.recs) { nt += r.tp.length; nl += r.lp.length; }
-    const tp = new Float32Array(nt), tc = new Float32Array(nt);
+    const tp = new Float32Array(nt), tc = new Float32Array(nt), dr = new Float32Array(nt / 3), tl = new Float32Array(nt / 3 * 2);
     const lp = new Float32Array(nl), lc = new Float32Array(nl);
     let ot = 0, ol = 0;
     for (const r of b.recs) {
+      dr.set(r.td, ot / 3);
+      leanFill(tl, ot / 3, r.tp.length / 3, r);
       liftInto(tp, ot, r.tp, gOf(r)); tc.set(heat ? r.tcH : r.tcG, ot); ot += r.tp.length;
       liftInto(lp, ol, r.lp, gOf(r)); lc.set(r.lc, ol); ol += r.lp.length;
     }
-    setGeom(b.mesh, tp, tc);
+    setGeom(b.mesh, tp, tc, tl);
+    b.mesh.geometry.setAttribute("dr", new THREE.BufferAttribute(dr, 1));
     setGeom(b.lines, lp, lc);
     uploadPanels(b);
     b.dirty = false;
@@ -1144,7 +1349,20 @@
     if (!R) return;
     let b = R.batches[R.batches.length - 1];
     for (const r of recs) {
-      if (S.drawn.has(r.bid)) continue;
+      if (S.drawn.has(r.bid)) {
+        // REBUILT WHILE DRAWN: a building is rebuilt when the pieces of its
+        // outline change, which happens when it was first built with one of
+        // its tiles still loading. The batch kept the first, partial record
+        // (a sliver of wall under a full eave line, 19 Camp St #5372566);
+        // the new record takes its place.
+        for (const x of R.batches) {
+          const i = x.recs.findIndex(o => o.bid === r.bid);
+          if (i < 0) continue;
+          if (x.recs[i] !== r) { x.tris += (r.tp.length - x.recs[i].tp.length) / 9; x.recs[i] = r; x.dirty = true; }
+          break;
+        }
+        continue;
+      }
       if (!b || b.tris > BATCH_TRIS) b = newBatch();
       b.recs.push(r); b.tris += r.tp.length / 9; b.dirty = true;
       S.drawn.add(r.bid);
@@ -1197,19 +1415,21 @@
     const v = viewState();
     const lists = [];
     let nf = 0, ne = 0, np = 0;
+    // draped or not, the panels follow the page's own overlay switch
     if (v.overlay && v.mode === "layout") {
-      for (const r of b.recs) for (const p of panelList(r)) { lists.push([p, gOf(r)]); nf += p.pos.length; ne += p.edge.length; np++; }
+      for (const r of b.recs) for (const p of panelList(r)) { lists.push([p, gOf(r), r]); nf += p.pos.length; ne += p.edge.length; np++; }
     }
-    const pp = new Float32Array(nf), pc = new Float32Array(nf), pl = new Float32Array(ne);
+    const pp = new Float32Array(nf), pc = new Float32Array(nf), pl = new Float32Array(ne), pn = new Float32Array(nf / 3 * 2);
     let of = 0, oe = 0;
-    for (const [p, lift] of lists) {
+    for (const [p, lift, rec] of lists) {
+      leanFill(pn, of / 3, p.pos.length / 3, rec);
       const col = panelColour(p.q), r = col[0] * p.sh, g = col[1] * p.sh, bl = col[2] * p.sh;
       liftInto(pp, of, p.pos, lift);
       for (let i = 0; i < p.pos.length; i += 3) { pc[of + i] = r; pc[of + i + 1] = g; pc[of + i + 2] = bl; }
       of += p.pos.length;
       liftInto(pl, oe, p.edge, lift); oe += p.edge.length;
     }
-    setGeom(b.panels, pp, pc);
+    setGeom(b.panels, pp, pc, pn);
     setGeom(b.panelLines, pl, null);
     b.np = np;
   }
@@ -1225,29 +1445,108 @@
     if (!R) return;
     const recs = drawnRecs();
     const sel = new Set(selection());
-    const tp = [], tc = [], sp = [];
+    const tp = [], tc = [], sp = [], tl = [];
     for (const r of recs) {
       if (!sel.has(r.bid)) continue;
       const g = gOf(r);
+      const l = r.lean || [0, 0];
+      if (!S.heat) for (let i = 0; i < r.tp.length / 3; i++) tl.push(l[0], l[1]);
       for (let i = 0; i < r.top.length; i++) sp.push(r.top[i] + (i % 3 === 2 ? g : 0));
-      if (S.heat) continue;
+      if (S.heat || S.drape) continue;
       const src = r.tcG;
       for (let i = 0; i < r.tp.length; i++) tp.push(r.tp[i] + (i % 3 === 2 ? g : 0));
       for (let i = 0; i < src.length; i += 3) {
         tc.push(src[i] * 0.72 + C.select[0] * 0.28, src[i + 1] * 0.72 + C.select[1] * 0.28, src[i + 2] * 0.72 + C.select[2] * 0.28);
       }
     }
-    setGeom(R.selMesh, new Float32Array(tp), new Float32Array(tc));
+    setGeom(R.selMesh, new Float32Array(tp), new Float32Array(tc), new Float32Array(tl));
     setGeom(R.sel, new Float32Array(sp), null);
     S.map.triggerRepaint();
   }
-  function setGeom(obj, pos, col) {
+  function setGeom(obj, pos, col, lean) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     if (col) g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    if (lean) g.setAttribute("sunLean", new THREE.BufferAttribute(lean, 2));
     obj.geometry.dispose();
     obj.geometry = g;
     obj.visible = pos.length > 0;
+  }
+
+  // ---------------------------------------------------------------- the photo, draped
+  // THE AERIAL PHOTO ON THE ROOFS (Buildings3D.setDrape, the camera button
+  // under 3D). Every roof surface is textured straight down from the map's own
+  // aerial photo, so the drawn shape can be checked against the roof it claims
+  // to be: a ridge in the model should run along the ridge in the photo, and a
+  // step in the model where the photo shows one sheet of iron is wrong. The
+  // geometry already sits where the photo shows the roof (the build moves it
+  // by the measured lean), so straight down is the right projection for roofs;
+  // walls stay grey. The panels stay on, lying on the draped roof; the page's
+  // overlay switch hides them when the bare photo is wanted. The photo is one canvas of LINZ aerial tiles over the
+  // ground in view, at the tile zoom that keeps it within DRAPE_PX on a side
+  // (about the resolution the map itself shows), rebuilt when the view leaves
+  // it; roofs outside it stay grey. The swap to a new canvas waits for its
+  // tiles, so the roofs never flash black.
+  const DRAPE_PX = 4096;
+  const DRAPE_TILES = "https://basemaps.linz.govt.nz/v1/tiles/aerial/WebMercatorQuad/{z}/{x}/{y}.webp?api=c01m0keqqjx0anrxjrt7grvtqxh";
+  const D = { gen: 0, cover: null, pending: null };
+  function drapeEnsure() {
+    if (!S.drape || !R || !S.O) return;
+    const m = S.map, c = m.getCanvas(), ctr = m.getCenter();
+    const [cx, cy] = toXY(ctr.lng, ctr.lat);
+    const mpp = 156543.03392 * Math.cos(ctr.lat * Math.PI / 180) / Math.pow(2, m.getZoom());
+    const half = Math.max(80, Math.min(700, 0.5 * Math.hypot(c.clientWidth, c.clientHeight) * mpp));
+    const cur = D.pending || D.cover;
+    if (cur && cur.O === S.O && Math.hypot(cx - cur.cx, cy - cur.cy) < 0.4 * cur.half && half < cur.half * 1.5 && half > cur.half / 1.8) return;
+    // 256 px tiles at zoom z are 1 / (s * 256 * 2^z) metres a pixel
+    const zt = Math.max(14, Math.min(21, Math.floor(Math.log2(DRAPE_PX / 256 / (2 * half * S.O.s)))));
+    const n = 1 << zt;
+    const a = fromXY(cx - half, cy + half), b = fromXY(cx + half, cy - half);
+    const tx0 = Math.floor(a[0] * n), ty0 = Math.floor(a[1] * n), tx1 = Math.floor(b[0] * n), ty1 = Math.floor(b[1] * n);
+    const W = (tx1 - tx0 + 1) * 256, Hh = (ty1 - ty0 + 1) * 256;
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = Hh;
+    const ctx = cv.getContext("2d");
+    const gen = ++D.gen;
+    const x0 = (tx0 / n - S.O.mx) / S.O.s, yTop = (S.O.my - ty0 / n) / S.O.s, wM = W / 256 / n / S.O.s, hM = Hh / 256 / n / S.O.s;
+    const cov = { O: S.O, cx, cy, half, cv, uvx: [x0, yTop, 1 / wM, 1 / hM] };
+    D.pending = cov;
+    const tiles = [];
+    for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) tiles.push([tx, ty]);
+    const mid = [(tx0 + tx1) / 2, (ty0 + ty1) / 2];
+    tiles.sort((p, q) => Math.hypot(p[0] - mid[0], p[1] - mid[1]) - Math.hypot(q[0] - mid[0], q[1] - mid[1]));
+    let left = tiles.length;
+    const done = () => {
+      if (gen !== D.gen) return;
+      if (--left > 0) return;
+      const tex = new THREE.CanvasTexture(cv);
+      tex.flipY = false; tex.generateMipmaps = true;
+      tex.minFilter = THREE.LinearMipmapLinearFilter; tex.magFilter = THREE.LinearFilter;
+      tex.anisotropy = R.renderer.capabilities.getMaxAnisotropy();
+      const u = R.mat.mesh.uniforms;
+      if (u.map.value) u.map.value.dispose();
+      u.map.value = tex; u.uvx.value.set(...cov.uvx); u.on.value = 1;
+      D.cover = cov; D.pending = null;
+      S.map.triggerRepaint();
+    };
+    for (const [tx, ty] of tiles) {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => { if (gen === D.gen) ctx.drawImage(img, (tx - tx0) * 256, (ty - ty0) * 256, 256, 256); done(); };
+      img.onerror = done;
+      img.src = DRAPE_TILES.replace("{z}", zt).replace("{x}", tx).replace("{y}", ty);
+    }
+  }
+  function setDrape(on) {
+    on = !!on;
+    if (on === !!S.drape) return on;
+    S.drape = on;
+    if (!on) {
+      D.gen++; D.pending = null; D.cover = null;
+      if (R) { const u = R.mat.mesh.uniforms; u.on.value = 0; if (u.map.value) { u.map.value.dispose(); u.map.value = null; } }
+    } else drapeEnsure();
+    if (R) mergeSel();
+    return on;
   }
 
   // ---------------------------------------------------------------- the custom layer
@@ -1265,6 +1564,142 @@
     });
     return threeLoading;
   }
+  // ---------------------------------------------------------------- the sun
+  // Shared uniforms of every sun-shaded material (see THE SUN, above).
+  let SU = null;
+  function sunUniforms() {
+    if (SU) return SU;
+    const dummy = new THREE.DataTexture(new Float32Array([-1e6]), 1, 1, THREE.RedFormat, THREE.FloatType);
+    dummy.needsUpdate = true;
+    SU = {
+      uSunOn: { value: 0 }, uSunDir: { value: new THREE.Vector3(0, 0, 1) }, uEye: { value: new THREE.Vector3() },
+      uField: { value: dummy }, uFieldOn: { value: 0 }, uFieldBox: { value: new THREE.Vector4(0, 0, 1, 1) },
+      uFieldSize: { value: new THREE.Vector2(1, 1) },
+    };
+    return SU;
+  }
+  // The fragment-side sun code every shaded material shares: sunFactor() is
+  // the multiplier on the surface colour (1 when the simulation is off).
+  const SUN_GLSL = `
+varying vec3 vSunPos; varying vec2 vSunLean;
+uniform float uSunOn; uniform vec3 uSunDir; uniform vec3 uEye;
+uniform sampler2D uField; uniform float uFieldOn; uniform vec4 uFieldBox; uniform vec2 uFieldSize;
+float sunField(vec2 p) {
+  // texel centres; manual bilinear (float textures need not filter)
+  vec2 t = vec2((p.x - uFieldBox.x) / uFieldBox.z, (uFieldBox.y - p.y) / uFieldBox.w) * uFieldSize - 0.5;
+  if (t.x < 0.0 || t.y < 0.0 || t.x > uFieldSize.x - 1.0 || t.y > uFieldSize.y - 1.0) return -1e6;
+  ivec2 i = ivec2(floor(t)); vec2 f = t - floor(t);
+  float a = texelFetch(uField, i, 0).r, b = texelFetch(uField, i + ivec2(1, 0), 0).r;
+  float c = texelFetch(uField, i + ivec2(0, 1), 0).r, d = texelFetch(uField, i + ivec2(1, 1), 0).r;
+  if (min(min(a, b), min(c, d)) < -1e5) return max(max(a, b), max(c, d));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float sunFactor() {
+  if (uSunOn < 0.5) return 1.0;
+  vec3 n = normalize(cross(dFdx(vSunPos), dFdy(vSunPos)));
+  if (dot(n, uEye - vSunPos) < 0.0) n = -n;
+  float c = dot(n, uSunDir);
+  float shade = 1.0 - smoothstep(0.0, 0.08, c);
+  if (uFieldOn > 0.5) shade = max(shade, smoothstep(0.25, 0.75, sunField(vSunPos.xy - vSunLean) - vSunPos.z));
+  return mix(0.88 + 0.3 * max(c, 0.0), 0.45, shade);
+}
+`;
+  // MeshBasicMaterial with the sun's two shade tests injected after the
+  // vertex colour. With uSunOn = 0 it draws exactly as before.
+  function sunShaded(mat) {
+    const U = sunUniforms();
+    mat.onBeforeCompile = (sh) => {
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader
+        .replace("#include <common>", "#include <common>\nattribute vec2 sunLean;\nvarying vec3 vSunPos;\nvarying vec2 vSunLean;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvSunPos = position; vSunLean = sunLean;");
+      sh.fragmentShader = sh.fragmentShader
+        .replace("#include <common>", "#include <common>\n" + SUN_GLSL)
+        .replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= sunFactor();");
+    };
+    mat.customProgramCacheKey = () => "sun-shaded";
+    return mat;
+  }
+  // Called by sun_shadows.js whenever the map's shadows change: null when the
+  // simulation is off, { down } at night, else { az, alt, fields }.
+  let sunNow = null, fieldSig = "";
+  function setSun(sun) {
+    sunNow = sun;
+    if (!R || !THREE) return;
+    const U = sunUniforms();
+    if (!sun) { U.uSunOn.value = 0; U.uFieldOn.value = 0; fieldSig = ""; S.map.triggerRepaint(); return; }
+    U.uSunOn.value = 1;
+    if (sun.down) {
+      // night: every face reads as shaded
+      U.uSunDir.value.set(0, 0, -1); U.uFieldOn.value = 0; fieldSig = "";
+      S.map.triggerRepaint(); return;
+    }
+    const az = sun.az * Math.PI / 180, alt = sun.alt * Math.PI / 180;
+    U.uSunDir.value.set(Math.sin(az) * Math.cos(alt), Math.cos(az) * Math.cos(alt), Math.sin(alt));
+    buildField(sun);
+    S.map.triggerRepaint();
+  }
+  // The field tiles the map has computed, laid into one float texture at the
+  // finest zoom present: at most FIELD_MAX tiles a side, around the centre.
+  // Coarser tiles fill what the finest do not cover. Off the texture, the
+  // field is "nothing casts" and only the face test applies.
+  const FIELD_MAX = 10;
+  let fieldAt = null;
+  // the texture's box in local metres (left, top, width, height), again each
+  // frame: the scene origin moves with the view
+  function fieldBox() {
+    if (!fieldAt || !S.O) return;
+    const { x0, y0, wT, hT, n } = fieldAt;
+    sunUniforms().uFieldBox.value.set((x0 / n - S.O.mx) / S.O.s, (S.O.my - y0 / n) / S.O.s, wT / n / S.O.s, hT / n / S.O.s);
+  }
+  function buildField(sun) {
+    const U = sunUniforms();
+    const F = sun.fields;
+    if (!S.abs || !S.O || !F || !F.size) { U.uFieldOn.value = 0; return; }
+    const sig = sun.az + "," + sun.alt + "," + F.size;
+    if (sig === fieldSig) return;
+    fieldSig = sig;
+    const tiles = [];
+    let zt = 0;
+    F.forEach((arr, k) => { const [z, x, y] = k.split("/").map(Number); tiles.push({ z, x, y, arr }); zt = Math.max(zt, z); });
+    const c = S.map.getCenter(), n = 1 << zt;
+    const cx = Math.floor(mercX(c.lng) * n), cy = Math.floor(mercY(c.lat) * n);
+    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    for (const q of tiles) if (q.z === zt && Math.abs(q.x - cx) < FIELD_MAX && Math.abs(q.y - cy) < FIELD_MAX) {
+      x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y);
+    }
+    if (!isFinite(x0)) { U.uFieldOn.value = 0; return; }
+    if (x1 - x0 >= FIELD_MAX) { x0 = Math.max(x0, cx - (FIELD_MAX >> 1)); x1 = x0 + FIELD_MAX - 1; }
+    if (y1 - y0 >= FIELD_MAX) { y0 = Math.max(y0, cy - (FIELD_MAX >> 1)); y1 = y0 + FIELD_MAX - 1; }
+    const wT = x1 - x0 + 1, hT = y1 - y0 + 1, Wp = wT * T, Hp = hT * T;
+    const data = new Float32Array(Wp * Hp).fill(-2e6);
+    // finest first, coarser ones only into what is still empty
+    tiles.sort((a, b) => b.z - a.z);
+    for (const q of tiles) {
+      const f = 1 << (zt - q.z);                   // texture pixels per tile pixel
+      const gx0 = q.x * T * f - x0 * T, gy0 = q.y * T * f - y0 * T;
+      if (gx0 >= Wp || gy0 >= Hp || gx0 + T * f <= 0 || gy0 + T * f <= 0) continue;
+      const ia = Math.max(0, gx0), ib = Math.min(Wp, gx0 + T * f), ja = Math.max(0, gy0), jb = Math.min(Hp, gy0 + T * f);
+      for (let j = ja; j < jb; j++) {
+        const sr = Math.floor((j - gy0) / f) * T, row = j * Wp;
+        for (let i = ia; i < ib; i++) {
+          if (data[row + i] > -1.5e6) continue;
+          data[row + i] = q.arr[sr + Math.floor((i - gx0) / f)];
+        }
+      }
+    }
+    const old = U.uField.value;
+    const tex = new THREE.DataTexture(data, Wp, Hp, THREE.RedFormat, THREE.FloatType);
+    tex.minFilter = tex.magFilter = THREE.NearestFilter;
+    tex.needsUpdate = true;
+    U.uField.value = tex;
+    if (old && old.image && old.image.width > 1) old.dispose();
+    fieldAt = { x0, y0, wT, hT, n };
+    fieldBox();
+    U.uFieldSize.value.set(Wp, Hp);
+    U.uFieldOn.value = 1;
+  }
+
   function makeRenderer(gl) {
     THREE.ColorManagement.enabled = false;
     const renderer = new THREE.WebGLRenderer({ canvas: S.map.getCanvas(), context: gl, antialias: false });
@@ -1273,16 +1708,31 @@
     const scene = new THREE.Scene();
     const camera = new THREE.Camera();
     const mat = {
-      mesh: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide,
-        polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
+      // vertex colours; with the photo draped (uniform on), roof surfaces
+      // (attribute dr = 1) inside the photo's cover take the photo instead,
+      // shaded lightly by the face so the modelled shape still reads; the
+      // sun's shade (SUN_GLSL) on top of either
+      mesh: new THREE.ShaderMaterial({
+        uniforms: Object.assign({ map: { value: null }, on: { value: 0 }, uvx: { value: new THREE.Vector4(0, 0, 1, 1) } }, sunUniforms()),
+        vertexShader: "attribute vec3 color; attribute float dr; attribute vec2 sunLean; uniform vec4 uvx;" +
+          " varying vec3 vc; varying vec2 vuv; varying float vdr; varying vec3 vSunPos; varying vec2 vSunLean;" +
+          "void main() { vc = color; vdr = dr; vSunPos = position; vSunLean = sunLean;" +
+          " vuv = vec2((position.x - uvx.x) * uvx.z, (uvx.y - position.y) * uvx.w);" +
+          " gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: SUN_GLSL + "uniform sampler2D map; uniform float on; varying vec3 vc; varying vec2 vuv; varying float vdr;" +
+          "void main() { vec3 c = vc;" +
+          " if (on > 0.5 && vdr > 0.5 && vuv.x > 0.0 && vuv.x < 1.0 && vuv.y > 0.0 && vuv.y < 1.0) {" +
+          "  c = texture2D(map, vuv).rgb * (0.62 + 0.42 * vc.g); }" +
+          " gl_FragColor = vec4(c * sunFactor(), 1.0); }",
+        side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
       lines: new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75 }),
-      panels: new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }),
+      panels: sunShaded(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })),
       panelLines: new THREE.LineBasicMaterial({ color: new THREE.Color(...C.panelLine), transparent: true, opacity: 0.8 }),
     };
     // same depths as the main mesh (same polygon offset), drawn after it with
     // the default less-or-equal test, so it paints over its own building only
-    const selMesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ vertexColors: true,
-      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    const selMesh = new THREE.Mesh(new THREE.BufferGeometry(), sunShaded(new THREE.MeshBasicMaterial({ vertexColors: true,
+      side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 })));
     selMesh.renderOrder = 1;
     const sel = new THREE.LineSegments(new THREE.BufferGeometry(),
       new THREE.LineBasicMaterial({ color: new THREE.Color(...C.selectLine), depthTest: false, transparent: true }));
@@ -1309,6 +1759,8 @@
     id: LAYER_ID, type: "custom", renderingMode: "3d",
     onAdd(map, gl) {
       if (!R) R = makeRenderer(gl);
+      drapeEnsure();
+      if (sunNow) setSun(sunNow);
       S.dirty = true;
       merge();
     },
@@ -1321,6 +1773,12 @@
         .scale(new THREE.Vector3(S.O.s, -S.O.s, S.O.s * S.k));
       R.camera.projectionMatrix = m.multiply(l);
       R.mvp = R.camera.projectionMatrix.clone();
+      if (SU && SU.uSunOn.value) {
+        // the eye in model space: clip (0, 0, 1, 0) is the point all view rays share
+        const e = new THREE.Vector4(0, 0, 1, 0).applyMatrix4(R.mvp.clone().invert());
+        if (Math.abs(e.w) > 1e-12) SU.uEye.value.set(e.x / e.w, e.y / e.w, e.z / e.w);
+        fieldBox();
+      }
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
       const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING);
       const rn = R.renderer;
@@ -1457,15 +1915,6 @@
       try { applyToggles(); } catch (e) { HIDE_2D.forEach(id => m.getLayer(id) && m.setLayoutProperty(id, "visibility", "visible")); }
     }
   }
-  const HINT_ON = "3D: each roof face as measured, standing on the ground beside the building. Land and trees from the LiDAR survey.";
-  const HINT_FLAT = "3D: each roof face as measured from LiDAR, standing on the ground beside the building. Ground and trees shown flat.";
-  const HINT_ZOOM = "3D: zoom in to see the buildings.";
-  function updateHint() {
-    const d = document.getElementById("map-3d-hint");
-    if (!d || !S.on) return;
-    const t = S.map.getZoom() < BUILD_MIN_ZOOM && !S.inRange.length ? HINT_ZOOM : S.abs ? HINT_ON : HINT_FLAT;
-    if (d.textContent !== t) d.textContent = t;
-  }
   const ease = t => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
   const GT = "ground-terrain";
   // The ground tiles for this data version: added as a terrain source once,
@@ -1550,15 +1999,16 @@
       if (S.meshes) hide2D(true);
       S.sig = panelSig(); S.selSig = selection().join(",");
       refresh();
+      if (window.SunShadows && SunShadows.refresh) SunShadows.refresh();
       clearInterval(watchTimer);
       watchTimer = setInterval(watch, 250);
-      updateHint();
       const target = opts.pitch != null ? opts.pitch : Math.min(m.getMaxPitch(), 55);
       await animate(1, Math.max(m.getPitch(), target), 1200, ticket);
       return true;
     }
     S.on = false;
     clearInterval(watchTimer);
+    if (window.SunShadows && SunShadows.refresh) SunShadows.refresh();
     const done = await animate(0, opts.keepPitch ? null : 0, 650, ticket);
     if (done && ticket === S.ticket) {
       if (m.getLayer(LAYER_ID)) m.removeLayer(LAYER_ID);
@@ -1583,7 +2033,8 @@
   }
 
   window.Buildings3D = {
-    init, setActive,
+    init, setActive, setDrape, setSun, _FIT: FIT,
+    get drape() { return !!S.drape; },
     get active() { return S.on; },
     // preview.html's applyToggles calls this: the 2D layers it just showed
     // stay hidden while the meshes replace them
@@ -1615,6 +2066,18 @@
       const gs = ringSamples(F.outl, (x, y) => F.outl.some(r => inRings(r, x, y)));
       return [0.05, 0.15, 0.3, 0.5, 0.8].map(q => +percentile(gs, q).toFixed(1));
     },
-    debug(bid) { const r = S.cache.get(bid); return r && { ground: r.ground, zmax: r.zmax, boxes: r.boxes, faces: r.faces, tris: r.tp.length / 9, panels: r.panels.length }; },
+    debug(bid) { const r = S.cache.get(bid); return r && { ground: r.ground, zmax: r.zmax, boxes: r.boxes, faces: r.faces, softFaces: r.softFaces, fit: r.fit, tris: r.tp.length / 9, panels: r.panels.length }; },
+    // "auto" | "faces" | "lidar": what roofs are drawn from (see ROOF_MODE)
+    setRoofMode(m) {
+      if (!/^(auto|faces|lidar)$/.test(m) || m === ROOF_MODE) return ROOF_MODE;
+      ROOF_MODE = m;
+      S.cache.clear(); S.feat.clear(); S.queue = []; S.queued.clear(); S.fresh = [];
+      if (R) dropBatches();
+      if (S.on) refresh();
+      return ROOF_MODE;
+    },
+    get roofMode() { return ROOF_MODE; },
+    // every built roof's distance from the survey, for before/after measures
+    fitAll() { const o = []; S.cache.forEach(r => o.push({ bid: r.bid, n: r.fit.n, mean: r.fit.mean, within05: r.fit.within05, lidar: r.fit.lidarShare })); return o; },
   };
 })();
