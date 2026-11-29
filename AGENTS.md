@@ -377,7 +377,11 @@ figure for the same thing. Code enforces this:
   why each remaining outline is wrong. Fitting each edge of the slid
   outline on its own (`SOLAR_LINE_EDGE_EACH`, off) gains nothing: the edge
   map's crest is 0.5 m or more off the drawn edge on up to 13% of its
-  length (`tools/experiments/outline_crest.py`). `pack`
+  length (`tools/experiments/outline_crest.py`). A reader whose
+  paid-reader roofs do not teach the edge (`SOLAR_LINES_VISION_EDGE=0`)
+  halves that and moves no outline to right (32 of 69 on two folds); the
+  surveyed outline as an input picture (`SOLAR_LINES_SURVEY=1`) gains
+  nothing. Both are off. `pack`
   refuses an archive that holds a held-back roof. Re-pack as a new version
   when the line set, folds or reference faces change, and never overwrite
   a published version.

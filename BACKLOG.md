@@ -708,13 +708,78 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
     **Next: the reader's edge map, not the fitting.** Slide tuning, the
     choice rule and the per-edge fit all end between 77 and 80 outlines
-    right of 167; the survey at its best position gives 92. What moves the
-    outline from here is an edge map that lies on the drawn edge: train the
-    outline channel with a thinner target and a loss on the crest's
-    distance from the drawn edge, and measure it with `outline_crest.py`
-    (13% of seen length 0.5 m or more off, 24% unseen) before any ledger
-    round. The 27 roofs where the survey is larger or smaller need the
+    right of 167; the survey at its best position gives 92. An edge map that
+    lies on the drawn edge looked like the way forward, measured with
+    `outline_crest.py` (13% of seen length 0.5 m or more off, 24% unseen);
+    the runs below tried it and it did not move the outline. The 27 roofs where the survey is larger or smaller need the
     reader's roof map to cut or extend the outline; that is separate.
+
+    **The edge map is learnable; the loss is from seen to unseen (29 Nov).**
+    `outline_crest.py` on fold 0's 35 roofs, read by a reader that trained
+    on them and by one that did not:
+
+    | Fold 0, 35 roofs | Edge seen | Crest 0.5 m+ off | Roofs with a bad edge |
+    | --- | --- | --- | --- |
+    | J trained on them | 95% | 4% | 4 |
+    | J, unseen | 81% | 18% | 11 |
+
+    So the target and the loss are not the fault, and a thinner target or
+    a crest-distance loss would not address the gap. The fold-0 maps of the
+    earlier runs, measured the same way (seen / 0.5 m+ off / roofs): no
+    hand roofs 80% / 26% / 14, half the hand roofs 82% / 15% / 13, any-angle
+    rotation 79% / 12% / 12, RoofVIP 82% / 13% / 11, sharp LiDAR
+    77% / 13% / 11, line direction 83% / 11% / 11, ViT-S 84% / 16% / 14.
+    All sit at 10 to 18% off with 10 to 14 roofs; 35 roofs cannot separate
+    them. More training of the same kind does not move the edge.
+
+    **Two reader runs aimed at the edge, fold 0 (29 Nov).** Both behind
+    switches in `tools/train_roof_lines.py`, off by default, J's schedule
+    (ViT-B/14, 16 epochs, 1,115 training roofs), scored on the same 35
+    unseen roofs with the round's switches and the survey slid:
+
+    | Run | Edge seen | Crest 0.5 m+ off | Bad-edge roofs | Outline right | Edge found / real | Face IoU vs J | Line F vs J |
+    | --- | --- | --- | --- | --- | --- | --- | --- |
+    | J | 81% | 18% | 11 | 13 | 0.847 / 0.842 | | |
+    | U: paid-reader roofs do not teach the edge (`SOLAR_LINES_VISION_EDGE=0`) | 76% | 9% | 10 | 13 | 0.864 / 0.864 | -0.007 [-0.030, +0.015] | -0.006 [-0.044, +0.025] |
+    | V: surveyed outline as a ninth input picture (`SOLAR_LINES_SURVEY=1`, set from `tools/experiments/add_survey_channel.py`) | 80% | 12% | 13 | 12 | 0.830 / 0.822 | -0.011 [-0.023, +0.001] | +0.002 [-0.020, +0.026] |
+
+    - U: the 716 paid-reader roofs teach the edge channel from the rim of
+      the paid reader's faces, which is unchecked (IoU with the survey:
+      median 0.90). Without them the crest lies closer to the drawn edge
+      where the map sees it, and the map sees less. Paired outline change
+      +0.017 found [-0.011, +0.051], +0.023 real [-0.005, +0.058]: a lean,
+      not a gain. Faces and lines unchanged.
+    - V: the reader is given the outline as surveyed, shifted up to 1 m on
+      half the training samples so the photo decides its position. No gain
+      on any measure; its own edge gets 8 outlines right against 13. Giving
+      the shape as an input does not make the reader place it. Stays off.
+
+    **U repeated on fold 1: a cleaner edge map, the same outlines (30 Nov).**
+
+    | Run U against J | Fold 0 (35) | Fold 1 (34) | Both (69) |
+    | --- | --- | --- | --- |
+    | Crest 0.5 m+ off, J to U | 18% to 9% | 9% to 4% | |
+    | Edge seen, J to U | 81% to 76% | 76% to 72% | |
+    | Outline edge found | +0.017 | +0.024 | +0.021 [-0.002, +0.046] |
+    | Outline edge real | +0.023 | +0.027 | +0.025 [+0.003, +0.051] |
+    | Outline right, J to U | 13 to 13 | 19 to 19 | 32 to 32 (4 gained, 4 lost) |
+    | Face IoU | -0.007 | -0.016 | -0.011 [-0.032, +0.006] |
+    | Line F | -0.006 | -0.033 | -0.019 [-0.061, +0.013] |
+
+    The crest error halves on both folds, so the paid-reader edges do pull
+    the edge map off the drawn edge. It does not carry through: outlines
+    right stay at 32 of 69, and faces and lines lean down. J's maps with
+    only the edge channel taken from U score the same as J (edge found
+    +0.001, real +0.004, 30 outlines right against 32). U stays off and
+    the other three folds are not trained.
+
+    **What this rules out.** The crest of the edge map is not what holds
+    the outline back: halving its error moved no outline to right. With
+    the per-edge fit (no gain) and the survey input (no gain) that closes
+    the "better edge map" line. What is left from `outline_causes.py` is
+    the surveyed shape itself: the 27 roofs where it is larger or smaller
+    than the drawn roof, which need the reader's roof map to cut or extend
+    it.
   - `scikit-image` was in no requirements file though `src/line_graph.py`,
     `src/face_regions.py` and the ledger import it; added to
     `requirements.txt`. The lock still lacks it (and torch): freeze both
