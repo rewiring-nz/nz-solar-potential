@@ -365,7 +365,12 @@ figure for the same thing. Code enforces this:
   `tools/roof_ledger.py ceiling` scores the maps-to-faces step on the drawn
   lines themselves (51 of 99). A drawn face flagged as never able to take a
   panel (balcony, canopy, wall) is not roof: the ledger leaves it out, as
-  `tools/line_targets.py` does (`ROOF100_USABLE_ONLY=0` for the old rule). `pack`
+  `tools/line_targets.py` does (`ROOF100_USABLE_ONLY=0` for the old rule).
+  A round on the slid surveyed outline (`ROOF100_EDGE=regions_fit`) reads
+  `data/regions/*/building_outlines.geojson`, else
+  `data/line_set/survey_outlines.geojson` (written by `roof_benchmark.py
+  survey` where the regions are; in the `core` part, not in v1), and stops
+  when it has neither. `pack`
   refuses an archive that holds a held-back roof. Re-pack as a new version
   when the line set, folds or reference faces change, and never overwrite
   a published version.

@@ -572,11 +572,38 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     yardstick. To settle: which rule is meant (a canopy is not roof, or it
     is a face), then re-export the tiles from the current labels and
     re-pack the benchmark as a new version.
-  - **The public benchmark cannot reproduce round 2**: `regions_fit` reads
-    the surveyed outlines from `data/regions/*/building_outlines.geojson`,
-    which the archives do not hold. Next pack (a new version, never over
-    v1): add the 168 roofs' surveyed outlines as one small file and have
-    `tools/experiments/roof_compare.py` read it.
+  - **Round 2 on the 99-roof rule: NOT yet run; the re-pack is waiting
+    (29 Nov).** `regions_fit` reads the surveyed outlines from
+    `data/regions/*/building_outlines.geojson`, which benchmark v1 does not
+    hold. The code side is done: `tools/roof_benchmark.py survey` writes the
+    168 line-set roofs' outlines (never a held-back roof) to
+    `data/line_set/survey_outlines.geojson` (EPSG:2193, `building_id`),
+    `roof_compare.py`'s `survey()` reads that file when `data/regions` is
+    absent, the file is in the `core` part, and `pack` checks its ids
+    against the held-back roofs. `regions_fit` now stops with a message
+    when it finds no surveyed outline; before, it scored every roof with
+    the reader's own edge, so a `regions_fit` round run without
+    `data/regions` was a `regions_own` round under another name.
+    **Waiting on the owner, on the machine that holds `data/regions`:**
+    `python tools/roof_benchmark.py survey`, then `pack` and publish as a
+    new version (bump `VERSION`; never over v1).
+    **Why it was not run here:** the second cloud session also had no
+    `data/regions` (the Mac's folders were not offered to it), and the
+    LINZ key saved on the cloud environment is rejected by LINZ (WFS,
+    query and export all refuse it), so the outlines could not be fetched
+    either. The published map tiles were not used as a stand-in: their
+    outlines are already slid by `outline_fit` and cut to tile precision,
+    and the question is what the surveyed outline does.
+    **Still to do, in order, once the file exists:** (1) `SOLAR_LINE_STRAIGHT=1
+    SOLAR_LINE_PLANES=1 SOLAR_LINE_EDGE_FIT=1 SOLAR_ST_KEEP_EDGE=1
+    ROOF100_EDGE=regions_fit tools/roof_ledger.py round r2_new
+    data/line_set/heldout_J`, and `regions_own` as the control; (2) on the
+    slid outline, `SOLAR_LINE_OUTLINE_SNAP_MOVE=4`,
+    `SOLAR_LINE_SEED_ENCLOSED=0.5`, `SOLAR_LINE_RIM=6` singly and together,
+    paired on all unseen roofs (`roof_compare.py score ... regions_fit`,
+    `compare`); (3) the roofs whose outline is still wrong, by cause:
+    survey outline the wrong shape, slid to the wrong place, or the
+    reader's edge kept by `best_edge` when the survey one was right.
   - `scikit-image` was in no requirements file though `src/line_graph.py`,
     `src/face_regions.py` and the ledger import it; added to
     `requirements.txt`. The lock still lacks it (and torch): freeze both

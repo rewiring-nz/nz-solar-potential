@@ -5,6 +5,7 @@ VM, the private bucket or a LINZ key.
 
     python tools/roof_benchmark.py fetch                 # core + baseline (~190 MB)
     python tools/roof_benchmark.py fetch --training      # also the training readings (~540 MB)
+    python tools/roof_benchmark.py survey                # maintainer: the roofs' surveyed outlines, from data/regions
     python tools/roof_benchmark.py pack <out dir>        # maintainer: write the archives
 
 WHAT IT HOLDS. Every hand-drawn roof in the line set (168, all 100 of
@@ -12,6 +13,10 @@ data/roof100.json among them) as data/line_set/typed_sharp/hand/<id>.npz:
 a 384 px tile of the map's photo with LiDAR channels, the training targets
 and the tile's frame. Also the five folds the reader is trained and scored
 on, the faces rebuilt from the drawn lines that the ledger scores against,
+the roofs' surveyed outlines (LINZ building outlines, EPSG:2193, in
+data/line_set/survey_outlines.geojson; written by `survey`, in the archives
+from the version after v1) so a round with the slid surveyed outline
+(ROOF100_EDGE=regions_fit) needs no data/regions,
 and the current reader's maps for each roof as read by the fold model that
 never saw it (data/line_set/heldout_J). With those, `tools/roof_ledger.py
 round` reproduces the ledger's round 0 exactly (13 of 99 right; outline
@@ -49,7 +54,8 @@ PARTS = {
     "core": {
         "about": "the hand-drawn roofs as tiles, the folds and the faces the ledger scores against",
         "paths": [f"{LS}/typed_sharp/hand", f"{LS}/folds.json",
-                  f"{LS}/faces_joined_side.json", f"{LS}/faces_joined_side_unused_m.json"],
+                  f"{LS}/faces_joined_side.json", f"{LS}/faces_joined_side_unused_m.json",
+                  f"{LS}/survey_outlines.geojson"],
     },
     "baseline": {
         "about": "the current reader's maps of each drawn roof, read by the fold model that never saw it",
@@ -106,6 +112,44 @@ def roof_ids(paths):
     return ids
 
 
+SURVEY = f"{LS}/survey_outlines.geojson"
+
+
+def survey_ids(path):
+    """Building ids in a surveyed-outlines file."""
+    return {str(f["properties"]["building_id"]) for f in json.loads(Path(path).read_text())["features"]}
+
+
+def write_survey(region_files, ids, held, out):
+    """The surveyed outline of each wanted roof, as the region files hold it
+    (EPSG:2193, no shift applied), in one small file. A roof in two regions is
+    taken from the first file in name order. Held-back roofs are never written."""
+    want = set(ids) - set(held)
+    got = {}
+    for g in sorted(region_files):
+        for ft in json.loads(Path(g).read_text())["features"]:
+            p = ft["properties"]
+            k = str(p.get("building_id") or p.get("id") or ft.get("id"))
+            if k in want and k not in got:
+                got[k] = {"type": "Feature", "properties": {"building_id": int(k)}, "geometry": ft["geometry"]}
+    Path(out).write_text(json.dumps({
+        "type": "FeatureCollection",
+        "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2193"}},
+        "features": [got[k] for k in sorted(got, key=int)]}))
+    return sorted(want - set(got), key=int)
+
+
+def cmd_survey(a):
+    files = list((ROOT / "data/regions").glob("*/building_outlines.geojson"))
+    if not files:
+        sys.exit("no data/regions/*/building_outlines.geojson here: run this where the regions were built")
+    ids = roof_ids([f"{LS}/typed_sharp/hand"])
+    missing = write_survey(files, ids, holdout_ids(), ROOT / SURVEY)
+    print(f"{len(ids) - len(missing)} of {len(ids)} outlines -> {SURVEY}")
+    if missing:
+        print(f"no surveyed outline found for: {', '.join(missing)}")
+
+
 def cmd_pack(a):
     out = Path(a.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
@@ -114,8 +158,11 @@ def cmd_pack(a):
     for name, part in PARTS.items():
         missing = [p for p in part["paths"] if not (ROOT / p).exists()]
         if missing:
-            sys.exit(f"{name}: missing {', '.join(missing)}")
+            sys.exit(f"{name}: missing {', '.join(missing)}"
+                     + (" (write it with `roof_benchmark.py survey`)" if SURVEY in missing else ""))
         ids = roof_ids(part["paths"])
+        if SURVEY in part["paths"]:
+            ids |= survey_ids(ROOT / SURVEY)
         if ids & held:
             sys.exit(f"{name}: holds held-back roofs {sorted(ids & held)[:5]}; refusing to pack")
         arc = out / f"{name}.tar.gz"
@@ -193,6 +240,8 @@ def main():
     f.add_argument("--training", action="store_true", help="also the training readings (~540 MB)")
     f.add_argument("--base-url", default=BASE_URL)
     f.set_defaults(fn=cmd_fetch)
+    v = sub.add_parser("survey", help="maintainer: write the line-set roofs' surveyed outlines from data/regions")
+    v.set_defaults(fn=cmd_survey)
     p = sub.add_parser("pack", help="maintainer: write the archives, manifest and README")
     p.add_argument("out")
     p.set_defaults(fn=cmd_pack)

@@ -41,5 +41,19 @@ class SafeExtractTests(unittest.TestCase):
                 self.assertTrue(p.startswith(RB.LS), p)
 
 
+class SurveyOutlineTests(unittest.TestCase):
+    def test_wanted_roofs_written_and_held_back_left_out(self):
+        import json
+        sq = {"type": "Polygon", "coordinates": [[[0, 0], [1, 0], [1, 1], [0, 0]]]}
+        feats = lambda ids: {"features": [{"type": "Feature", "properties": {"building_id": i}, "geometry": sq} for i in ids]}
+        with tempfile.TemporaryDirectory() as d:
+            a, b, out = Path(d) / "a.geojson", Path(d) / "b.geojson", Path(d) / "out.geojson"
+            a.write_text(json.dumps(feats([1, 2, 9]))); b.write_text(json.dumps(feats([2, 3])))
+            missing = RB.write_survey([b, a], {"1", "2", "3", "4", "9"}, {"9"}, out)
+            self.assertEqual(missing, ["4"])
+            self.assertEqual(RB.survey_ids(out), {"1", "2", "3"})
+            self.assertEqual(len(json.loads(out.read_text())["features"]), 3)
+
+
 if __name__ == "__main__":
     unittest.main()

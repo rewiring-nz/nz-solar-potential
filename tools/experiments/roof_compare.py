@@ -51,11 +51,17 @@ def score(maps_dir, method, out):
     def survey():
         if not _survey:
             from shapely.geometry import shape
-            for g in glob.glob('data/regions/*/building_outlines.geojson'):
+            # the build's own region files where they exist; else the benchmark's copy of the 168 line-set
+            # roofs' surveyed outlines (LINZ layer 101290, EPSG:2193), which needs no data/regions
+            for g in glob.glob('data/regions/*/building_outlines.geojson') or glob.glob('data/line_set/survey_outlines.geojson'):
                 for ft in json.load(open(g))['features']:
                     k = str(ft['properties'].get('building_id') or ft['properties'].get('id') or ft.get('id'))
                     if k in labels:
                         _survey.setdefault(k, shape(ft['geometry']))
+            if not _survey:
+                # without them regions_fit is silently regions_own (every roof keeps the reader's edge)
+                sys.exit('regions_fit needs the surveyed outlines: data/regions/*/building_outlines.geojson, or '
+                         'data/line_set/survey_outlines.geojson (tools/roof_benchmark.py survey)')
         return _survey
     rows = {}
     for f in sorted(glob.glob(f'{maps_dir}/*.npz')):

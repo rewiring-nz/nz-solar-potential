@@ -60,6 +60,13 @@ SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round baseline data/line_set/h
 # expect: all 99 right 13, outline 31, lines 38, faces 24
 ```
 
+A round with the surveyed outline slid onto the reader's edge
+(`ROOF100_EDGE=regions_fit`) needs the surveyed outlines:
+`data/regions/*/building_outlines.geojson`, or
+`data/line_set/survey_outlines.geojson`, which a maintainer writes with
+`python tools/roof_benchmark.py survey` and which is not in benchmark v1.
+Without either the round stops and says so.
+
 `python tools/roof_ledger.py ceiling <label>` runs the same round on the
 drawn lines themselves, fed in as a perfect reading (51 of 99 with
 `SOLAR_LINE_STRAIGHT=1`). A roof wrong there is lost by the maps-to-faces
