@@ -3,6 +3,7 @@
     python tools/publish_served.py 42              # -> gs://solar-potential-map-tiles/v42/data/
     python tools/publish_served.py 42 --public     # ...and grant public read (idempotent)
     python tools/publish_served.py 42 --keep 3     # ...and delete all but the newest 3 versions
+                                                   #    and every milestone (a multiple of MILESTONE_EVERY)
     python tools/publish_served.py --list          # what the bucket holds
 
 Then in site-config.js:  dataBase: "https://storage.googleapis.com/solar-potential-map-tiles/v42/",
@@ -16,6 +17,12 @@ a client ends up reading the header of one build and the tiles of another.
 A new version is a new folder, never changed after upload -- so its files are
 served with a year-long cache -- and rolling back is pointing site-config.js
 at an older folder. --keep holds the newest N for exactly that.
+
+WHY MILESTONES. The newest three reach back only a few days when versions
+ship daily, too short to undo a direction that turns out wrong after a week
+or two. Every version that is a multiple of MILESTONE_EVERY is never pruned,
+so a revert can go back to v85, v80, ... A version is about 1 GB (v90:
+1.01 GB), about US$0.02 a month in Standard storage.
 
 WHY A SEPARATE BUCKET. gs://solar-potential-map-data holds models and build inputs
 and must stay private. gs://solar-potential-map-tiles holds only what the page
@@ -129,14 +136,21 @@ def site_versions():
             + re.findall(r'dataBase:\s*"[^"]*/v(\d+)/', cfg)}
 
 
+MILESTONE_EVERY = 5
+
+
+def to_prune(vs, keep, protect=()):
+    """Versions to delete: all but the newest `keep`, never one in `protect`
+    and never a milestone (a multiple of MILESTONE_EVERY)."""
+    vs = sorted(vs)
+    old = vs[:-keep] if keep > 0 else []
+    return [v for v in old if v not in set(protect) and v % MILESTONE_EVERY]
+
+
 def prune(keep, protect=()):
-    """Delete all but the newest `keep` versions, never one in `protect` or
-    one site-config.js points at."""
-    protect = set(protect) | site_versions()
-    vs = versions()
-    for v in vs[:-keep] if keep > 0 else []:
-        if v in protect:
-            continue
+    """Delete all but the newest `keep` versions, never one in `protect`, one
+    site-config.js points at, or a milestone."""
+    for v in to_prune(versions(), keep, set(protect) | site_versions()):
         _run(["gcloud", "storage", "rm", "-r", "-q", f"{BUCKET}/v{v}/"])
         print(f"  deleted v{v}")
 

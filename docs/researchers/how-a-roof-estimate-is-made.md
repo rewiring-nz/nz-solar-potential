@@ -376,7 +376,7 @@ Lists every building that lost all its panels, dropped more than 30% (and 20 pan
 
 ### Publish
 
-The data goes to a new version folder (v<N>) in a Google Cloud Storage bucket; the newest three are kept. The site is on GitHub Pages, and site-config.js points it at the current version. Rolling back is pointing it at an older folder.
+The data goes to a new version folder (v<N>) in a Google Cloud Storage bucket; the newest three are kept, and every fifth version (v85, v90, ...) is kept for good. The site is on GitHub Pages, and site-config.js points it at the current version. Rolling back is pointing it at an older folder.
 
 **Source:** `tools/deploy_from_vm.sh · tools/publish_served.py · site-config.js`
 

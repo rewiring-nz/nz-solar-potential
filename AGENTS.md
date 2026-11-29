@@ -298,7 +298,7 @@ figure for the same thing. Code enforces this:
 - **Publish through the deploy gate.** `tools/deploy_from_vm.sh` pulls the
   VM's served set and runs `tools/predeploy_check.py` against the live
   build. `--push` publishes a new version folder to
-  `gs://solar-potential-map-tiles/v<N>/`, keeps the newest three, never
+  `gs://solar-potential-map-tiles/v<N>/`, keeps the newest three and every fifth version (v85, v90, ...), never
   overwrites or prunes the served version, and commits only the
   `site-config.js` switch. `--push-reviewed "<why>"` publishes past a gate
   whose list has been rendered and judged. Roll back by pointing

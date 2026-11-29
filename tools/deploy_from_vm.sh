@@ -71,7 +71,7 @@ fi
 
 if [ $PUSH -eq 1 ]; then
   # THE DATA GOES TO THE TILES BUCKET, NOT TO GIT (tools/publish_served.py).
-  # A new version folder, the site pointed at it, the newest three kept so
+  # A new version folder, the site pointed at it, the newest three (and every fifth, publish_served.MILESTONE_EVERY) kept so
   # any of them is a one-line rollback. Git gets only the site-config switch.
   v=$(grep -oE 'dataVersion: "[0-9]+"' site-config.js | grep -oE '[0-9]+'); nv=$((v+1))
   $PY tools/publish_served.py "$nv" --keep 3 --protect "$v" || { echo "PUBLISH FAILED -- site unchanged"; exit 1; }
