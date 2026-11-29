@@ -14,10 +14,12 @@ Usage (JSON on stdout):
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -180,6 +182,69 @@ def _national_dsm_view(request: dict) -> dict:
     return result
 
 
+def _metadata_readers(data: Path):
+    """Persisted public STAC metadata for estimates; never stores credentials."""
+    from src.raster_acquisition_plan import _read_json, discover_assets
+
+    root = Path(data) / "pipeline_web" / "cache"
+    metadata_dir = root / "raster-metadata"
+    metadata_dir.mkdir(parents=True, exist_ok=True)
+    ttl = 7 * 86400
+
+    def atomic(path: Path, value: dict) -> None:
+        temporary = path.with_suffix(".tmp")
+        temporary.write_text(json.dumps(value, separators=(",", ":")), encoding="utf-8")
+        temporary.replace(path)
+
+    def cached_json(url: str) -> dict:
+        path = metadata_dir / (hashlib.sha256(url.encode()).hexdigest() + ".json")
+        try:
+            cached = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            cached = None
+        fresh = (isinstance(cached, dict) and cached.get("url") == url
+                 and isinstance(cached.get("document"), dict)
+                 and isinstance(cached.get("fetched_at"), (int, float))
+                 and time.time() - cached["fetched_at"] < ttl)
+        if fresh:
+            return cached["document"]
+        try:
+            document = _read_json(url)
+            atomic(path, {"url": url, "fetched_at": time.time(), "document": document})
+            return document
+        except Exception:
+            if isinstance(cached, dict) and isinstance(cached.get("document"), dict):
+                return cached["document"]
+            raise
+
+    def cached_assets(source, footprints: list[list[float]]) -> list[dict]:
+        identity = [source.collection_url, source.asset_key,
+                    source.expected_collection_id]
+        stale = None
+        if source.collection_url.endswith("/dsm_1m/2193/collection.json"):
+            path = root / "national_dsm_tiles.json"
+            try:
+                cached = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                cached = None
+            if (isinstance(cached, dict) and cached.get("source") == identity
+                    and isinstance(cached.get("assets"), list)
+                    and isinstance(cached.get("checked_at"), (int, float))):
+                stale = cached["assets"]
+                if time.time() - cached["checked_at"] < ttl:
+                    return stale
+        try:
+            return discover_assets(source, get_json=cached_json,
+                                   **({"footprints": footprints}
+                                      if source.index_layer is not None else {}))
+        except Exception:
+            if stale is not None:
+                return stale
+            raise
+
+    return cached_json, cached_assets
+
+
 def _imagery_survey_preview(request: dict) -> dict:
     """Compare survey footprints with estimated area bounds in a child process."""
     from src.imagery_survey_index import cached_index, ranked_for_bounds
@@ -197,9 +262,9 @@ def _imagery_survey_preview(request: dict) -> dict:
     return {"regions": result}
 
 
-def _select_native_imagery(request: dict, rows: dict, mappings: list) -> list[dict]:
+def _select_native_imagery(request: dict, rows: dict, mappings: list,
+                           get_json) -> list[dict]:
     from src.imagery_survey_index import cached_index, collection_url, ranked_for_bounds
-    from src.raster_acquisition_plan import _read_json
     from src.raster_source_selection import LayerMapping
     from src.fetch_regions import acquisition_footprints
 
@@ -246,7 +311,7 @@ def _select_native_imagery(request: dict, rows: dict, mappings: list) -> list[di
                     raise LookupError("Selected imagery survey has no supported public tile source") from None
                 continue
             if url not in collections:
-                collections[url] = _read_json(url)
+                collections[url] = get_json(url)
             collection = collections[url]
             identifier = collection.get("id")
             if not isinstance(identifier, str) or not identifier:
@@ -266,6 +331,7 @@ def _raster_plan(request: dict) -> dict:
     from src.region_ids import validate
 
     data = Path(request["data"])
+    get_json, get_assets = _metadata_readers(data)
     mappings_path = os.environ.get("SOLAR_RASTER_SOURCE_MAPPINGS")
     if not mappings_path and request.get("national_default") is True:
         mappings_path = str(ROOT / "tools" / "national-dsm-mapping.json")
@@ -281,7 +347,7 @@ def _raster_plan(request: dict) -> dict:
         rows[region] = row
     imagery_selections = []
     if request.get("native_imagery") is True and request["include_imagery"]:
-        imagery_selections = _select_native_imagery(request, rows, mappings)
+        imagery_selections = _select_native_imagery(request, rows, mappings, get_json)
     try:
         result = plan_regions(
             list(rows), mappings=mappings, include_imagery=request["include_imagery"],
@@ -290,7 +356,7 @@ def _raster_plan(request: dict) -> dict:
             survey_for=lambda bbox, region: {
                 "name": rows[region]["survey"], "elevation": rows[region]["elevation"],
                 **rows[region]["source_layers"],
-            })
+            }, get_json=get_json, get_assets=get_assets)
     except OSError as exc:
         raise LookupError("Raster metadata could not be fetched; check network access and "
                           "the configured collection.") from exc

@@ -171,20 +171,28 @@ def test_grid_cells_are_clipped_to_the_locality_and_configurable():
 
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         fake = FakeLocality()
-        fc = GP.grid_cells(region, 2338, KEY, fake, grid_size=3)
+        fc = GP.grid_cells(region, 2338, KEY, fake, grid_size=3, data=Path(tmp))
         assert fc["grid_size"] == 3
         assert len(fc["features"]) == 9
         assert fc["features"][0]["properties"]["grid_id"] == "r01c01"
         assert fc["features"][4]["geometry"]["type"] == "Polygon"
         assert len(fake.calls) == 1
+        cached_parent = {"type": "Feature", "properties": {
+            "region_id": region, "linz_id": 2338, "name": "Sunshine Bay"},
+            "geometry": parent["geometry"]}
+        write_json_atomic(web_dir(Path(tmp)) / "cache" / "localities" / "2338.geojson",
+                          cached_parent)
+        cached_fc = GP.grid_cells(region, 2338, KEY, fake, grid_size=3, data=Path(tmp))
+        assert len(cached_fc["features"]) == 9
+        assert len(fake.calls) == 1, "cached locality geometry should avoid WFS"
         try:
-            GP.grid_cells(region, 2338, KEY, fake, grid_size=11)
+            GP.grid_cells(region, 2338, KEY, fake, grid_size=11, data=Path(tmp))
         except LP.LocalityError as exc:
             assert exc.status == 400
         else:
             raise AssertionError("out-of-range grid size accepted")
         try:
-            GP.grid_cells("not/a/locality", 2338, KEY, fake)
+            GP.grid_cells("not/a/locality", 2338, KEY, fake, data=Path(tmp))
         except LP.LocalityError as exc:
             assert exc.status == 400
         else:
@@ -696,7 +704,9 @@ def test_mapped_batch_estimate_is_unique_inspected_and_blocked_from_execution():
         }
 
         def offline_plan(*args, **kwargs):
-            return plan_regions(*args, **kwargs, get_json=docs.__getitem__)
+            kwargs.pop("get_assets", None)
+            kwargs["get_json"] = docs.__getitem__
+            return plan_regions(*args, **kwargs)
 
         capture_state = {"area1": "intersects"}
 
@@ -813,7 +823,9 @@ def test_web_default_plans_national_tiles_and_blocks_unverified_mosaic():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp, patch.dict(os.environ, {}, clear=True):
         data = Path(tmp).resolve()
         def offline_plan(*args, **kwargs):
-            return plan_regions(*args, **kwargs, get_json=docs.__getitem__)
+            kwargs.pop("get_assets", None)
+            kwargs["get_json"] = docs.__getitem__
+            return plan_regions(*args, **kwargs)
         def worker(args, input_text=None, **kwargs):
             request = json.loads(input_text)
             assert request["national_default"] is True
@@ -878,9 +890,12 @@ def test_web_default_uses_head_size_for_national_tile_admission_estimate():
     response.headers = {"Content-Length": "1198655802"}
     row = {"region": "area", "bbox": bbox, "survey": "survey", "elevation": "lidar",
            "source_layers": {"dsm_layer": 101, "raster_dsm_layer": 122082}}
+    def offline_plan(*args, **kwargs):
+        kwargs.pop("get_assets", None)
+        kwargs["get_json"] = docs.__getitem__
+        return plan_regions(*args, **kwargs)
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp, patch.dict(os.environ, {}, clear=True), \
-            patch("src.raster_region_plan.plan_regions",
-                  side_effect=lambda *args, **kwargs: plan_regions(*args, **kwargs, get_json=docs.__getitem__)), \
+            patch("src.raster_region_plan.plan_regions", side_effect=offline_plan), \
             patch("src.raster_acquisition_plan.urllib.request.urlopen", return_value=response) as opened:
         plan = geo_worker._raster_plan({"data": tmp, "regions": [row], "include_imagery": False,
                                         "national_default": True})

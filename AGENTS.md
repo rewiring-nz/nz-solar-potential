@@ -479,7 +479,12 @@ figure for the same thing. Code enforces this:
   grid selections read an already-cached council GeoPackage without a network
   version check; uncached councils fall back to WFS. WFS is also the explicit
   source with `SOLAR_OUTLINE_SOURCE=wfs`, or the build fallback after an export
-  failure, recorded in `locality.json` `outline_source`.
+  failure, recorded in `locality.json` `outline_source`. Grid creation prefers
+  the locally cached locality polygon. Raster planning persists public STAC
+  documents under `data/pipeline_web/cache/raster-metadata/` and reuses the
+  cached national DSM asset inventory, so WFS/STAC are not repeated on every
+  estimate. WFS remains a first-use fallback for uncached boundaries and
+  council exports, not the steady-state estimate path.
 - LINZ WFS fetches use WFS 1.0.0 with `typeName` and `maxFeatures`; 2.0.0
   returned empty results.
 - Regional DSM, DEM, LiDAR-index and aerial-photo layers are discovered from

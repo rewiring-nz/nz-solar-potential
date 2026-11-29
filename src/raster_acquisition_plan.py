@@ -176,6 +176,7 @@ def plan_assets(
     source: RasterSource,
     footprints: Mapping[str, list[tuple[float, float, float, float]]],
     *, get_json: Callable[[str], dict] = _read_json,
+    get_assets: Callable[[RasterSource, list[list[float]]], list[dict]] | None = None,
 ) -> dict:
     """Plan intersecting item assets for individual regions, deduplicated."""
     regions = {}
@@ -185,11 +186,12 @@ def plan_assets(
         regions[name] = [box(*_bounds(bounds, f"{name} footprint")) for bounds in boxes]
     if not regions:
         raise ValueError("At least one region is required")
-    assets = discover_assets(source, get_json=get_json,
-                             **({"footprints": [list(geometry.bounds)
-                                                for geometries in regions.values()
-                                                for geometry in geometries]}
-                                if source.index_layer is not None else {}))
+    footprints = [list(geometry.bounds) for geometries in regions.values()
+                  for geometry in geometries]
+    assets = (get_assets(source, footprints) if get_assets is not None else
+              discover_assets(source, get_json=get_json,
+                             **({"footprints": footprints}
+                                if source.index_layer is not None else {})))
     selected = []
     for asset in assets:
         extent = box(*asset["bbox_wgs84"])
@@ -307,6 +309,7 @@ def describe_requests(requests: list[RasterRequest]) -> dict:
 
 def plan_batch(
     requests: list[RasterRequest], *, get_json: Callable[[str], dict] = _read_json,
+    get_assets: Callable[[RasterSource, list[list[float]]], list[dict]] | None = None,
 ) -> dict:
     """Plan a batch of selected area/role inputs without downloading rasters.
 
@@ -325,7 +328,7 @@ def plan_batch(
         by_region: dict[str, list[tuple[float, float, float, float]]] = {}
         for request in source_requests:
             by_region.setdefault(request.region, []).extend(request.footprints)
-        planned = plan_assets(source, by_region, get_json=get_json)
+        planned = plan_assets(source, by_region, get_json=get_json, get_assets=get_assets)
         if source.collection_url == NATIONAL_DSM_COLLECTION:
             collection = get_json(source.collection_url)
             if (source.expected_collection_id is not None

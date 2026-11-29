@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 
-from src.raster_acquisition_plan import _bounds, plan_batch
+from src.raster_acquisition_plan import RasterSource, _bounds, plan_batch
 from src.raster_source_selection import LayerMapping, survey_requests
 from src.region_ids import validate
 
@@ -15,7 +15,8 @@ def plan_regions(regions: list[str], *, mappings: list[LayerMapping],
                  bbox_for: Callable | None = None,
                  footprints_for: Callable | None = None,
                  survey_for: Callable | None = None,
-                 get_json: Callable | None = None) -> dict:
+                 get_json: Callable | None = None,
+                 get_assets: Callable[[RasterSource, list[list[float]]], list[dict]] | None = None) -> dict:
     """Snapshot selected inputs and plan their native assets without downloading them.
 
     The region must already have enough local metadata to resolve its bbox and
@@ -66,7 +67,12 @@ def plan_regions(regions: list[str], *, mappings: list[LayerMapping],
                            "inputs": selected["inputs"]})
     if requests:
         metadata_checked_at = time.time()
-        plan = plan_batch(requests, **({"get_json": get_json} if get_json is not None else {}))
+        options = {}
+        if get_json is not None:
+            options["get_json"] = get_json
+        if get_assets is not None:
+            options["get_assets"] = get_assets
+        plan = plan_batch(requests, **options)
         if any(request.source is not None for request in requests):
             plan["metadata_checked_at"] = metadata_checked_at
     else:

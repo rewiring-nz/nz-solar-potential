@@ -4,13 +4,14 @@ from __future__ import annotations
 
 from src import localities as L
 from tools.pipeline_webui import locality_proxy as LP
+from tools.pipeline_webui.common import DATA, read_json, web_dir
 
 MIN_GRID_SIZE = 2
 MAX_GRID_SIZE = 10
 
 
 def grid_cells(region: str, linz_id: int, api_key: str,
-               http_get=None, grid_size: int = 4) -> dict:
+               http_get=None, grid_size: int = 4, data=DATA) -> dict:
     """Return a selectable grid clipped to one LINZ locality."""
     try:
         region = L.validate(region)
@@ -25,12 +26,19 @@ def grid_cells(region: str, linz_id: int, api_key: str,
             f"grid size must be from {MIN_GRID_SIZE}x{MIN_GRID_SIZE} to "
             f"{MAX_GRID_SIZE}x{MAX_GRID_SIZE}", 400)
 
-    parent = LP._wfs(api_key, f"id = {linz_id}", L.LOCALITY_FIELDS, http_get, geometry=True)
-    matching = [f for f in parent if int((f.get("properties") or {}).get("id") or 0) == linz_id]
+    cached = read_json(web_dir(data) / "cache" / "localities" / f"{linz_id}.geojson")
+    if (isinstance(cached, dict) and cached.get("geometry")
+            and str((cached.get("properties") or {}).get("region_id") or "") == region):
+        parent = [cached]
+    else:
+        parent = LP._wfs(api_key, f"id = {linz_id}", L.LOCALITY_FIELDS, http_get, geometry=True)
+    matching = [f for f in parent if int((f.get("properties") or {}).get("id") or
+                                      (f.get("properties") or {}).get("linz_id") or 0) == linz_id]
     if not matching:
         raise LP.LocalityError("the locality selection no longer matches LINZ; select it again", 409)
     props = matching[0]["properties"]
-    if region not in {L.region_id(props), L.region_id(props, with_id=True)}:
+    if (str(props.get("region_id") or "") != region
+            and region not in {L.region_id(props), L.region_id(props, with_id=True)}):
         raise LP.LocalityError("the locality region and LINZ id do not match", 400)
     geometry = matching[0].get("geometry")
     if not geometry:

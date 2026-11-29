@@ -369,7 +369,8 @@ class WebHandler(RangeHandler):
             region = (query.get("region") or [""])[0]
             linz_id = (query.get("linz_id") or [""])[0]
             grid_size = (query.get("grid_size") or ["4"])[0]
-            return 200, GP.grid_cells(region, linz_id, app.api_key(), app.http_get, grid_size)
+            return 200, GP.grid_cells(region, linz_id, app.api_key(), app.http_get,
+                                      grid_size, app.data)
         if head == "estimate":
             if method == "POST" and len(parts) == 1:
                 estimate_id = app.estimates.start(

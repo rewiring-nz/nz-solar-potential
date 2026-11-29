@@ -288,11 +288,18 @@ AI referee, start unticked every time the dialog opens, whatever was chosen
 before; the estimate shows their upper cost when ticked.
 
 Building counts and outline extents use an existing council GeoPackage under
-`data/sources/linz/layer-101290/` when one is cached. This local spatial read
-avoids the slow full-feature WFS request for the estimate; a missing council
-cache falls back to LINZ WFS. The estimate still checks raster metadata and
-cache state, so a fast outline count does not mean the rest of the estimate is
-network-free.
+`data/sources/linz/layer-101290/` when one is cached. Selectable locality
+boundaries use their local map-cache copy, and native raster STAC documents
+are cached under `data/pipeline_web/cache/raster-metadata/`. The national DSM
+asset inventory is reused from `national_dsm_tiles.json` as well. These local
+reads avoid repeated LINZ WFS and public S3 metadata requests. Missing
+building-outline or boundary caches still fall back to LINZ WFS; that fallback
+is retained for a first-use area, not used as the steady-state estimate path.
+
+The estimate checks more than buildings: imagery survey selection, raster
+capture metadata, individual tile sizes and cache state. The UI's planning
+message reports those phases instead of attributing the whole wait to a
+building count.
 
 ### Grid cells
 
