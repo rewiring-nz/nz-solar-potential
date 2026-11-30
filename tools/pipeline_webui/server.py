@@ -378,6 +378,7 @@ class WebHandler(RangeHandler):
                     selection=body.get("selection"),
                     include_imagery=body.get("include_imagery", True),
                     paid_referee=body.get("paid_referee", False),
+                    existing_raster_policy=body.get("existing_raster_policy", "reuse_valid"),
                     imagery_choices=body.get("imagery_choices"))
                 return 202, {"estimate_id": estimate_id, "status": "pending"}
             if method == "GET" and len(parts) == 2:

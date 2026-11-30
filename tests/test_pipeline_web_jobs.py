@@ -149,14 +149,28 @@ def test_parallel_batch_uses_selected_workers_and_combines_once():
         assert len(items) == 3 and all(item["target"] == "local" for item in items)
 
 
-def test_single_region_success_needs_no_extra_combine():
+def test_grid_batch_final_job_combines_all_submitted_cells():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _manager(Path(tmp))
+        cells = [f"district/town/area/grid-{i:016x}" for i in range(1, 4)]
+        jobs = [_wait(m, job_id) for job_id in m.start_batch(_estimate(*cells))]
+        assert all(job["status"] == "succeeded" for job in jobs)
+        assert jobs[-1]["final_combine"]["regions"] == cells
+
+
+def test_single_region_success_is_combined_by_coordinator():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        commands = []
+        original = m.command_builder
+        m.command_builder = lambda *args: commands.append(original(*args)) or commands[-1]
         est = _estimate("a")
         est["options"]["paid_referee"] = True
         job = _wait(m, m.start(est, paid_referee=True))
         assert job["status"] == "succeeded" and job["progress"] == 1.0 and job["eta_s"] == 0
-        assert job["final_combine"]["status"] == "not needed"
+        assert job["final_combine"]["status"] == "succeeded"
+        assert job["final_combine"]["regions"] == ["a"]
+        assert "--regional-only" in commands[0]
         assert job["paid_referee"] is True and job["approved"]["paid_referee_usd_upper"] == 1.0
 
 
@@ -493,7 +507,8 @@ def test_queue_and_detail_share_progress_and_recent_outcomes():
 if __name__ == "__main__":
     for test in (test_regions_run_in_order_failures_continue_and_combine_runs,
                  test_parallel_batch_uses_selected_workers_and_combines_once,
-                 test_single_region_success_needs_no_extra_combine,
+                 test_grid_batch_final_job_combines_all_submitted_cells,
+                 test_single_region_success_is_combined_by_coordinator,
                  test_source_choice_is_pinned_to_job_and_command,
                  test_approved_raster_batch_is_passed_to_each_local_job,
                  test_invalid_approved_raster_plan_is_not_silently_discarded,

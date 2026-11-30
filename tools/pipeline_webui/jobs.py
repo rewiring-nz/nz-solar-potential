@@ -3,11 +3,11 @@
 The local lane builds in this checkout. Each region runs `tools/pipeline.py
 <region> --no-open-browser --no-preview-server --no-paid-referee|--paid-referee`
 in its own session, with stdout appended to data/pipeline_web/jobs/<id>/stdout.log.
-A failed region is recorded and the job continues with the rest. When more
-than one region was built, a final src/combine_regions.py puts every built
-region (data/out/<id>/summary.json) back into the map dataset, because each
-run's own combine step keeps only its region. Terrain tiles stay the last
-region's. A job whose turn comes while a CLI build holds
+A failed region is recorded and the job continues with the rest. Each local
+job emits regions without mutating the shared map, then a final
+src/combine_regions.py puts every emitted region
+(data/out/<id>/summary.json) into the map dataset atomically. A job whose
+turn comes while a CLI build holds
 data/pipeline-workspace.lock waits for it.
 
 Web submissions use start_batch: one job per estimated region or cell,
@@ -452,6 +452,7 @@ class JobManager:
             job["approved"]["workers"] = workers
         if len(jobs) > 1 and jobs[-1]["lane"] == "local":
             jobs[-1]["combine_existing"] = True
+            jobs[-1]["combine_regions"] = [job["regions"][0] for job in jobs]
         if estimate.get("target", "local") == "local" and len(jobs) > 1 and workers > 1:
             tasks = json.loads(json.dumps(jobs))
             parallel = jobs[0]
@@ -479,6 +480,10 @@ class JobManager:
         include_imagery = options.get("include_imagery", True)
         if not isinstance(include_imagery, bool):
             raise JobError("the estimate has invalid source choices")
+        from src.raster_prepare import EXISTING_RASTER_POLICIES
+        existing_raster_policy = options.get("existing_raster_policy", "reuse_valid")
+        if existing_raster_policy not in EXISTING_RASTER_POLICIES:
+            raise JobError("the estimate has an invalid existing raster policy")
         if paid_referee != options.get("paid_referee", paid_referee):
             raise JobError("the estimate's paid-extra choice changed")
         if paid_referee and not include_imagery:
@@ -555,6 +560,7 @@ class JobManager:
             "regions": regions, "target": target, "lane": lane_name,
             "paid_referee": bool(paid_referee),
             "include_imagery": include_imagery,
+            "existing_raster_policy": existing_raster_policy,
             "workers": 1,
             "survey_overrides": survey_overrides,
             "raster_plan": raster_plan if lane_name == "local" else None,
@@ -591,6 +597,26 @@ class JobManager:
     def _enqueue(self, jobs: list[dict]) -> None:
         with self.lock:
             lane = self.lanes[jobs[0]["lane"]]
+            incoming: set[tuple[str, str]] = set()
+            duplicates: set[str] = set()
+            for job in jobs:
+                for region in job.get("regions") or []:
+                    key = (job["target"], region)
+                    if key in incoming:
+                        duplicates.add(region)
+                    incoming.add(key)
+            for job_id in ([lane.active] if lane.active else []) + lane.queue:
+                try:
+                    active = self.load(job_id)
+                except JobError:
+                    continue
+                for region in active.get("regions") or []:
+                    if (active.get("target", "local"), region) in incoming:
+                        duplicates.add(region)
+            if duplicates:
+                names = ", ".join(sorted(duplicates)[:3])
+                suffix = "" if len(duplicates) <= 3 else f" and {len(duplicates) - 3} more"
+                raise JobError(f"already queued or running: {names}{suffix}", 409)
             for job in jobs:
                 self._save(job)
             lane.queue.extend(job["job_id"] for job in jobs)
@@ -780,7 +806,7 @@ class JobManager:
             built = [r["region"] for r in job["runs"] if r["status"] == "succeeded"]
             if built and not lane.cancel_requested:
                 every = list_regions(self.data / "out", "summary.json")
-                regions = every or built
+                regions = sorted(set(every) | set(built))
                 job["final_combine"] = {"status": "running", "exit_code": None, "regions": regions}
                 self._save(job)
                 from tools.pipeline import _shared_map_output_lock
@@ -845,6 +871,7 @@ class JobManager:
                             self._save(job)
 
                     cmd = self.command_builder(self.python, run["region"], job["paid_referee"])
+                    cmd.append("--regional-only")
                     if not job.get("include_imagery", True):
                         cmd.append("--no-imagery")
                     env = {
@@ -866,33 +893,36 @@ class JobManager:
                                      else "succeeded" if code == 0 else "failed")
                     self._save(job)
                 built = [r["region"] for r in job["runs"] if r["status"] == "succeeded"]
-                if (len(built) > 1 or job.get("combine_existing")) and not lane.cancel_requested:
+                if built and not lane.cancel_requested:
                     every = list_regions(self.data / "out", "summary.json")
-                    regions = every or built
-                    if len(regions) > 1:
-                        job["final_combine"] = {"status": "running", "exit_code": None, "regions": regions}
-                        self._save(job)
-                        log.write(f"\n=== combine {len(regions)} built regions into the map ===\n")
-                        log.flush()
-                        from tools.pipeline import _shared_map_output_lock
-                        with _shared_map_output_lock():
-                            code = self._stream(
-                                self._launch(lane, self.combine_builder(self.python, regions), log), log)
-                            if code == 0:
-                                code = self._build_shared_terrain(lane, job_dir, regions, log)
-                            if code == 0:
-                                for region in regions:
-                                    log.write(f"\n=== validate combined map for {region} ===\n")
-                                    log.flush()
-                                    region_code = self._stream(self._launch(
-                                        lane, self.validate_builder(self.python, region, self.data), log), log)
-                                    if region_code != 0:
-                                        code = region_code
-                                        break
-                        with self.lock:
-                            lane.process = None
-                        job["final_combine"].update(exit_code=code,
-                                                    status="succeeded" if code == 0 else "failed")
+                    selected = job.get("combine_regions") or built
+                    regions = sorted(set(every) | {
+                        region for region in selected
+                        if (self.data / "out" / region / "summary.json").is_file()
+                    })
+                    job["final_combine"] = {"status": "running", "exit_code": None, "regions": regions}
+                    self._save(job)
+                    log.write(f"\n=== combine {len(regions)} built regions into the map ===\n")
+                    log.flush()
+                    from tools.pipeline import _shared_map_output_lock
+                    with _shared_map_output_lock():
+                        code = self._stream(
+                            self._launch(lane, self.combine_builder(self.python, regions), log), log)
+                        if code == 0:
+                            code = self._build_shared_terrain(lane, job_dir, regions, log)
+                        if code == 0:
+                            for region in regions:
+                                log.write(f"\n=== validate combined map for {region} ===\n")
+                                log.flush()
+                                region_code = self._stream(self._launch(
+                                    lane, self.validate_builder(self.python, region, self.data), log), log)
+                                if region_code != 0:
+                                    code = region_code
+                                    break
+                    with self.lock:
+                        lane.process = None
+                    job["final_combine"].update(exit_code=code,
+                                                status="succeeded" if code == 0 else "failed")
             statuses = [r["status"] for r in job["runs"]]
             if lane.cancel_requested:
                 job["status"] = "cancelled"

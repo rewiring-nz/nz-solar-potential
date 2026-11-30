@@ -332,7 +332,10 @@ def prepare_mapped_fetch(approved, bounds, name, verify_admission):
             preserve_previous_imagery(
                 batch, name, role, destinations[(name, role)],
                 res=options.resolution, resampling=options.resampling)
-    return prepare_admitted_mapped_inputs(batch, cache, destinations, processing, verify_admission)
+    existing_policy = os.environ.get("SOLAR_EXISTING_RASTER_POLICY", "strict")
+    return prepare_admitted_mapped_inputs(
+        batch, cache, destinations, processing, verify_admission,
+        existing_policy=existing_policy)
 
 
 def main():

@@ -10,7 +10,8 @@ from pathlib import Path
 from src.raster_cache import RasterCache
 from src.raster_disk_plan import DiskRequirements
 from src.raster_prepare import (
-    _planned_assets, ensure_planned_region, verify_planned_region,
+    EXISTING_RASTER_POLICIES, _planned_assets, assess_existing_region,
+    ensure_planned_region,
 )
 from src.raster_processing import validate_processing
 from src.raster_reservations import DiskReservations, QueueCleanupPolicy, reserve_with_queue_cleanup
@@ -28,10 +29,13 @@ def _validate_raster_inputs(
     export: Callable[[dict, Path], None],
     *,
     processing: Mapping[tuple[str, str], RasterProcessing] | None = None,
+    existing_policy: str = "strict",
 ) -> tuple[dict, dict, dict, dict]:
     if not isinstance(plan, dict) or not isinstance(plan.get("inputs"), list) \
             or not isinstance(plan.get("export_fallbacks"), list):
         raise ValueError("A batch acquisition plan with inputs and fallbacks is required")
+    if existing_policy not in EXISTING_RASTER_POLICIES:
+        raise ValueError(f"Unknown existing raster policy: {existing_policy}")
     if not callable(export) or not isinstance(destinations, Mapping):
         raise ValueError("Destinations and an export callback are required")
     inputs = {}
@@ -86,14 +90,19 @@ def _validate_raster_inputs(
         sidecar = path.with_name(path.name + ".source.json")
         if path.exists() or path.is_symlink() or sidecar.exists() or sidecar.is_symlink():
             options = processing.get(key, RasterProcessing())
-            verify_planned_region(plan, key[0], key[1], path,
-                                  res=options.resolution, resampling=options.resampling)
+            assessment = assess_existing_region(
+                plan, key[0], key[1], path, res=options.resolution,
+                resampling=options.resampling, policy=existing_policy)
+            if assessment["action"] == "block":
+                raise ValueError(f"Existing mosaic is not reusable: {path}. "
+                                 f"{assessment['reason']}")
     return inputs, paths, fallbacks, processing
 
 
 def _acquire_raster_inputs(plan: dict, cache: RasterCache, inputs: dict, paths: dict,
                            fallbacks: dict, processing: dict,
-                           export: Callable[[dict, Path], None]) -> None:
+                           export: Callable[[dict, Path], None], *,
+                           existing_policy: str = "strict") -> None:
     for key in inputs:
         path = paths[key]
         if key in fallbacks:
@@ -103,13 +112,14 @@ def _acquire_raster_inputs(plan: dict, cache: RasterCache, inputs: dict, paths: 
         else:
             options = processing.get(key, RasterProcessing())
             ensure_planned_region(cache, plan, key[0], key[1], path,
-                                  res=options.resolution, resampling=options.resampling)
+                                  res=options.resolution, resampling=options.resampling,
+                                  existing_policy=existing_policy)
 
 
 def prepare_admitted_mapped_inputs(
     plan: dict, cache: RasterCache, destinations: Mapping[tuple[str, str], Path],
     processing: Mapping[tuple[str, str], RasterProcessing],
-    verify_admission: Callable[[], None],
+    verify_admission: Callable[[], None], *, existing_policy: str = "strict",
 ) -> Callable[[tuple[str, str]], Path]:
     """Prepare a mapped-only executor under an independently held reservation.
 
@@ -121,7 +131,8 @@ def prepare_admitted_mapped_inputs(
         raise ValueError("An active admission verifier is required")
     verify_admission()
     inputs, paths, fallbacks, options = _validate_raster_inputs(
-        plan, destinations, lambda *_: None, processing=processing)
+        plan, destinations, lambda *_: None, processing=processing,
+        existing_policy=existing_policy)
     if set(options) != set(inputs) - set(fallbacks):
         raise ValueError("Processing options must match the mapped inputs")
 
@@ -130,8 +141,9 @@ def prepare_admitted_mapped_inputs(
             raise ValueError(f"Not a mapped raster input: {key}")
         verify_admission()
         selected = options[key]
-        return ensure_planned_region(cache, plan, key[0], key[1], paths[key],
-                                     res=selected.resolution, resampling=selected.resampling)
+        return ensure_planned_region(
+            cache, plan, key[0], key[1], paths[key], res=selected.resolution,
+            resampling=selected.resampling, existing_policy=existing_policy)
 
     return acquire
 
@@ -149,6 +161,7 @@ def admitted_raster_inputs(
     cleanup_policy: QueueCleanupPolicy | None = None,
     upcoming_plans: list[dict] | None = None,
     consumers_stopped: Callable[[], bool] | None = None,
+    existing_policy: str = "strict",
 ) -> Iterator[dict]:
     """Reserve disk, acquire planned inputs, and retain the reservation.
 
@@ -157,7 +170,8 @@ def admitted_raster_inputs(
     the recorded layer and footprints. Bounds are supplied by the caller.
     """
     inputs, paths, fallbacks, processing = _validate_raster_inputs(
-        plan, destinations, export, processing=processing)
+        plan, destinations, export, processing=processing,
+        existing_policy=existing_policy)
     if cleanup_policy is None and upcoming_plans is not None:
         raise ValueError("Upcoming plans require a queue cleanup policy")
     admission = (reservations.reserve(lambda: cache.inspect_plan(plan), requirements,
@@ -167,5 +181,7 @@ def admitted_raster_inputs(
                                             upcoming_plans if upcoming_plans is not None else [],
                                             cleanup_policy, consumers_stopped=consumers_stopped))
     with admission as forecast:
-        _acquire_raster_inputs(plan, cache, inputs, paths, fallbacks, processing, export)
+        _acquire_raster_inputs(
+            plan, cache, inputs, paths, fallbacks, processing, export,
+            existing_policy=existing_policy)
         yield {"forecast": forecast, "destinations": paths}

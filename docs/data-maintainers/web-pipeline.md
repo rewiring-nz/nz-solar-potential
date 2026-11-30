@@ -356,10 +356,11 @@ records the parent, selected IDs, boundary dataset/version and geometry,
 ownership rule, building IDs and acquisition footprints. Pipeline artefacts
 are written below that selection directory, and emitted artefacts below the
 matching `data/out/` directory; the parent locality's files are not changed.
-Each run initially combines its own cell into the local map data. The last
-job of a multi-area local submission combines existing emitted regions/cells
-once, without rerunning geometry or yields. Cancelling that final job also
-cancels its combine. Partial outputs remain partial, not complete parent coverage.
+Each run emits only its own cell. The job coordinator then combines the
+submission's emitted cells with the other complete emitted regions into the
+shared local map without rerunning geometry or yields. Cancelling that final
+job also cancels its combine. Partial outputs remain partial, not complete
+parent coverage.
 Selections are excluded from normal complete-area listings and are never
 published as complete coverage.
 
@@ -616,9 +617,10 @@ and its **Build data** link retains the extent in the opposite direction.
 The root loopback rooftop page uses the latest combined local `data/` outputs;
 it no longer reads the published bucket by default. Developer/Published target
 links use `?data=published` to retain configured-deployment access. Immutable
-local releases keep their pinned dataset. A single-area job combines only that
-area into the current map; earlier regional outputs remain available on disk
-but are not automatically added to this map contract.
+local releases keep their pinned dataset. Every successful local queue job
+runs a coordinator-owned combine over all complete emitted regions plus that
+submission's grid-cell outputs, so adding one area does not replace the other
+areas in the current map contract.
 
 **Layers**, below the navigation controls, reuses the shared component
 and layer styling used by the canonical map. It groups analysis, derived and

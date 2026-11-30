@@ -1255,7 +1255,8 @@
     leaves.forEach((l) => { const s = views.get(l.id).state; counts[s] = (counts[s] || 0) + 1; });
     const stageable = leaves.filter((l) => !stageRefusal(l));
     const stageBatchTooLarge = stageable.length > 100;
-    const cancellable = leaves.filter((l) => activeJobsFor(l.id).length);
+    const active = leaves.filter((l) => activeJobsFor(l.id).length);
+    const cancellable = active;
     const html = leaves.length
       ? `<details><summary><b>${fmtInt(leaves.length)} selected</b> · ${fmtInt(buildings)} buildings
           ${target === "local" && rough ? ` · <span title="Processing time only; Build… adds download time and size">≈ ${fmtDur(rough)} compute</span>` : ""}
@@ -1273,7 +1274,10 @@
       const list = $("sel-sum").querySelector("details");
       if (list) list.open = selListOpen;
     }
-    $("act-build").disabled = !writable || !leaves.length;
+    $("act-build").disabled = !writable || !leaves.length || !!active.length;
+    $("act-build").title = active.length
+      ? `${fmtInt(active.length)} selected area(s) are already queued or running; remove them from the selection or cancel their job(s).`
+      : "Build the selected areas.";
     $("act-data-plan").disabled = !writable || !leaves.length;
     $("act-stage").disabled = !writable || !stageable.length || stageBatchTooLarge || target !== "local" || pushing || artifactBusy || cloudRunning;
     $("act-stage").title = stageBatchTooLarge ? "Push no more than 100 areas per local staging batch."

@@ -345,6 +345,7 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
              grid_lookup: Callable | None = None,
              api_key_fn: Callable[[], str] | None = None,
              include_imagery: bool = True, paid_referee: bool = False,
+             existing_raster_policy: str = "reuse_valid",
              web_native_default: bool = False, imagery_choices: dict | None = None) -> dict:
     if target not in TARGETS:
         raise EstimateError(f"unknown target: {target}")
@@ -352,6 +353,9 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
         raise EstimateError("source choices must be true or false")
     if paid_referee and not include_imagery:
         raise EstimateError("the paid AI referee requires aerial imagery")
+    from src.raster_prepare import EXISTING_RASTER_POLICIES
+    if existing_raster_policy not in EXISTING_RASTER_POLICIES:
+        raise EstimateError("unknown existing raster policy")
     is_cloud = target != "local"
     preference = os.environ.get("SOLAR_PREFER_NATIONAL_DSM", "1")
     if web_native_default and preference not in ("0", "1"):
@@ -588,10 +592,27 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
                                 "A different or legacy photo is preserved in previous_imagery/ "
                                 "before preparing the selected native tiles.")
                             continue
-                        if mosaic.exists() and not sidecar.is_file():
+                        if not mosaic.exists() and not sidecar.exists():
+                            continue
+                        from src.raster_prepare import assess_existing_region
+                        resolution = 1 if role == "dsm" else 0.1
+                        assessment = assess_existing_region(
+                            batch, row["region"], role, mosaic, res=resolution,
+                            resampling="average",
+                            policy=existing_raster_policy)
+                        row.setdefault("existing_rasters", {})[role] = assessment
+                        if assessment["action"] == "block":
                             row["blockers"].append(
-                                f"Existing {role} mosaic has no verified source provenance: {mosaic}. "
-                                "Preserve and move it aside before building with native tiles.")
+                                f"Existing {role} mosaic is not safely reusable: {mosaic}. "
+                                f"{assessment['reason']}")
+                        elif assessment["action"] == "replace":
+                            row["warnings"].append(
+                                f"Existing {role} mosaic will be preserved under previous_rasters/ "
+                                f"and rebuilt: {assessment['reason']}")
+                        elif not assessment.get("verified"):
+                            row["warnings"].append(
+                                f"Reusing readable legacy {role} mosaic without source provenance: "
+                                f"{assessment['reason']}")
                     partial_imagery = row["source_layers"].get("imagery_partial") and any(
                         use["region"] == row["region"] and use["role"] == "imagery"
                         for asset in (batch or {}).get("assets", []) for use in asset["uses"])
@@ -677,7 +698,8 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
         "raster_plan": raster_plan,
         "raster_cache_overview": cache_overview,
         "raster_tile_preview": raster_tiles,
-        "options": {"include_imagery": include_imagery, "paid_referee": paid_referee},
+        "options": {"include_imagery": include_imagery, "paid_referee": paid_referee,
+                    "existing_raster_policy": existing_raster_policy},
         "cloud_cost_nzd": cloud_block["cost_nzd"] if cloud_block else "0",
         "paid_referee": referee,
         "assumptions": {k: v for k, v in defaults.items() if not k.startswith("_")},
@@ -798,7 +820,8 @@ class EstimateStore:
 
     def start(self, regions, target: str = "local", background: bool = True,
               selection: dict | None = None, include_imagery: bool = True,
-              paid_referee: bool = False, imagery_choices: dict | None = None) -> str:
+              paid_referee: bool = False, existing_raster_policy: str = "reuse_valid",
+              imagery_choices: dict | None = None) -> str:
         if imagery_choices is not None:
             if (not isinstance(imagery_choices, dict) or len(imagery_choices) > 5000
                     or any(not isinstance(region, str) or type(layer) is not int or layer <= 0
@@ -813,6 +836,9 @@ class EstimateStore:
                 raise EstimateError("imagery choices require a local build with imagery included")
         if not isinstance(include_imagery, bool) or not isinstance(paid_referee, bool):
             raise EstimateError("source choices must be true or false")
+        from src.raster_prepare import EXISTING_RASTER_POLICIES
+        if existing_raster_policy not in EXISTING_RASTER_POLICIES:
+            raise EstimateError("unknown existing raster policy")
         if paid_referee and not include_imagery:
             raise EstimateError("the paid AI referee requires aerial imagery")
         if selection is not None:
@@ -842,6 +868,7 @@ class EstimateStore:
                                   api_key_fn=self.api_key_fn,
                                   include_imagery=include_imagery,
                                   paid_referee=paid_referee,
+                                  existing_raster_policy=existing_raster_policy,
                                   **({"imagery_choices": imagery_choices} if imagery_choices else {}),
                                   **self.kwargs)
                 result["estimate_id"] = estimate_id

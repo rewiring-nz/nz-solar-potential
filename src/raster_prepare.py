@@ -18,6 +18,123 @@ from src.raster_processing import validate_processing as _validate_processing
 from src.raster_provenance import file_sha256, fingerprint, verify_mosaic
 
 
+EXISTING_RASTER_POLICIES = ("reuse_valid", "refresh", "strict")
+
+
+def _planned_footprints(plan: dict, region: str, role: str) -> list[tuple[float, ...]]:
+    if not isinstance(plan, dict) or not isinstance(plan.get("inputs"), list):
+        raise ValueError("A batch acquisition plan with inputs is required")
+    matches = [item for item in plan["inputs"] if isinstance(item, dict)
+               and item.get("region") == region and item.get("role") == role]
+    if len(matches) != 1 or not isinstance(matches[0].get("footprints_wgs84"), list) \
+            or not matches[0]["footprints_wgs84"]:
+        raise ValueError(f"Expected planned footprints for {region} {role}")
+    return [_bounds(item, f"{region} {role} footprint")
+            for item in matches[0]["footprints_wgs84"]]
+
+
+def validate_legacy_region(plan: dict, region: str, role: str, destination: Path) -> dict:
+    """Validate a readable legacy mosaic against its planned spatial footprint."""
+    import rasterio
+    from rasterio.warp import transform_bounds
+
+    destination = Path(destination)
+    if not destination.is_file() or destination.stat().st_size == 0:
+        raise ValueError(f"Existing mosaic is absent or empty: {destination}")
+    footprints = _planned_footprints(plan, region, role)
+    try:
+        with rasterio.open(destination) as dataset:
+            if (dataset.crs is None or not dataset.indexes or dataset.width <= 0
+                    or dataset.height <= 0 or not all(math.isfinite(value) for value in dataset.bounds)):
+                raise ValueError("Existing mosaic has invalid raster metadata")
+            pixel_margin = max(abs(dataset.res[0]), abs(dataset.res[1])) * 2
+            for footprint in footprints:
+                wanted = transform_bounds("EPSG:4326", dataset.crs, *footprint, densify_pts=21)
+                actual = dataset.bounds
+                if (actual.left > wanted[0] - pixel_margin
+                        or actual.bottom > wanted[1] - pixel_margin
+                        or actual.right < wanted[2] + pixel_margin
+                        or actual.top < wanted[3] + pixel_margin):
+                    raise ValueError("Existing mosaic does not cover the planned footprints")
+            for band in dataset.indexes:
+                dataset.checksum(band)
+            details = {"driver": dataset.driver, "crs": str(dataset.crs),
+                       "bounds": list(dataset.bounds), "width": dataset.width,
+                       "height": dataset.height, "count": dataset.count}
+    except (OSError, rasterio.errors.RasterioIOError) as exc:
+        raise ValueError(f"Existing mosaic cannot be read: {destination}") from exc
+    return details
+
+
+def assess_existing_region(plan: dict, region: str, role: str, destination: Path, *,
+                           res: float | None = None, resampling: str = "average",
+                           policy: str = "strict") -> dict:
+    """Choose reuse, replacement, or strict failure for an existing mosaic."""
+    if policy not in EXISTING_RASTER_POLICIES:
+        raise ValueError(f"Unknown existing raster policy: {policy}")
+    destination = Path(destination)
+    sidecar = destination.with_name(destination.name + ".source.json")
+    present = destination.exists() or destination.is_symlink()
+    has_sidecar = sidecar.exists() or sidecar.is_symlink()
+    if not present and not has_sidecar:
+        return {"action": "prepare", "reason": "No regional mosaic exists."}
+    if policy == "refresh":
+        return {"action": "replace", "reason": "Operator selected a full raster refresh."}
+    try:
+        verify_planned_region(plan, region, role, destination,
+                              res=res, resampling=resampling)
+        return {"action": "reuse", "verified": True,
+                "reason": "Existing mosaic matches the approved source plan."}
+    except ValueError as exc:
+        verification_error = str(exc)
+    if policy == "strict":
+        return {"action": "block", "verified": False, "reason": verification_error}
+    try:
+        details = validate_legacy_region(plan, region, role, destination)
+    except ValueError as exc:
+        return {"action": "replace", "verified": False,
+                "reason": f"Existing mosaic failed validation: {exc}"}
+    # Imagery is selected explicitly, so changing that source must replace the
+    # old photo. DSM has no interactive identity selection and valid legacy
+    # mosaics remain useful caches until the source plan is explicitly refreshed.
+    if role in ("imagery", "reference_imagery") and not has_sidecar:
+        return {"action": "replace", "verified": False,
+                "reason": "Existing imagery has no verified selected-survey identity."}
+    if role in ("imagery", "reference_imagery"):
+        return {"action": "replace", "verified": False,
+                "reason": verification_error, **details}
+    return {"action": "reuse", "verified": False, "reason":
+            "Readable legacy DSM covers the planned footprints; source provenance is unknown.",
+            **details}
+
+
+def preserve_existing_region(destination: Path) -> Path | None:
+    """Move an existing mosaic and sidecar aside without losing either file."""
+    destination = Path(destination)
+    sidecar = destination.with_name(destination.name + ".source.json")
+    if not destination.exists() and not destination.is_symlink() \
+            and not sidecar.exists() and not sidecar.is_symlink():
+        return None
+    directory = destination.parent / "previous_rasters"
+    directory.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".raster-", dir=directory) as temporary:
+        temporary = Path(temporary)
+        moved = []
+        for source in (destination, sidecar):
+            if source.exists() or source.is_symlink():
+                target = temporary / source.name
+                source.rename(target)
+                moved.append((source, target))
+        final = directory / temporary.name.removeprefix(".")
+        try:
+            temporary.rename(final)
+        except BaseException:
+            for source, target in moved:
+                target.rename(source)
+            raise
+    return final
+
+
 def _check_native_crs(planned: object, actual: object, label: str) -> None:
     if planned is None:
         return
@@ -338,14 +455,21 @@ def verify_planned_region(plan: dict, region: str, role: str, destination: Path,
 
 def ensure_planned_region(cache: RasterCache, plan: dict, region: str, role: str,
                           destination: Path, *, res: float | None = None,
-                          resampling: str = "average") -> Path:
-    """Prepare a new mosaic or reuse an existing one only after verification."""
+                          resampling: str = "average", existing_policy: str = "strict") -> Path:
+    """Prepare a mosaic or apply the approved policy to an existing one."""
     destination = Path(destination)
-    sidecar = destination.with_name(destination.name + ".source.json")
-    if (destination.exists() or destination.is_symlink()
-            or sidecar.exists() or sidecar.is_symlink()):
-        verify_planned_region(plan, region, role, destination, res=res, resampling=resampling)
+    assessment = assess_existing_region(
+        plan, region, role, destination, res=res, resampling=resampling,
+        policy=existing_policy)
+    if assessment["action"] == "reuse":
         return destination
+    if assessment["action"] == "block":
+        raise ValueError(
+            f"Existing mosaic has no verified source provenance: {destination}. "
+            f"{assessment['reason']}")
+    if assessment["action"] == "replace":
+        print(f"  Existing {role} mosaic: {assessment['reason']} Preserving and rebuilding.")
+        preserve_existing_region(destination)
     return prepare_planned_region(cache, plan, region, role, destination,
                                   res=res, resampling=resampling)
 

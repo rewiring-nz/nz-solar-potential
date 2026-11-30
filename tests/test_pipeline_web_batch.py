@@ -58,6 +58,19 @@ class BatchQueueTests(unittest.TestCase):
             self.assertEqual(jobs[-1]["final_combine"]["regions"], ["a", "b"])
             self.assertEqual(jobs[-1]["final_combine"]["status"], "succeeded")
 
+    def test_duplicate_area_rejects_the_whole_submission(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = _manager(Path(temporary))
+            original = manager.start_batch(_estimate("slow"))[0]
+            with self.assertRaisesRegex(JobError, "already queued or running: slow"):
+                manager.start_batch(_estimate("new", "slow"))
+            self.assertEqual([job["regions"] for job in manager.list()], [["slow"]])
+            manager.cancel(original)
+            _wait(manager, original)
+            with self.assertRaisesRegex(JobError, "already queued or running: repeated"):
+                manager.start_batch(_estimate("repeated", "repeated"))
+            self.assertNotIn(["repeated"], [job["regions"] for job in manager.list()])
+
     def test_cancel_one_queued_job_keeps_siblings_and_their_order(self):
         with tempfile.TemporaryDirectory() as temporary:
             manager = _manager(Path(temporary))
@@ -274,9 +287,11 @@ class BatchQueueTests(unittest.TestCase):
             lock.write_text(json.dumps({"pid": os.getpid()}))
             try:
                 ids = manager.start_batch(estimate)
-                later = manager.start_batch({**estimate, "regions": [rows[0]],
-                                              "raster_plan": plan_for_regions(plan, ["a"])})[0]
+                with self.assertRaisesRegex(JobError, "already queued or running: a"):
+                    manager.start_batch({**estimate, "regions": [rows[0]],
+                                         "raster_plan": plan_for_regions(plan, ["a"])})
                 self.assertEqual(len(ids), 3)
+                self.assertEqual(len(manager.list()), 3)
                 for identifier, region in zip(ids, regions):
                     saved = manager.load(identifier)
                     selected = json.loads(json.dumps(plan_for_regions(plan, [region])))
@@ -288,8 +303,8 @@ class BatchQueueTests(unittest.TestCase):
                     self.assertEqual(bounds["cache"]["directory"], str(config.directory))
             finally:
                 lock.unlink()
-            jobs = [_wait(manager, identifier) for identifier in [*ids, later]]
-            self.assertEqual([job["status"] for job in jobs], ["succeeded"] * 4)
+            jobs = [_wait(manager, identifier) for identifier in ids]
+            self.assertEqual([job["status"] for job in jobs], ["succeeded"] * 3)
             for previous, current in zip(jobs, jobs[1:]):
                 self.assertGreaterEqual(current["started"], previous["finished"])
             self.assertEqual(jobs[2]["final_combine"]["regions"], regions)
