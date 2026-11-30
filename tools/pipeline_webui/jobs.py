@@ -763,6 +763,7 @@ class JobManager:
                 "SOLAR_RASTER_PLAN_SHA256": task.get("raster_plan_sha256") or "",
                 "SOLAR_RASTER_JOB_BOUNDS_SNAPSHOT": task_file if task.get("raster_admission") else "",
                 "SOLAR_RASTER_JOB_BOUNDS": "",
+                "SOLAR_EXISTING_RASTER_POLICY": task.get("existing_raster_policy", "reuse_valid"),
                 "SOLAR_SURVEY_OVERRIDES": json.dumps(task.get("survey_overrides") or {}),
                 "SOLAR_SURVEY_OVERRIDES_B64": "",
             }
@@ -881,6 +882,7 @@ class JobManager:
                         "SOLAR_RASTER_JOB_BOUNDS_SNAPSHOT": (
                             str((job_dir / "job.json").resolve()) if job.get("raster_admission") else ""),
                         "SOLAR_RASTER_JOB_BOUNDS": "",
+                        "SOLAR_EXISTING_RASTER_POLICY": job.get("existing_raster_policy", "reuse_valid"),
                         "SOLAR_SURVEY_OVERRIDES": json.dumps(job.get("survey_overrides") or {}),
                         "SOLAR_SURVEY_OVERRIDES_B64": "",
                     }

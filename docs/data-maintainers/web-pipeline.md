@@ -145,6 +145,16 @@ when the imagery or paid-referee choice changes, and the resulting choices
 are pinned to the job. The paid AI referee is off by default and is only
 available when imagery is included.
 
+The **Existing regional rasters** choice applies a standard evaluation at both
+planning and acquisition. Its default, **Reuse valid caches; rebuild corrupt or
+uncovered files**, reuses a DSM whose GeoTIFF can be read, checksums successfully,
+and covers every planned footprint, even when it predates the source-provenance
+sidecar. A selected imagery source still replaces an unverified old photo. Invalid
+or partial files are moved under `previous_rasters/` and rebuilt from approved
+native tiles. **Preserve and rebuild** refreshes every selected mapped raster;
+**Require verified source provenance** retains the strict blocker. Planning is
+read-only: preservation happens only when the admitted job acquires the input.
+
 For local builds, each area's **Build imagery** dropdown is single-select and
 controls the imagery actually acquired. The first, preselected recommendation
 prefers full survey-footprint coverage, then finer ground resolution, then more

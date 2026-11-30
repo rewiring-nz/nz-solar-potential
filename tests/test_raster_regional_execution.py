@@ -159,6 +159,46 @@ class RegionalRasterExecutionTests(unittest.TestCase):
                                                   unittest.mock.Mock())
         self.assertFalse(self.cache.directory.exists())
 
+    def test_fetch_mapped_executor_reuses_valid_legacy_dsm(self):
+        bounds = {
+            "cache": {"directory": str(self.cache.directory), "max_bytes": 10000000,
+                      "min_free_bytes": 0, "unknown_asset_bytes": 1000000},
+            "work_dir": str(self.root), "output_dir": str(self.root),
+            "mosaic_bytes": 100000, "scratch_bytes": 100000, "output_bytes": 100000,
+            "export_bytes": 100000, "extra_allocations": [],
+            "processing": {"dsm": {"resolution": None, "resampling": "average"}},
+        }
+        destination = self.regions / "area" / "dsm_mosaic.tif"
+        shutil.copyfile(self.root / "source.tif", destination)
+        original = destination.read_bytes()
+        with (patch.object(fetch_regions, "REGIONS_DIR", self.regions),
+              patch.dict(os.environ, {"SOLAR_EXISTING_RASTER_POLICY": "reuse_valid"})):
+            acquire = fetch_regions.prepare_mapped_fetch(
+                self.snapshot, bounds, "area", unittest.mock.Mock())
+            self.assertEqual(acquire(("area", "dsm")), destination.resolve())
+        self.assertEqual(destination.read_bytes(), original)
+        self.assertFalse(destination.with_name(destination.name + ".source.json").exists())
+        self.assertFalse(self.cache.directory.exists())
+
+    def test_fetch_mapped_executor_repairs_unreadable_existing_mosaic(self):
+        bounds = {
+            "cache": {"directory": str(self.cache.directory), "max_bytes": 10000000,
+                      "min_free_bytes": 0, "unknown_asset_bytes": 1000000},
+            "work_dir": str(self.root), "output_dir": str(self.root),
+            "mosaic_bytes": 100000, "scratch_bytes": 100000, "output_bytes": 100000,
+            "export_bytes": 100000, "extra_allocations": [],
+            "processing": {"dsm": {"resolution": None, "resampling": "average"}},
+        }
+        destination = self.regions / "area" / "dsm_mosaic.tif"
+        destination.write_bytes(b"legacy")
+        with (patch.object(fetch_regions, "REGIONS_DIR", self.regions),
+              patch.dict(os.environ, {"SOLAR_EXISTING_RASTER_POLICY": "reuse_valid"})):
+            acquire = fetch_regions.prepare_mapped_fetch(
+                self.snapshot, bounds, "area", unittest.mock.Mock())
+            acquire(("area", "dsm"))
+        self.assertTrue((self.regions / "area" / "previous_rasters").is_dir())
+        verify_mosaic(destination, destination.with_name(destination.name + ".source.json"))
+
     def test_live_fetch_uses_approved_mapped_and_export_inputs_under_active_reservation(self):
         from src.raster_job_admission import ADMISSION_ENV, admission_binding
         from src.raster_job_bounds import job_resources

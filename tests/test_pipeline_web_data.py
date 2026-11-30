@@ -803,7 +803,7 @@ def test_mapped_batch_estimate_is_unique_inspected_and_blocked_from_execution():
                 assert gap["blockers"]
 
 
-def test_web_default_plans_national_tiles_and_blocks_unverified_mosaic():
+def test_web_default_plans_national_tiles_and_evaluates_unverified_mosaic():
     from unittest.mock import patch
     from src.raster_region_plan import plan_regions
     from src.raster_source_selection import LayerMapping
@@ -854,10 +854,16 @@ def test_web_default_plans_national_tiles_and_blocks_unverified_mosaic():
             region = data / "regions" / "area1"
             region.mkdir(parents=True)
             (region / "dsm_mosaic.tif").write_bytes(b"existing")
-            blocked = E.estimate(["area1"], data=data, survey_fn=lambda *_: survey,
-                                 disk_free=10**12, include_imagery=False,
-                                 web_native_default=True)
-            assert any("move it aside" in item for item in blocked["blockers"])
+            evaluated = E.estimate(["area1"], data=data, survey_fn=lambda *_: survey,
+                                   disk_free=10**12, include_imagery=False,
+                                   web_native_default=True)
+            assert not evaluated["blockers"]
+            assert any("preserved under previous_rasters/" in warning
+                       for warning in evaluated["regions"][0]["warnings"])
+            strict = E.estimate(["area1"], data=data, survey_fn=lambda *_: survey,
+                                disk_free=10**12, include_imagery=False,
+                                existing_raster_policy="strict", web_native_default=True)
+            assert any("not safely reusable" in item for item in strict["blockers"])
             assert (region / "dsm_mosaic.tif").read_bytes() == b"existing"
 
 
@@ -1169,7 +1175,7 @@ if __name__ == "__main__":
                  test_web_worker_uses_shared_regional_planner,
                  test_local_estimate_displays_optional_cache_inventory_without_changing_plan,
                  test_mapped_batch_estimate_is_unique_inspected_and_blocked_from_execution,
-                 test_web_default_plans_national_tiles_and_blocks_unverified_mosaic,
+                 test_web_default_plans_national_tiles_and_evaluates_unverified_mosaic,
                  test_web_default_uses_head_size_for_national_tile_admission_estimate,
                  test_calibration_uses_finished_runs_only,
                  test_estimate_store_lifecycle_and_blockers,

@@ -1023,7 +1023,9 @@
   function optionsText(o) {
     if (!o) return "";
     return [o.include_imagery === false ? "no imagery" : o.include_imagery ? "imagery" : null,
-            o.paid_referee ? "paid referee" : null].filter(Boolean).join(", ");
+            o.paid_referee ? "paid referee" : null,
+            o.existing_raster_policy === "strict" ? "strict raster provenance" :
+              o.existing_raster_policy === "refresh" ? "refresh rasters" : null].filter(Boolean).join(", ");
   }
 
   function detailHtml(leaf, depth) {
@@ -1415,6 +1417,7 @@
     $("imagery-options").hidden = target !== "local";
     $("opt-workers").disabled = target !== "local";
     $("opt-workers").value = "1";
+    $("opt-existing-raster").disabled = target !== "local";
     $("build-title").textContent = combine
       ? `Combine ${tree.leaves.get(ids[0]).name}: build it whole`
       : plan ? `Plan datasets for ${ids.length} selected area(s)`
@@ -1434,7 +1437,7 @@
     estimateBuild();
   }
 
-  ["opt-imagery", "opt-referee", "opt-grid"].forEach((id) => $(id).addEventListener("change", () => {
+  ["opt-imagery", "opt-referee", "opt-grid", "opt-existing-raster"].forEach((id) => $(id).addEventListener("change", () => {
     if (!$("opt-imagery").checked) $("opt-referee").checked = false;
     $("opt-referee").disabled = !$("opt-imagery").checked;
     if (build) estimateBuild();
@@ -1488,7 +1491,9 @@
     applyLayers();
     $("imagery-preview-refresh").disabled = true;
     $("build-foot-note").textContent = "";
-    const options = { target, include_imagery: $("opt-imagery").checked, paid_referee: $("opt-referee").checked };
+    const options = { target, include_imagery: $("opt-imagery").checked,
+      paid_referee: $("opt-referee").checked,
+      existing_raster_policy: $("opt-existing-raster").value };
     if (target === "local" && options.include_imagery) options.imagery_choices = build.imageryChoices;
     const progress = (text) => {
       $("estimate").innerHTML = `<p class="muted">${esc(text)}</p><progress></progress>`;

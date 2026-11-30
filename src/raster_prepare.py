@@ -51,10 +51,10 @@ def validate_legacy_region(plan: dict, region: str, role: str, destination: Path
             for footprint in footprints:
                 wanted = transform_bounds("EPSG:4326", dataset.crs, *footprint, densify_pts=21)
                 actual = dataset.bounds
-                if (actual.left > wanted[0] - pixel_margin
-                        or actual.bottom > wanted[1] - pixel_margin
-                        or actual.right < wanted[2] + pixel_margin
-                        or actual.top < wanted[3] + pixel_margin):
+                if (actual.left - pixel_margin > wanted[0]
+                        or actual.bottom - pixel_margin > wanted[1]
+                        or actual.right + pixel_margin < wanted[2]
+                        or actual.top + pixel_margin < wanted[3]):
                     raise ValueError("Existing mosaic does not cover the planned footprints")
             for band in dataset.indexes:
                 dataset.checksum(band)

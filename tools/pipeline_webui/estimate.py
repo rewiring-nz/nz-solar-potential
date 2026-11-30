@@ -586,12 +586,6 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
                         role = source["role"]
                         mosaic = data / "regions" / row["region"] / f"{role}_mosaic.tif"
                         sidecar = mosaic.with_name(mosaic.name + ".source.json")
-                        if mosaic.exists() and role in ("imagery", "reference_imagery") and row.get("imagery_selected"):
-                            row["warnings"].append(
-                                f"Existing {role} will be verified against this selection. "
-                                "A different or legacy photo is preserved in previous_imagery/ "
-                                "before preparing the selected native tiles.")
-                            continue
                         if not mosaic.exists() and not sidecar.exists():
                             continue
                         from src.raster_prepare import assess_existing_region

@@ -232,6 +232,12 @@
                 <legend>Data choices (apply to every selected area)</legend>
                 <label><input type="checkbox" id="opt-imagery" checked> Include aerial imagery (free; improves alignment and image-based checks)</label>
                 <label><input type="checkbox" id="opt-referee" autocomplete="off"> Use the paid AI referee (only with imagery)</label>
+                <label for="opt-existing-raster">Existing regional rasters
+                  <select id="opt-existing-raster">
+                    <option value="reuse_valid" selected>Reuse valid caches; rebuild corrupt or uncovered files (recommended)</option>
+                    <option value="refresh">Preserve existing files and rebuild every selected raster</option>
+                    <option value="strict">Require verified source provenance</option>
+                  </select></label>
                 <label for="opt-workers">Concurrent local workers
                   <select id="opt-workers">
                     <option value="1" selected>1 (default)</option>
