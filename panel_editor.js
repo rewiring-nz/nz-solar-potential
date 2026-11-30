@@ -59,6 +59,7 @@
     active: false,            // a roof is open in the editor
     buildingId: null,
     panels: [],               // [{ring:[[x,y]x4] local metres, sun:{sb,ab,sh}|null}]
+    parked: [],               // panels the card's size slider has taken off, best last-off first
     faces: [],                // [{key, rings:[[[x,y]...]], props}]
     tileShade: [],            // the build's own panels: [{c, key, sh}]
     selected: new Set(),
@@ -314,13 +315,40 @@
   }
 
   // ---------- rendering ----------
+  /* Each panel's kWh a year, priced by the page as generation.js prices it
+   * (window.__panelKwh). A panel with no reading of its own takes the mean of
+   * the others, as genFromPanels does; null for all while the roof's
+   * sunlight table is still loading. */
+  function kwhOf(list) {
+    const f = window.__panelKwh;
+    const k = list.map(p => (f && p.sun ? f(S.buildingId, p.sun) : null));
+    const have = k.filter(v => v != null);
+    if (!have.length) return k;
+    const mean = have.reduce((a, b) => a + b, 0) / have.length;
+    return k.map(v => (v != null ? v : mean));
+  }
+  /* 1-based rank by kWh, sunniest first: the build's fill order, for a
+   * hand-edited set. The panel economics colours read it (the first panels
+   * cover the site's own use, the rest export). */
+  function ranksOf(kwh) {
+    const idx = kwh.map((_, i) => i).sort((a, b) => (kwh[b] || 0) - (kwh[a] || 0) || a - b);
+    const rank = new Array(kwh.length);
+    idx.forEach((i, r) => { rank[i] = r + 1; });
+    return rank;
+  }
+
   function featureCollection() {
+    // ac_kwh_year is in the build's units: the page rescales baked yields to
+    // the current panel assumptions (bakedKwhScale) wherever it reads them
+    const kwh = kwhOf(S.panels), rank = ranksOf(kwh);
+    const scale = window.__bakedKwhScale ? window.__bakedKwhScale() : 1;
     return {
       type: "FeatureCollection",
       features: S.panels.map((p, i) => ({
         type: "Feature", id: i,
         properties: Object.assign({ kind: "panel", building_id: S.buildingId,
-                      _edit_index: i, _selected: S.selected.has(i) ? 1 : 0 }, p.sun || {}),
+                      _edit_index: i, _selected: S.selected.has(i) ? 1 : 0 }, p.sun || {},
+                      kwh[i] != null ? { ac_kwh_year: kwh[i] / scale, fill_order: rank[i] } : {}),
         geometry: { type: "Polygon",
                     coordinates: [p.ring.map(([x, y]) => toLngLat(x, y))
                                         .concat([toLngLat(p.ring[0][0], p.ring[0][1])])] },
@@ -346,12 +374,25 @@
     if (i >= 0) try { map.setFeatureState({ source: "live-layout", id: i }, { hover: true }); } catch (e) {}
   }
 
+  /* With Individual panel economics on, the preview takes the colour the
+   * panel would have once placed: its own kWh a year, at the place it would
+   * take in the sunniest-first order. Null leaves the plain green. */
+  function ghostColour(ring) {
+    if (!window.__panelBandColour || !window.__panelKwh) return null;
+    const sun = sunFor(ring);
+    const k = sun ? window.__panelKwh(S.buildingId, sun) : null;
+    if (k == null) return null;
+    const order = 1 + kwhOf(S.panels).filter(v => v != null && v > k).length;
+    return window.__panelBandColour(S.buildingId, k, order);
+  }
+
   function renderGhost(ring) {
     S.ghost = ring;
     const src = map.getSource("pe-ghost");
     if (!src) return;
+    const colour = ring ? ghostColour(ring) : null;
     src.setData({ type: "FeatureCollection", features: ring ? [{
-      type: "Feature", properties: {},
+      type: "Feature", properties: colour ? { colour } : {},
       geometry: { type: "Polygon", coordinates: [ring.map(([x, y]) => toLngLat(x, y))
                                                  .concat([toLngLat(ring[0][0], ring[0][1])])] },
     }] : [] });
@@ -416,7 +457,7 @@
 
   // ---------- operations ----------
   function pushUndo() {
-    S.undo.push({ panels: copyPanels(S.panels), selected: [...S.selected] });
+    S.undo.push({ panels: copyPanels(S.panels), parked: copyPanels(S.parked), selected: [...S.selected] });
     if (S.undo.length > MAX_UNDO) S.undo.shift();
     S.sent = false;
   }
@@ -424,8 +465,41 @@
     const u = S.undo.pop();
     if (!u) return;
     S.panels = u.panels;
+    S.parked = u.parked || [];
     S.selected = new Set(u.selected.filter(i => i < S.panels.length));
     render();
+  }
+
+  /* THE CARD'S SYSTEM SIZE SLIDER ON A HAND-EDITED ROOF: n of the roof's
+   * panels, sunniest first. Sliding down parks the least sunny; sliding back
+   * up returns them, last parked first, unless a panel has since been put
+   * where one was. One undo step per drag (the page says when a drag starts). */
+  function sizeInfo() { return { n: S.panels.length, max: S.panels.length + S.parked.length }; }
+  function setSize(n, fresh) {
+    n = Math.max(0, Math.min(Math.round(n), S.panels.length + S.parked.length));
+    if (n === S.panels.length) return;
+    if (fresh) pushUndo();
+    if (n < S.panels.length) {
+      const kwh = kwhOf(S.panels);
+      const order = kwh.map((_, i) => i).sort((a, b) => (kwh[a] || 0) - (kwh[b] || 0) || b - a);   // least sunny first
+      const off = order.slice(0, S.panels.length - n);
+      off.forEach(i => S.parked.push(S.panels[i]));
+      const gone = new Set(off);
+      S.panels = S.panels.filter((_, i) => !gone.has(i));
+    } else {
+      while (S.panels.length < n && S.parked.length) {
+        const p = S.parked.pop();
+        if (!S.panels.some(q => overlaps(p.ring, q.ring))) S.panels.push(p);
+      }
+    }
+    S.selected.clear();
+    if (S.active) render();
+    else { const src = map.getSource("live-layout"); if (src) src.setData(featureCollection()); save0(); }
+  }
+  // a roof shown edited with the editor off keeps its record current
+  function save0() {
+    const rec = S.saved.get(S.buildingId);
+    if (rec) { rec.panels = copyPanels(S.panels); rec.parked = copyPanels(S.parked); }
   }
 
   /* A panel placed by clicking the roof is not selected, so the next click
@@ -467,7 +541,7 @@
 
   function save() {
     if (!S.active || S.buildingId == null) return;
-    S.saved.set(S.buildingId, { origin: S.origin, panels: copyPanels(S.panels),
+    S.saved.set(S.buildingId, { origin: S.origin, panels: copyPanels(S.panels), parked: copyPanels(S.parked),
                                 originalCount: S.originalCount, undo: S.undo });
   }
 
@@ -499,6 +573,7 @@
     });
     if (savedEdit) {
       S.panels = copyPanels(savedEdit.panels);
+      S.parked = copyPanels(savedEdit.parked || []);
       S.originalCount = savedEdit.originalCount;
       S.undo = savedEdit.undo || [];
     } else {
@@ -510,6 +585,7 @@
         sun: p.props.sb != null ? { sb: p.props.sb, ab: p.props.ab, sh: p.props.sh } : null,
       }));
       S.originalCount = S.panels.length;
+      S.parked = [];
       S.undo = [];
     }
     S.selected = new Set();
@@ -547,6 +623,7 @@
     setOrigin(rec.origin[0], rec.origin[1]);
     S.buildingId = buildingId;
     S.panels = copyPanels(rec.panels);
+    S.parked = copyPanels(rec.parked || []);
     S.selected = new Set();
     if (typeof setLayoutExclusion === "function") setLayoutExclusion(buildingId);
     map.getSource("live-layout").setData(featureCollection());
@@ -840,9 +917,11 @@
     if (!map.getSource("pe-ghost")) {
       map.addSource("pe-ghost", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
       map.addLayer({ id: "pe-ghost-fill", type: "fill", source: "pe-ghost",
-                     paint: { "fill-color": "#25c25f", "fill-opacity": 0.35 } });
+                     paint: { "fill-color": ["coalesce", ["get", "colour"], "#25c25f"],
+                              "fill-opacity": ["case", ["has", "colour"], 0.6, 0.35] } });
       map.addLayer({ id: "pe-ghost-line", type: "line", source: "pe-ghost",
-                     paint: { "line-color": "#7ee2a8", "line-width": 1.5, "line-dasharray": [2, 1.5] } });
+                     paint: { "line-color": ["case", ["has", "colour"], "#ffffff", "#7ee2a8"],
+                              "line-width": 1.5, "line-dasharray": [2, 1.5] } });
     }
 
     map.on("click", ev => {
@@ -1037,6 +1116,10 @@
     /* What is under a screen point on the open roof: a panel, or room to add one. */
     panelAt: (bid, point) => S.active && S.buildingId === bid ? panelAt(point) : -1,
     canAddAt: (bid, point) => !!(S.active && S.buildingId === bid && candidateAt(localAt(point))),
+    sizeInfo: bid => (S.buildingId === bid ? sizeInfo() : null),
+    setSize: (bid, n, fresh) => { if (S.buildingId === bid) setSize(n, fresh); },
+    /* redraw the edited panels (their colours follow the page's settings) */
+    repaint: () => { if (S.buildingId != null && S.panels.length && canEdit()) map.getSource("live-layout").setData(featureCollection()); },
     modeOn: () => S.modeOn,
     isActive: () => S.active,
     buildingId: () => S.buildingId,

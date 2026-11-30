@@ -796,6 +796,14 @@ figure for the same thing. Code enforces this:
   size). Cells built before the groups existed have no `mg`, and the total
   says to zoom in.
   The map's battery price is `BATTERY_DEFAULTS.cost_per_kwh` ($900/kWh).
+- Each price has its own yearly change, shown and edited under the price on
+  the card (`bill_tool.js` `btPriceChanges`; `econ.peak_change_pct`,
+  `offpeak_change_pct`, `peak_sell_change_pct`, `offpeak_sell_change_pct`,
+  % a year, negative falls). One left unset follows the general setting
+  (`elec_inflation_pct` up, `export_decline_pct` down). `btReturns` grows the
+  first year's power not bought and export income by the share of each earned
+  at peak hours (`btRun` `split`). The daily charge has no change: it is the
+  same with and without solar, so it never enters a saving.
 - `wholesale.html` (script `wholesale.js`) shows historic wholesale prices
   at FKN0331 (Frankton), CML0331 (Cromwell) and BEN2201 (Benmore): averages
   over sunlight hours (sun above a flat horizon, pvlib), peak (`economics.js`
@@ -851,7 +859,14 @@ figure for the same thing. Code enforces this:
   centre and `sh` from the nearest build panels on that face (else the
   face's `sh`), so `generation.js` prices it like any other. Edits are kept
   per roof until the page reloads and stay on the card while that roof is
-  open; nothing is written back to the build.
+  open; nothing is written back to the build. Each edited panel carries its
+  own kWh a year (`window.__panelKwh`, the per-panel sum of `genFromPanels`)
+  and its place in the sunniest-first order, so Individual panel economics
+  colours it like any other panel, and the preview of a panel about to be
+  placed takes the colour it would have. The card's System size slider stays
+  on an edited roof: it sizes the edited set, sunniest first
+  (`PanelEditor.setSize`; panels taken off are parked and come back when it
+  is raised).
 - The map's right-click menu (long-press on touch, `context_menu.js`) offers
   Remove panels from this face (every panel whose centre is on the face under
   the pointer, a face being the facets of one tilt/direction bin), Remove

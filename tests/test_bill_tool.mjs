@@ -205,6 +205,26 @@ check("the return per year makes cost and savings come out even", () => {
   if (!v.ok) throw new Error("irr not re-checked");
 });
 
+check("each price changes at its own rate: unset follows the general setting, set moves only its share", () => {
+  const e = E.getEcon();
+  const base = B.btReturns(12000, 1500, 400, { split: { retailPeak: 0.4, exportPeak: 0.25 } });
+  const plain = B.btReturns(12000, 1500, 400);
+  near(base.lifetime, plain.lifetime, 1e-6, "unset changes equal the general ones");
+  // year 2 by hand: retail 1100 (40% peak at +10%, 60% off-peak at the general rise),
+  // export 400 (25% peak at -20%, 75% at the general fall), panels 0.5% older, CPI out
+  e.peak_change_pct = 10; e.peak_sell_change_pct = -20;
+  const r = B.btReturns(12000, 1500, 400, { split: { retailPeak: 0.4, exportPeak: 0.25 } });
+  const deg = 1 - e.degradation_pct / 100, defl = e.real_prices ? 1 + e.cpi_pct / 100 : 1;
+  const rise = 1 + e.elec_inflation_pct / 100, fall = 1 - e.export_decline_pct / 100;
+  near(r.rows[1].retailY, 1100 * (0.4 * 1.10 + 0.6 * rise) * deg / defl, 1e-9, "retail, year 2");
+  near(r.rows[1].exportY, 400 * (0.25 * 0.80 + 0.75 * fall) * deg / defl, 1e-9, "export, year 2");
+  near(r.rows[0].saving, 1500, 1e-9, "year 1 is today's prices");
+  // a flat plan has one power price: the off-peak share follows it too
+  const flat = B.btReturns(12000, 1500, 400, { split: { retailPeak: 0.4, exportPeak: 0.25, flat: true } });
+  near(flat.rows[1].retailY, 1100 * 1.10 * deg / defl, 1e-9, "flat plan");
+  delete e.peak_change_pct; delete e.peak_sell_change_pct;
+});
+
 check("lifetime savings split into power not bought + export income, exactly", () => {
   const r = B.btReturns(12000, 1500, 400);
   near(r.lifeRetail + r.lifeExport, r.lifetime, 1e-6, "split");

@@ -2681,7 +2681,29 @@ function repaintPanelColours() {
   if (sig === _paintedPanelColour) return;
   _paintedPanelColour = sig;
   map.setPaintProperty("panels-fill", "fill-color", expr);
+  paintLivePanels();
 }
+// A hand-edited roof's panels (panel_editor.js, the live-layout source) take
+// the same colours as every other roof's: each carries its own kWh a year
+// and its place in the sunniest-first order. A selected panel stays yellow;
+// the one under the pointer is drawn solid.
+const LIVE_PANEL_COLOUR = ["case", ["boolean", ["feature-state", "hover"], false], "#4f93d8", "#2f6fb0"];
+function paintLivePanels() {
+  if (!map.getLayer("live-panels-fill")) return;
+  map.setPaintProperty("live-panels-fill", "fill-color",
+    ["case", ["==", ["get", "_selected"], 1], "#ffd400", panelEcon ? panelColourExpr() : LIVE_PANEL_COLOUR]);
+  map.setPaintProperty("live-panels-fill", "fill-opacity",
+    panelEcon ? ["case", ["boolean", ["feature-state", "hover"], false], 1, 0.82] : 0.72);
+  if (window.PanelEditor && window.PanelEditor.repaint) window.PanelEditor.repaint();
+}
+// The economics colour a panel making kwh a year would take on this roof, at
+// this place in the sunniest-first order; null while the colours are off.
+window.__panelBandColour = (bid, kwh, order) => {
+  if (!panelEcon) return null;
+  const key = panelBandOf({ building_id: bid, ac_kwh_year: kwh / bakedScaleNow(), fill_order: order });
+  const b = PANEL_ECON_BANDS.find(x => x.key === key);
+  return b ? b.colour : null;
+};
 
 // setFilter re-evaluates and re-uploads the geometry of every loaded tile, so
 // it must only ever run when the filter genuinely changes. The only thing that
@@ -4310,6 +4332,15 @@ map.on("load", async () => {
   let bldgSysTimer = null;
   document.addEventListener("input", e => {
     if (e.target.id !== "bldg-sys-slider" || !bldgSys) return;
+    if (editedSize(bldgSys.buildingId)) {
+      // one undo step per drag: the first move since the pointer went down
+      const fresh = !e.target.__dragging; e.target.__dragging = true;
+      window.PanelEditor.setSize(bldgSys.buildingId, parseInt(e.target.value, 10) || 0, fresh);
+      const ed = editedSize(bldgSys.buildingId);
+      e.target.style.setProperty("--fill", ed.max ? 100 * ed.n / ed.max : 0);
+      document.getElementById("bldg-sys-val").textContent = `${ed.n.toLocaleString()} of ${ed.max.toLocaleString()} panels`;
+      return;   // the card follows through the live-layout source
+    }
     bldgSys.k = parseInt(e.target.value, 10) || 0;
     bldgSys.mode = "hand";
     e.target.style.setProperty("--fill", bldgSys.orders.length ? 100 * bldgSys.k / bldgSys.orders.length : 0);
@@ -4321,6 +4352,7 @@ map.on("load", async () => {
       if (selectedPanelBuildingId !== -1) updateFittedStats(selectedPanelBuildingId);
     }, 120);
   });
+  document.addEventListener("change", e => { if (e.target.id === "bldg-sys-slider") e.target.__dragging = false; });
   document.addEventListener("click", e => {
     if (!e.target || e.target.id !== "bldg-sys-auto" || !bldgSys) return;
     bldgSysToDefault();
@@ -5407,6 +5439,10 @@ map.on("load", async () => {
     bindEcon("e-deg", "degradation_pct", parseFloat);
     bindEcon("e-edec", "export_decline_pct", parseFloat);
     bindEcon("e-infl", "elec_inflation_pct", parseFloat);
+    // moving a general setting takes every price of its kind with it: the
+    // per-price changes set on a card (bill_tool.js btPriceChanges) are cleared
+    el("e-infl").addEventListener("input", () => { delete econ.peak_change_pct; delete econ.offpeak_change_pct; });
+    el("e-edec").addEventListener("input", () => { delete econ.peak_sell_change_pct; delete econ.offpeak_sell_change_pct; });
     bindEcon("e-cpi", "cpi_pct", parseFloat);
     bindEcon("e-invy", "inverter_replace_year", v => parseInt(v, 10));
     bindEcon("e-invc", "inverter_cost_pct", v => parseInt(v, 10));
@@ -5651,9 +5687,7 @@ map.on("load", async () => {
   // The panel editor reuses this very source to draw its edits, and needs the
   // map before it can bind anything -- so it is wired here rather than at load.
   // A selected panel highlights through _selected, which only the editor sets.
-  map.setPaintProperty("live-panels-fill", "fill-color",
-    ["case", ["==", ["get", "_selected"], 1], "#ffd400",
-             ["boolean", ["feature-state", "hover"], false], "#4f93d8", "#2f6fb0"]);
+  paintLivePanels();
   map.setPaintProperty("live-panels-outline", "line-color",
     ["case", ["==", ["get", "_selected"], 1], "#ffffff", "#7fd4ff"]);
   map.setPaintProperty("live-panels-outline", "line-width",
@@ -6118,6 +6152,18 @@ map.on("load", async () => {
   // curve is scaled so the year under it is the same figure. Nothing else in
   // the panel computes generation.
   const SUN_DOCS = {};
+  // One panel's kWh a year from its sunlight inputs {sb, ab, sh}, as
+  // generation.js prices it (genFromPanels, per panel); null until the open
+  // roof's sunlight table is in. For the panel editor.
+  window.__panelKwh = (bid, q) => {
+    const pr = selectedBuildingProps;
+    if (!pr || pr.building_id !== bid || !q || q.sb == null || q.sh == null ) return null;
+    const sun = ensureSun(pr.sr);
+    const open = sun ? genAnnual(sun, q.sb, q.ab) : null;
+    if (open == null) return null;
+    return open * q.sh * (assumptions.panel_rated_power_w / 1000)
+      * (assumptions.inverter_efficiency_pct / 100) * (1 - assumptions.system_derate_pct / 100);
+  };
   function ensureSun(region) {
     if (!region) return null;
     const d = SUN_DOCS[region];
@@ -6272,17 +6318,33 @@ map.on("load", async () => {
                 k: k0, mode: sizingDefault ? "default" : "map" };
     applyPanelDensityPaint();
   }
+  // The open roof's hand-edited panel set, {n shown, max}, or null.
+  function editedSize(buildingId) {
+    return layoutExcludedBuildingId === buildingId && window.PanelEditor && window.PanelEditor.sizeInfo
+      ? window.PanelEditor.sizeInfo(buildingId) : null;
+  }
   // The card's slider and note for the open roof's system size.
   function renderBldgSys(buildingId, count) {
     const box = document.getElementById("bldg-sys");
     if (!box) return;
     const S = bldgSys;
-    // hand-edited panels (panel_editor.js) have no system-size ladder
-    const on = !!(S && S.buildingId === buildingId && mode === "layout")
-      && layoutExcludedBuildingId !== buildingId;
+    const on = !!(S && S.buildingId === buildingId && mode === "layout");
     box.hidden = !on;
     if (!on) return;
     const sl = document.getElementById("bldg-sys-slider");
+    // A HAND-EDITED ROOF KEEPS THE SLIDER: it sizes the edited set, sunniest
+    // panels first (PanelEditor.setSize). Reset in the editor is the way back
+    // to the map's layout, so there is no "Back to auto" here.
+    const ed = editedSize(buildingId);
+    if (ed) {
+      sl.max = ed.max; sl.value = ed.n;
+      sl.style.setProperty("--fill", ed.max ? 100 * ed.n / ed.max : 0);
+      document.getElementById("bldg-sys-val").textContent =
+        `${ed.n.toLocaleString()} of ${ed.max.toLocaleString()} panels`;
+      const note = document.getElementById("bldg-sys-note");
+      note.innerHTML = ""; note.hidden = true;
+      return;
+    }
     sl.max = S.orders.length; sl.value = S.k;
     sl.style.setProperty("--fill", S.orders.length ? (100 * S.k / S.orders.length) : 0);
     document.getElementById("bldg-sys-val").textContent =

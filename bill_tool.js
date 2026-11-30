@@ -211,6 +211,27 @@ function btAnnuity(cost, rate, years) {
 }
 // An assumption the reader can change in the workings sheet (WkView): the
 // key says which of the map's settings it is (the page applies it).
+// EACH PRICE HAS ITS OWN YEARLY CHANGE (% a year, negative falls): peak and
+// off-peak power, peak and off-peak export. One left unset follows the
+// general setting: power prices rise elec_inflation_pct, export rates fall
+// export_decline_pct. A flat plan has one power price, so one change.
+const BT_CHANGE_KEYS = { peak: "peak_change_pct", off: "offpeak_change_pct",
+                         peakSell: "peak_sell_change_pct", offSell: "offpeak_sell_change_pct" };
+function btPriceChanges(E, flat) {
+  const e = E || {}, num = (k, d) => Number.isFinite(e[k]) ? e[k] : d;
+  const buy = e.elec_inflation_pct != null ? e.elec_inflation_pct : 4;
+  const sell = -(e.export_decline_pct != null ? e.export_decline_pct : 2);
+  const C = { peak: num(BT_CHANGE_KEYS.peak, buy), off: num(BT_CHANGE_KEYS.off, buy),
+              peakSell: num(BT_CHANGE_KEYS.peakSell, sell), offSell: num(BT_CHANGE_KEYS.offSell, sell) };
+  if (flat) C.off = C.peak;
+  return C;
+}
+// the changes in words: ["power prices rise 4% a year", "export rates fall 2% a year"]
+function btChangeWords(C) {
+  const w = v => (v < 0 ? `fall ${+(-v).toFixed(2)}%` : `rise ${+v.toFixed(2)}%`) + " a year";
+  return [C.peak === C.off ? `power prices ${w(C.peak)}` : `peak power prices ${w(C.peak)} and off-peak ${w(C.off)}`,
+          C.peakSell === C.offSell ? `export rates ${w(C.offSell)}` : `peak export rates ${w(C.peakSell)} and off-peak ${w(C.offSell)}`];
+}
 const pctEd = k => ({ key: `econ:${k}`, scale: 100, unit: "%", step: 0.5, dp: 2 });
 const btZero = (label, why) => Wk.input(label, 0, "kWh/day", { note: why });
 
@@ -611,6 +632,19 @@ function btRun(gen, load, cal, tariff, batteryKwh, seasonDays) {
   // what the day simulator was given, so the whole year (btYearHours) runs
   // the same battery, dispatch and prices
   res.sim = { batt, dispatch, P };
+  // the share of the first year's power no longer bought, and of its export
+  // income, that falls in peak hours: each price changes at its own rate
+  // over the years (btReturns)
+  const split = key => {
+    let rp = 0, r = 0, ep = 0, e = 0;
+    BT_SEASONS.forEach(s => res.seasons[s][key].forEach((x, h) => {
+      const d = days[s].value, saved = (x.use - x.imp) * x.buy * d, paid = x.expPay * d;
+      r += saved; e += paid;
+      if (btIsPeak(h)) { rp += saved; ep += paid; }
+    }));
+    return { retailPeak: r > 0 ? rp / r : 0, exportPeak: e > 0 ? ep / e : 0, flat: !!(tariff && tariff.flat) };
+  };
+  res.split = { solar: split("rows"), batt: split("rowsB") };
   res.year = { nowKwh: N.useYear.value, nowBill: N.nowBill.value, solarImport: N.solarImport.value,
                solarExport: N.solarExport.value, solarBill: N.solarBill.value, battImport: N.battImport.value,
                battExport: N.battExport.value, battBill: N.battBill.value, gen: N.genYear.value };
@@ -627,6 +661,10 @@ function btRun(gen, load, cal, tariff, batteryKwh, seasonDays) {
 //     the first year's power bought and export income lost at capMin
 //     against new, nodes}. The loss at capacity c is (1 − c) ÷ (1 − capMin)
 //     of that: the bills are worked out at both sizes, straight between.
+//   opts.split: {retailPeak, exportPeak, flat}: the share of the first
+//     year's power not bought, and of its export income, at peak hours
+//     (btRun). Each share follows its own price's yearly change
+//     (btPriceChanges); without it everything follows the off-peak changes.
 function btReturns(cost, save, exportD, opts) {
   const o = opts || {};
   const E = Object.assign({ elec_inflation_pct: 4, export_decline_pct: 2, degradation_pct: 0.5,
@@ -636,7 +674,9 @@ function btReturns(cost, save, exportD, opts) {
   const costN = asNode(cost, "Cost", "$"), saveN = asNode(save, "Bill savings in the first year", "$/yr");
   const expN = asNode(exportD, "Export income in the first year", "$/yr");
   const repl = (o.replacements || []).filter(r => r.year < E.life_years);
-  const rise = 1 + E.elec_inflation_pct / 100, dec = 1 - E.export_decline_pct / 100;
+  const sp = o.split || { retailPeak: 0, exportPeak: 0 };
+  const C = btPriceChanges(E, sp.flat);
+  const mix = (share, a, b, y) => share * Math.pow(1 + a / 100, y) + (1 - share) * Math.pow(1 + b / 100, y);
   const deg = 1 - E.degradation_pct / 100, cpi = 1 + E.cpi_pct / 100, real = !!E.real_prices;
   const retail = saveN.value - expN.value;
   const rows = [];
@@ -645,22 +685,28 @@ function btReturns(cost, save, exportD, opts) {
   for (let y = 0; y < 60; y++) {
     const defl = real ? Math.pow(cpi, y) : 1;
     const lost = fd ? (1 - fd.cap(y)) / Math.max(1e-9, 1 - fd.capMin) : 0;
-    const retailY = (retail - (fd ? fd.retailLoss * lost : 0)) * Math.pow(rise, y) * Math.pow(deg, y) / defl;
-    const exportY = (expN.value - (fd ? fd.exportLoss * lost : 0)) * Math.pow(dec, y) * Math.pow(deg, y) / defl;
+    const retailY = (retail - (fd ? fd.retailLoss * lost : 0)) * mix(sp.retailPeak, C.peak, C.off, y) * Math.pow(deg, y) / defl;
+    const exportY = (expN.value - (fd ? fd.exportLoss * lost : 0)) * mix(sp.exportPeak, C.peakSell, C.offSell, y) * Math.pow(deg, y) / defl;
     const saving = retailY + exportY;
     const out = repl.filter(r => r.year === y).reduce((t, r) => t + r.node.value * (real ? 1 : Math.pow(cpi, y)), 0);
     cum += saving - out;
     rows.push({ year: y + 1, retailY, exportY, saving, out: -out, net: saving - out, cum, life: y < E.life_years ? 1 : 0 });
     if (payback === null && cum >= costN.value) payback = y + 1 - (cum - costN.value) / Math.max(saving, 1e-9);
   }
+  const chg = (label, k) => btIn(label, C[k] / 100, "share", { dp: 1, source: "Set under each price.", edit: pctEd(BT_CHANGE_KEYS[k]) });
+  const words = btChangeWords(C);
   const rates = [
-    btIn("Power prices rise", E.elec_inflation_pct / 100, "share", { dp: 1, source: "Advanced pricing.", edit: pctEd("elec_inflation_pct") }),
-    btIn("Export rates fall", E.export_decline_pct / 100, "share", { dp: 1, source: "Advanced pricing.", edit: pctEd("export_decline_pct") }),
+    chg(sp.flat ? "Power price changes, a year" : "Peak power price changes, a year", "peak"),
+  ].concat(sp.flat ? [] : [chg("Off-peak power price changes, a year", "off")]).concat([
+    chg("Peak export price changes, a year", "peakSell"),
+    chg("Off-peak export price changes, a year", "offSell"),
+    btIn("Share of the power not bought that is at peak hours", sp.retailPeak, "share", { dp: 0, source: "The first year's hours, each at its price." }),
+    btIn("Share of the export income earned at peak hours", sp.exportPeak, "share", { dp: 0, source: "The first year's hours, each at its price." }),
     btIn("Panels lose output", E.degradation_pct / 100, "share", { dp: 1, source: "A typical panel warranty.", edit: pctEd("degradation_pct") }),
-  ].concat(real ? [btIn("General inflation (to today's dollars)", E.cpi_pct / 100, "share",
+  ]).concat(real ? [btIn("General inflation (to today's dollars)", E.cpi_pct / 100, "share",
     { dp: 1, source: "Advanced pricing. The Reserve Bank targets 1–3%." })] : []);
-  const note = `Each year: power you no longer buy (prices rise ${E.elec_inflation_pct}% a year) plus export income ` +
-               `(rates fall ${E.export_decline_pct}% a year). Both drop ${E.degradation_pct}% a year as the panels age.` +
+  const note = `Each year: power you no longer buy (${words[0]}) plus export income ` +
+               `(${words[1]}). Both drop ${E.degradation_pct}% a year as the panels age.` +
                (fd ? ` The battery loses capacity as it ages, and with it some of what it saves; a new one starts full.` : "") +
                (real ? ` Inflation of ${E.cpi_pct}% a year is taken out, to give today's dollars.` : " In the dollars of each year.");
   const cols = [{ key: "year", label: "Year" }, { key: "saving", label: "Bill savings", unit: "$" },
@@ -783,7 +829,7 @@ function btEvaluate(ctx, prof, calib, tariff, sys) {
     node: Wk.product(`Battery replaced in year ${bYear + 1}`, "$", [battCostN,
       btIn("Its price by then, as a share of today's", (E.battery_replace_cost_pct != null ? E.battery_replace_cost_pct : 70) / 100, "share",
         { source: "Assumptions & pricing: batteries keep getting cheaper.", edit: pctEd("battery_replace_cost_pct") })]) };
-  const solarRet = btReturns(solarCostN, N.solarSave, N.solarExportDollars, { replacements: [inverter] });
+  const solarRet = btReturns(solarCostN, N.solarSave, N.solarExportDollars, { replacements: [inverter], split: run.split.solar });
   // THE BATTERY AGES: it loses BATTERY_DEFAULTS.fade_pct of its capacity a
   // year (of new), and the replacement in year bYear + 1 starts full. The
   // bills are worked out again at the capacity it has just before it is
@@ -805,7 +851,7 @@ function btEvaluate(ctx, prof, calib, tariff, sys) {
     fade = { cap, capMin, retailLoss, exportLoss, nodes: [fadeN, oldN] };
   }
   const battRet = prof.battery > 0
-    ? btReturns(allCostN, N.battSave, N.battExportDollars, { replacements: [inverter, battery], fade })
+    ? btReturns(allCostN, N.battSave, N.battExportDollars, { replacements: [inverter, battery], fade, split: run.split.batt })
     : null;
   const yearParts = {}, partNodes = {};
   for (const part of Object.keys(load.nodes)) {
@@ -1333,6 +1379,13 @@ const BT_CSS = `
 .sx-pc input:focus { outline: none; }
 .sx-pc:focus-within { box-shadow: 0 0 0 2px var(--sx-tint); }
 .sx-pc small { font-size: 11px; color: var(--sx-ink-2); white-space: nowrap; }
+.sx-pc > label:first-child { display: flex; flex-direction: column; gap: 1px; cursor: text; }
+.sx-chg { display: flex; align-items: baseline; gap: 1px; font-size: 10px; color: var(--sx-ink-2); white-space: nowrap; cursor: text; border-top: 1px solid var(--sx-sep); margin-top: 3px; padding-top: 2px; }
+.sx-chg input { min-width: 1.4ch; background: none; border: 0; padding: 0; color: inherit; font: inherit; -moz-appearance: textfield; text-decoration: underline dotted; text-underline-offset: 2px; }
+.sx-chg input::-webkit-outer-spin-button, .sx-chg input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+.sx-chg input:focus { outline: none; color: var(--sx-ink); }
+.sx-pricecol { display: flex; flex-direction: column; align-items: flex-end; gap: 1px; }
+.sx-pricecol .sx-chg { border-top: 0; margin-top: 0; padding-top: 0; }
 .sx-billrow .sx-field input { width: 52px; }
 /* The group is assumptions the reader should check, so it is headed in
    light red and today's bills, the figure most worth replacing with their
@@ -1645,7 +1698,7 @@ function btMethodHtml(r, prof, isBiz) {
     `<p><b>Solar.</b> The roof's own average day in each season, from its tilt, direction and shading (the curve on the building card): ${go("gen", Math.round(N.genYear.value).toLocaleString() + " kWh a year")}.</p>` +
     `<p><b>Hour by hour.</b> For an average day in each season (${BT_SEASONS.map((s, i) => `${s} ${days[i]} days`).join(", ")}), each hour the solar powers the ${isBiz ? "building" : "home"} first. ${battText} The rest comes from the grid.</p>` +
     `<p><b>Bills.</b> Power from the grid at ${c(P.peak.value)} a kWh in peak hours (${btPeakText()}) and ${c(P.off.value)} off-peak; exports earn ${c(P.peakSell.value)} at peak and ${c(P.offSell.value)} off-peak; plus $${P.daily.value.toFixed(2)} a day. A month is ${P.month.value.toFixed(1)} days. A year: ${go("nowbill", btMoney(N.nowBill.value) + " today")}, ${go("solarbill", btMoney((prof.battery > 0 ? N.battBill : N.solarBill).value) + (prof.battery > 0 ? " with solar and the battery" : " with solar"))}.</p>` +
-    `<p><b>Over the years.</b> Power prices rise ${E.elec_inflation_pct}% a year, export rates fall ${E.export_decline_pct}% a year and panels lose ${E.degradation_pct}% of their output a year, over a ${E.life_years}-year life. The inverter is replaced in year ${(E.inverter_replace_year || 0) + 1} at ${E.inverter_cost_pct}% of the solar cost${prof.battery > 0 ? `, the battery in year ${(E.battery_replace_year != null ? E.battery_replace_year : 14) + 1}` : ""}. Money is shown ${E.real_prices ? `in today's dollars (general inflation ${E.cpi_pct}% a year taken out)` : "in each year's own dollars"}.</p>` +
+    `<p><b>Over the years.</b> ${BT_CAP(btChangeWords(btPriceChanges(E, P.peak === P.off)).join(", "))} and panels lose ${E.degradation_pct}% of their output a year, over a ${E.life_years}-year life. The inverter is replaced in year ${(E.inverter_replace_year || 0) + 1} at ${E.inverter_cost_pct}% of the solar cost${prof.battery > 0 ? `, the battery in year ${(E.battery_replace_year != null ? E.battery_replace_year : 14) + 1}` : ""}. Money is shown ${E.real_prices ? `in today's dollars (general inflation ${E.cpi_pct}% a year taken out)` : "in each year's own dollars"}.</p>` +
     `<p class="sx-foot">Every figure in this panel comes from these steps. Tap any number to see its working. The full method is listed under Docs.</p>` +
     `</div>`;
 }
@@ -1781,17 +1834,27 @@ function renderBillTool(box, ctx) {
     const P = isBiz ? state.business : state.home;
     const field = (id, value, attrs, pre, post, est) =>
       `<label class="sx-field${est ? " est" : ""}">${pre ? `<span>${pre}</span>` : ""}<input id="bt-${id}" type="number" inputmode="decimal" ${attrs} value="${value}">${post ? `<span>${post}</span>` : ""}</label>`;
+    // UNDER EACH PRICE, its yearly change (btPriceChanges), editable: the
+    // daily charge has none, as it is the same with and without solar and
+    // so never enters a saving
+    const chgs = btPriceChanges(E, tariff.flat);
+    const chgField = (ck, label) => {
+      const v = +chgs[ck].toFixed(2);
+      return `<label class="sx-chg" title="How this price changes each year">${v > 0 ? "<span>+</span>" : ""}<input type="number" inputmode="decimal" step="0.5" ` +
+        `data-econ="${BT_CHANGE_KEYS[ck]}"${tariff.flat && ck === "peak" ? ` data-also="${BT_CHANGE_KEYS.off}"` : ""} ` +
+        `value="${v}" style="width:${String(v).length + 0.4}ch" aria-label="${label}: change a year, percent"><span>% a year</span></label>`;
+    };
     const priceStrip = () => {
-      const pc = (key, label, value, pre, post, step) =>
-        `<label class="sx-pc"><span class="v">${pre ? `<i>${pre}</i>` : ""}<input type="number" inputmode="decimal" min="0" ` +
+      const pc = (key, label, value, pre, post, step, ck) =>
+        `<div class="sx-pc"><label><span class="v">${pre ? `<i>${pre}</i>` : ""}<input type="number" inputmode="decimal" min="0" ` +
         `step="${step}" data-econ="${key}" value="${+(+value || 0).toFixed(2)}" aria-label="${label}">${post ? `<i>${post}</i>` : ""}</span>` +
-        `<small>${label}</small></label>`;
+        `<small>${label}</small></label>${ck ? chgField(ck, label) : ""}</div>`;
       return `<div class="sx-prices">` +
-        (tariff.flat ? pc(`${pfx}_buy_c`, "Price", tariff.peak, "", "c", 0.5)
-                     : pc(`${pfx}_peak_c`, "Peak", tariff.peak, "", "c", 0.5) + pc(`${pfx}_offpeak_c`, "Off-peak", tariff.offpeak, "", "c", 0.5)) +
+        (tariff.flat ? pc(`${pfx}_buy_c`, "Price", tariff.peak, "", "c", 0.5, "peak")
+                     : pc(`${pfx}_peak_c`, "Peak", tariff.peak, "", "c", 0.5, "peak") + pc(`${pfx}_offpeak_c`, "Off-peak", tariff.offpeak, "", "c", 0.5, "off")) +
         pc(`${pfx}_daily`, "Daily charge", tariff.daily, "$", "", 0.05) +
-        pc(`${pfx}_offpeak_sell_c`, "Export", tariff.offpeakSell, "", "c", 0.5) +
-        pc(`${pfx}_peak_sell_c`, "Peak export", tariff.peakSell, "", "c", 0.5) +
+        pc(`${pfx}_offpeak_sell_c`, "Export", tariff.offpeakSell, "", "c", 0.5, "offSell") +
+        pc(`${pfx}_peak_sell_c`, "Peak export", tariff.peakSell, "", "c", 0.5, "peakSell") +
         `</div>`;
     };
     const row = (label, right, opts) => {
@@ -1827,7 +1890,7 @@ function renderBillTool(box, ctx) {
       : key.endsWith("_peak_sell_c") ? tariff.peakSell
       : key.endsWith("_peak_c") ? tariff.peak : key.endsWith("_offpeak_c") ? tariff.offpeak
       : key.endsWith("_buy_c") ? tariff.peak : key.endsWith("_daily") ? tariff.daily : E[key];
-    const price = (label, key) => row(label, field(key, +(shown(key) || 0).toFixed(2), `min="0" step="0.5" data-econ="${key}"`, "", "c/kWh"));
+    const price = (label, key, ck) => row(label, `<span class="sx-pricecol">` + field(key, +(shown(key) || 0).toFixed(2), `min="0" step="0.5" data-econ="${key}"`, "", "c/kWh") + chgField(ck, label) + `</span>`);
     const totalUse = Object.values(r.yearParts).reduce((a, b) => a + b, 0) || 1;
     const parts = Object.entries(r.yearParts).filter(([, v]) => v > 1);
 
@@ -1928,10 +1991,10 @@ function renderBillTool(box, ctx) {
       `<div class="sx-h">Assumptions</div>` +
       `<div class="sx-sub">Electricity prices</div>` +
       `<div class="sx-group">` +
-        (tariff.flat ? price("Price", pfx + "_buy_c")
-                     : price("Peak", pfx + "_peak_c") + price("Off-peak", pfx + "_offpeak_c")) +
-        price("Export, off-peak", pfx + "_offpeak_sell_c") +
-        price("Export, peak", pfx + "_peak_sell_c") +
+        (tariff.flat ? price("Price", pfx + "_buy_c", "peak")
+                     : price("Peak", pfx + "_peak_c", "peak") + price("Off-peak", pfx + "_offpeak_c", "off")) +
+        price("Export, off-peak", pfx + "_offpeak_sell_c", "offSell") +
+        price("Export, peak", pfx + "_peak_sell_c", "peakSell") +
         row("Daily charge", field("daily", +(shown(pfx + "_daily") || 0).toFixed(2), `min="0" step="0.1" data-econ="${pfx}_daily"`, "$", "/day")) +
         (tariff.flat ? [] : btPeakHours()).map(([a, b], i) => {
           const lo = i === 0 ? 4 : 12, hi = i === 0 ? 13 : 24;
@@ -1946,10 +2009,8 @@ function renderBillTool(box, ctx) {
         `${isBiz ? "Business energy prices, used across the map. Network and connection charges come on a separate bill that solar does not change, so they are left out."
                  : "Home prices, used across the map."}</div>` +
       `<details class="sx-dis" id="bt-adv-price"><summary><span class="t">Prices over the years</span>` +
-        `<span class="sum">${E.real_prices ? "today's dollars" : "nominal"} · power +${E.elec_inflation_pct}%/yr</span></summary>` +
+        `<span class="sum">${E.real_prices ? "today's dollars" : "nominal"} · inflation ${E.cpi_pct}%/yr</span></summary>` +
         `<div class="sx-group">` +
-          row("Power prices rise", field("infl", E.elec_inflation_pct, `step="0.5" data-econ="elec_inflation_pct"`, "", "%/yr")) +
-          row("Export rates fall", field("edec", E.export_decline_pct, `step="0.5" data-econ="export_decline_pct"`, "", "%/yr")) +
           row("General inflation", field("cpi", E.cpi_pct, `step="0.5" data-econ="cpi_pct"`, "", "%/yr")) +
           row("Panel life", field("life", E.life_years, `min="5" max="40" step="1" data-econ="life_years"`, "", "years")) +
           row("Panels lose output", field("deg", E.degradation_pct, `step="0.1" data-econ="degradation_pct"`, "", "%/yr")) +
@@ -2182,7 +2243,9 @@ function renderBillTool(box, ctx) {
     qa("input[data-econ]").forEach(inp => inp.addEventListener("change", () => {
       const v = parseFloat(inp.value);
       if (!Number.isFinite(v)) return;
-      if (v < 0 && inp.dataset.econ !== "elec_inflation_pct" && inp.dataset.econ !== "cpi_pct") return;
+      if (v < 0 && !/_change_pct$|^elec_inflation_pct$|^cpi_pct$/.test(inp.dataset.econ)) return;
+      if (/_change_pct$/.test(inp.dataset.econ) && v <= -100) return;
+      if (inp.dataset.also) econ[inp.dataset.also] = v;
       // The first edit of a home price while this area's EA prices are in
       // use takes all of them as the reader's own first, so editing one
       // price on a Wanaka home keeps Wanaka's others (not Queenstown's).
@@ -2401,8 +2464,8 @@ function renderBillTool(box, ctx) {
             `<div class="sx-rkey"><span><i class="sv"></i>Bill savings</span><span><i class="rp"></i>Loan repayment</span>${rows.some(q => q.repl > 0) ? `<span><i class="rl"></i>Replacements, paid in cash after the loan</span>` : ""}<span><i class="nt"></i>Net</span>` +
               `<span class="u">today's dollars</span></div>` +
             returnsSvg(rows, W, H) +
-            `<div class="sx-foot">All in today's dollars. Savings rise with power prices (${E.elec_inflation_pct}% a year) less inflation (${E.cpi_pct}%), ` +
-            `export rates fall ${E.export_decline_pct}% a year and the panels lose ${E.degradation_pct}% a year. The repayment is fixed at ` +
+            `<div class="sx-foot">All in today's dollars. Savings follow each price: ${btChangeWords(btPriceChanges(E, tariff.flat)).join(", ")}, less inflation (${E.cpi_pct}%), ` +
+            `and the panels lose ${E.degradation_pct}% a year. The repayment is fixed at ` +
             `${btMoney((withBatt ? N.allRepay : N.solarRepay).value)} a year for ${L} years, so inflation shrinks it in today's dollars. ` +
             `The replacement inverter (year ${(E.inverter_replace_year || 0) + 1})${withBatt ? ` and battery (year ${(E.battery_replace_year != null ? E.battery_replace_year : 14) + 1}, at ${E.battery_replace_cost_pct != null ? E.battery_replace_cost_pct : 70}% of today's price) are` : " is"} ` +
             `added to the loan when due and repaid with interest by year ${L}, so the repayment steps up then.` +
