@@ -501,7 +501,9 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   0.42 to 0.92; 5372566: 0.58 to 0.81 with face IoU 0.80 to 0.90). The 8
   finer ones lose a little (face IoU 0.768 to 0.736). Fifteen roofs of one
   fold do not settle it: every interval on larger spans zero. Sheet:
-  `data/preview/roof100/retrain_L_larger.jpg` (drawn, J, L). Open: the
+  `data/preview/roof100/retrain_L_larger.jpg` (drawn, J, L). Owner verdict
+  on the sheet: L about the same as J, slightly better on some; it agrees
+  with the measure. Open: the
   paid readings draw more lines than the hand drawings on large roofs
   (parapets, plant, step lines), which would explain "lines real" falling;
   not measured. Next, all free: the other four folds (about 2 hours each,
