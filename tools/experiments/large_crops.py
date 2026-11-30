@@ -9,7 +9,7 @@ the map photo's frame with no shift. Buildings wider than --min-span metres
 with no hand drawing, no stored reading and not held back; a seeded sample
 of --n.
 
-    large_crops.py <region> <work dir> --n 35 [--min-span 35]
+    large_crops.py <region> <work dir> --n 35 [--min-span 35] [--exclude <work dir> ...]
 
 Then `python src/vision_roof.py batch-submit <work dir> --max-usd N`.
 Measured on 21 hand-drawn larger roofs (30 Nov): US$0.49 a roof at full
@@ -25,12 +25,14 @@ from src.region_build import area_paths
 
 ap = argparse.ArgumentParser(); ap.add_argument('region'); ap.add_argument('work')
 ap.add_argument('--n', type=int, default=35); ap.add_argument('--min-span', type=float, default=35.0)
+ap.add_argument('--exclude', nargs='*', default=[], help='work dirs whose buildings are already cropped')
 a = ap.parse_args()
 hold = {int(h['id'] if isinstance(h, dict) else h) for h in json.load(open('data/roof_set.json'))['holdout']}
 drawn = json.load(open('data/roof_labels.json'))['buildings']
 O = PR.outlines(a.region)
+seen = {int(k['id']) for w in a.exclude for k in json.load(open(f'{w}/key.json'))}
 ids = sorted(b for b, g in O.items() if max(g.bounds[2] - g.bounds[0], g.bounds[3] - g.bounds[1]) > a.min_span
-             and b not in hold and str(b) not in drawn and not (VR.VISION_FACES_DIR / f'{b}.json').exists())
+             and b not in hold and b not in seen and str(b) not in drawn and not (VR.VISION_FACES_DIR / f'{b}.json').exists())
 random.Random(7).shuffle(ids); ids = ids[:a.n]
 assert not hold & set(ids)
 tiles = RI._Tiles(area_paths(a.region)['dir'] / 'display_tiles')

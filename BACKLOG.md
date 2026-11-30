@@ -477,6 +477,22 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Large-building readings: first batch in, retrain running, 300 more
+  bought (30 Nov).** The 160 batch readings: 155 came back (US$29.67,
+  US$0.19 a roof), 89 rated 0.5 or over became training samples
+  (`data/line_set/large_set/vision`: median 0.141 m/px, 36 coarser than
+  0.15, 9 beyond 0.25; 31 Frankton Quail Rise, 22 Frankton Flats, 17 pilot,
+  14 Town Gorge North, 5 Town West Fernhill). Owner verdict on the check
+  sheet: the paid reader is great on most large buildings. Run L, fold 0:
+  reader J's recipe (ViT-B, batch 4, 16 epochs, hand roofs three times)
+  on set 9 plus the 89, each seen three times an epoch
+  (`data/line_set/typed_set9L`, 1,381 training roofs against 1,115), about
+  430 s an epoch. Not scored yet. On the owner's word to do more, 300
+  further large buildings are with the batch service (about US$57 at the
+  measured rate): 76 Shotover Lake Hayes, 51 Frankton Quail Rise, 51
+  Frankton Arm, 46 Arrowtown Millbrook, 45 Speargrass Hayes, 17 Frankton
+  Flats, 11 Town West Fernhill, 3 Town Gorge North
+  (`data/vision_work/large2_*`). Spent so far: US$39.91.
 - **Paid readings of large buildings as training labels (30 Nov).** The
   owner approved about 300 readings (about US$53). Check first, on 21
   hand-drawn larger pilot roofs the paid reader was never shown the markup
