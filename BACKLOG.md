@@ -477,6 +477,29 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Run L on all five folds: lines on larger roofs up, nothing down; L is
+  the reader for the next build (1 Dec).** All 167 unseen drawn roofs, each
+  read by the fold that never saw it, round switches, paired against J:
+
+  | class (roofs) | face IoU | line F |
+  | --- | --- | --- |
+  | all (167) | 0.741 to 0.746, +0.005 [-0.005, +0.015] | 0.799 to 0.819, +0.020 [-0.000, +0.044] |
+  | home (71) | 0.796 to 0.801 | 0.923 to 0.918, -0.005 [-0.026, +0.012] |
+  | centre home (42) | 0.744 to 0.753 | 0.764 to 0.789 |
+  | larger (54) | 0.667 to 0.668, +0.002 [-0.016, +0.019] | 0.664 to 0.711, +0.048 [+0.006, +0.099] |
+
+  Edge overlap on larger roofs 0.876 to 0.893. Faces on larger roofs do not
+  move: US$96 of large-building readings bought line recall, not faces, and
+  more of the same will not change that. `L_all.pt` (every drawn roof three
+  times, the vision readings and the 288, J's schedule) is training on the
+  Mac for the build. Trial under way on the VM (`~/ff_reader.sh`): Frankton
+  Flats read with `J_all.pt`, round switches and
+  `SOLAR_LINE_READER_SURVEY_EDGE=1`, then built with v89's switches plus the
+  24 Nov reader-build ones (`SOLAR_READ_MAIN_PLANE=1 SOLAR_KEEP_READ_FACES=1
+  SOLAR_STUDENT_LEADS=1 SOLAR_KEEP_UNREAD_FACE=1`); v89's layouts for the
+  region are kept in `~/v89_layouts`, its readings in `~/student_faces_v89`.
+  The branch is behind main by the front-end changes since v89; merge
+  before any publish.
 - **The reader through the build's own path, on the VM (30 Nov).**
   `SOLAR_LINE_READER=graph tools/line_reader_faces.py <region>` with reader
   J and the round switches writes readings in the form the build takes
