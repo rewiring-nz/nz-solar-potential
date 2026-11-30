@@ -525,6 +525,46 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Blind picks on Frankton Flats homes: the reader on every aspect; a
+  split run over clones is written, not yet run (1 Dec).** 21 homes, v89
+  against the reader build (`J_all.pt`), sides hidden
+  (`data/blind_check/owner_ff_reader_1dec.json`):
+
+  | aspect | reader | v89 | unsure / same | agent's call agreed |
+  | --- | --- | --- | --- | --- |
+  | outline | 15 | 4 | 2 | 14 of 20 |
+  | lines | 11 | 8 | 2 | 12 of 20 |
+  | obstructions | 10 | 6 | 5 | 12 of 18 |
+  | panels | 12 | 5 | 4 | 13 of 19 |
+
+  - **Outline is the clear gain; lines are close.** v89 kept the lines on
+    4731387, 4730443, 5371700, 4730642, 4730995, 4730530, 4730596 and
+    4730515. The two rendered again are plain two-face gables the reader
+    bent: 4731387 has both eave corners cut off and a notch in one side
+    (a tree overhangs the eave), 4730995 has the ridge a metre off the
+    middle, leaving one face too narrow for its panels. Open: a plain
+    rectangle with one straight ridge should not come out with more corners
+    than its surveyed outline; measure how many read roofs gain corners.
+  - **The agent's call matched on 60% of line picks**, no better than on the
+    street of 24 Nov: the agent's eye is not a stand-in for the blind page.
+  - 5372219: the reader's panels would win but for one part of the roof
+    where the panels are laid at the wrong angle.
+  - **Split run.** `tools/reader_build.sh "<regions>"` is the district
+    script as a tracked tool (read, build, marker per region);
+    `tools/split_reader.sh launch <tag> "<regions>" "<regions>" ...` starts
+    one spot clone per list through `tools/vm_start.sh --clone`, each
+    uploads a tar per finished region to
+    `gs://solar-potential-map-data/split_<tag>/<clone>/` and deletes itself;
+    `collect <tag>` unpacks them on the build VM. Checked only by a dry run
+    (no machine started). Before a first real run: `tools/fleet.sh image`
+    once the district run has ended (the image was deleted on 19 Nov), then
+    one clone on one small region, compared file by file with the build
+    VM's copy of that region. Unproven: that a clone's job finds the LINZ
+    key (the 16 Nov clones did not; `tools/clone_startup.sh` now runs the
+    job as j inside the checkout, where `.env` is), and that c2d spot has
+    capacity in zone -a (`CLONE_MACHINE=n2-standard-16` ran on 16 Nov).
+  - District run at 20:58 UTC 30 Nov: 14 of 35 regions built, none failed.
+
 - **Frankton Flats built with the reader leading: clean; blind page out;
   district script ready (1 Dec).** `~/ff_reader.sh` on the VM: 750 of 841
   outlines read with `J_all.pt` (2 too few returns, no errors), the region

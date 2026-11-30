@@ -1,0 +1,98 @@
+#!/bin/bash
+# A reader-led rebuild split over clones of the build VM.
+#
+#   tools/split_reader.sh launch  <tag> "<regions for clone 1>" "<regions for clone 2>" ...
+#   tools/split_reader.sh status  <tag>
+#   tools/split_reader.sh collect <tag>          # on the build VM
+#
+# WHY. One 16-core machine reads and builds about two regions an hour (14 of
+# the district's 35 regions in 7.5 h on 30 Nov); the reader is about 60% of
+# that. Regions are independent, so N machines take a share each.
+#
+# HOW. `launch` starts one spot clone per region list through
+# tools/vm_start.sh --clone, which holds the limits in data/vm_budget.json
+# (clones alive at once, hours each, the month's cap). A clone checks out the
+# commit this was launched from, runs tools/reader_build.sh on its regions,
+# and after each region uploads every file under data/ that the region's read
+# and build wrote to gs://<bucket>/split_<tag>/<clone>/<region>.tar. It
+# deletes itself when its list is done. A clone Google takes back loses the
+# region in hand only: `status` lists the regions with no tar, and a second
+# `launch` with those finishes them.
+#
+# `collect` runs on the build VM (never mid-build): it unpacks every tar over
+# the checkout. src/combine_regions.py and the deploy gate follow as for any
+# build.
+#
+# NEEDS the `solar-worker` image (tools/fleet.sh image) taken from a build VM
+# that holds the reader model and the regions' inputs.
+set -u
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO_ROOT"
+BUCKET=${SOLAR_BUCKET:-gs://solar-potential-map-data}
+PROJECT=${PROJECT:-solar-potential-map-512020}
+cmd=${1:-}; TAG=${2:-}
+[ -n "$cmd" ] && [ -n "$TAG" ] || { sed -n '2,7p' "$0"; exit 2; }
+case "$TAG" in *[!a-z0-9_]*) echo "tag: lower-case letters, digits and _ only"; exit 2 ;; esac
+DEST="$BUCKET/split_$TAG"
+
+make_job() {   # the script a clone runs as j in ~/solar-map
+  cat <<EOS
+#!/bin/bash
+# written by tools/split_reader.sh launch $TAG
+set -u
+cd ~/solar-map
+MD=http://metadata.google.internal/computeMetadata/v1/instance
+ME=\$(curl -sf -H "Metadata-Flavor: Google" "\$MD/name")
+ZONE=\$(curl -sf -H "Metadata-Flavor: Google" "\$MD/zone" | sed 's|.*/||')
+REGIONS=\$(curl -sf -H "Metadata-Flavor: Google" "\$MD/attributes/regions")
+git fetch -q origin && git checkout -q --detach $COMMIT || echo "COULD NOT CHECK OUT $COMMIT: building \$(git rev-parse --short HEAD)"
+rm -rf ~/dr_done                      # the image's markers belong to the VM it was taken from
+cat > ~/after_region.sh <<'EOA'
+#!/bin/bash
+# every file under data/ written since this region started, as one tar
+cd ~/solar-map
+find data -type f -newer ~/region_start -not -path 'data/build_logs/*' -print0 \\
+  | tar -cf ~/\$1.tar --null -T - && gcloud storage cp -q ~/\$1.tar "\$SPLIT_DEST/\$1.tar" && rm ~/\$1.tar
+touch ~/region_start
+EOA
+chmod +x ~/after_region.sh
+touch ~/region_start
+export SPLIT_DEST="$DEST/\$ME" READER_AFTER_REGION=\$HOME/after_region.sh
+bash tools/reader_build.sh "\$REGIONS" > ~/reader_build.out 2>&1
+gcloud storage cp -q ~/reader_build.out "\$SPLIT_DEST/reader_build.out"
+gcloud compute instances delete "\$ME" --zone "\$ZONE" --quiet
+EOS
+}
+
+case "$cmd" in
+  launch)
+    shift 2
+    [ $# -ge 1 ] || { echo "give one region list per clone"; exit 2; }
+    [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes: a clone builds a pushed commit"; exit 1; }
+    COMMIT=$(git rev-parse HEAD)
+    git fetch -q origin && [ -n "$(git branch -r --contains "$COMMIT")" ] || { echo "$COMMIT is not pushed: a clone could not check it out"; exit 1; }
+    JOB=$(mktemp); make_job > "$JOB"
+    [ "${SPLIT_PRINT_JOB:-0}" = 1 ] && cat "$JOB"
+    i=0
+    for regions in "$@"; do
+      i=$((i + 1))
+      bash tools/vm_start.sh --clone "split-$(echo "$TAG" | tr _ -)-$i" "$regions" tools/clone_startup.sh "$JOB" || { echo "clone $i not started"; exit 2; }
+    done
+    rm -f "$JOB"
+    ;;
+  status)
+    echo "clones alive:"; gcloud compute instances list --project="$PROJECT" --filter="labels.role=solar-split" \
+      --format="table(name,zone.basename(),status,creationTimestamp.date('%H:%M'),metadata.items.regions)"
+    echo "regions uploaded:"; gcloud storage ls "$DEST/**.tar" 2>/dev/null | sed "s|$DEST/||"
+    ;;
+  collect)
+    pgrep -f "run_district_build|reader_build|line_reader_faces" > /dev/null && { echo "a build is running here: collect afterwards"; exit 1; }
+    mkdir -p "$HOME/split_$TAG" && gcloud storage cp -q -r "$DEST/*" "$HOME/split_$TAG/" || exit 1
+    n=0
+    for t in "$HOME/split_$TAG"/*/*.tar; do
+      tar -xf "$t" -C "$REPO_ROOT" && n=$((n + 1)) && echo "unpacked $(basename "$(dirname "$t")")/$(basename "$t" .tar)"
+    done
+    echo "$n region(s) unpacked; next: src/combine_regions.py, then the deploy gate"
+    ;;
+  *) sed -n '2,7p' "$0"; exit 2 ;;
+esac

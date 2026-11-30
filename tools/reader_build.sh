@@ -1,0 +1,58 @@
+#!/bin/bash
+# Read then build each named region with the line reader leading.
+#
+#   tools/reader_build.sh "<region> <region> ..."
+#
+# One region at a time: tools/line_reader_faces.py writes the reader's faces
+# to data/student_faces, then src/run_district_build.sh --force builds the
+# region from them. The switches are the reader-led recipe of the 1 Dec
+# district rebuild (BACKLOG.md, "Roof lines"): the round switches and the
+# surveyed outline as the reader's edge for the read, v89's build switches
+# plus the reader-build ones for the build.
+#
+# RESUMABLE. A region that built with no failed stage leaves a marker in
+# $READER_DONE_DIR (default ~/dr_done) and is skipped on the next run, so a
+# spot stop costs the region in hand and nothing else. Every region's v89
+# layout is copied to ~/v89_layouts/<region>/ before anything is rebuilt, for
+# before/after renders.
+#
+# The same script runs on the build VM and on each clone of a split run
+# (tools/split_reader.sh), so one machine and many build the same thing.
+set -u
+cd "$(dirname "$0")/.."
+REGIONS=${1:?regions, space separated}
+DONE=${READER_DONE_DIR:-$HOME/dr_done}
+LOGS=${READER_LOG_DIR:-$HOME}
+MODEL=${SOLAR_LINE_READER_MODEL:-$PWD/data/models/L_all.pt}
+JOBS=${READER_JOBS:-15}
+[ -f "$MODEL" ] || { echo "no reader model at $MODEL"; exit 1; }
+mkdir -p "$DONE"
+for r in $REGIONS; do
+  mkdir -p "$HOME/v89_layouts/$r"
+  [ -f "$HOME/v89_layouts/$r/panel_layouts.geojson" ] || \
+    cp "data/regions/$r/panel_layouts.geojson" "data/regions/$r/image_shift.json" "$HOME/v89_layouts/$r/" 2>/dev/null
+done
+export SOLAR_LINE_READER=graph SOLAR_LINES_ARCH=vitb14 SOLAR_LINE_READER_MODEL="$MODEL" \
+  SOLAR_LINE_STRAIGHT=1 SOLAR_LINE_PLANES=1 SOLAR_LINE_EDGE_FIT=1 SOLAR_ST_KEEP_EDGE=1 \
+  SOLAR_LINE_READER_SURVEY_EDGE=1
+export SOLAR_POINT_MERGE_LOOSE=1 SOLAR_ROOF_EDGE=survey SOLAR_POINT_GAP_SEAMS=1 \
+  SOLAR_READ_MAIN_PLANE=1 SOLAR_KEEP_READ_FACES=1 SOLAR_STUDENT_LEADS=1 SOLAR_KEEP_UNREAD_FACE=1
+left=0
+for r in $REGIONS; do
+  [ -f "$DONE/$r" ] && continue
+  echo "=== $r reading $(date -u +%FT%TZ) ==="
+  .venv/bin/python tools/line_reader_faces.py "$r" --out data/student_faces --jobs "$JOBS" 2>&1 \
+    | grep -v "xFormers\|warn" | tail -2
+  echo "=== $r building $(date -u +%FT%TZ) ==="
+  ./src/run_district_build.sh --force --regions "$r" > "$LOGS/dr_build_$r.out" 2>&1
+  f=$(grep -c FAILED "$LOGS/dr_build_$r.out")
+  echo "=== $r built: $f failed $(date -u +%FT%TZ) ==="
+  if [ "$f" = 0 ] && grep -q "=== complete" "$LOGS/dr_build_$r.out"; then
+    touch "$DONE/$r"
+    [ -n "${READER_AFTER_REGION:-}" ] && "$READER_AFTER_REGION" "$r"
+  else
+    left=$((left + 1))
+  fi
+done
+echo "=== pass over: $left region(s) not built $(date -u +%FT%TZ) ==="
+[ "$left" = 0 ]
