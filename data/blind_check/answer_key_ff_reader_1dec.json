@@ -1,0 +1,149 @@
+[
+ {
+  "key": "r01",
+  "id": 4726034,
+  "a": "reader",
+  "b": "v89",
+  "mine": "reader"
+ },
+ {
+  "key": "r02",
+  "id": 4730603,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r03",
+  "id": 5372219,
+  "a": "v89",
+  "b": "reader",
+  "mine": "v89"
+ },
+ {
+  "key": "r04",
+  "id": 4731387,
+  "a": "reader",
+  "b": "v89",
+  "mine": "reader"
+ },
+ {
+  "key": "r05",
+  "id": 4731055,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r06",
+  "id": 4730873,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r07",
+  "id": 4730658,
+  "a": "reader",
+  "b": "v89",
+  "mine": "reader"
+ },
+ {
+  "key": "r08",
+  "id": 4731394,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r09",
+  "id": 4730954,
+  "a": "v89",
+  "b": "reader",
+  "mine": "v89"
+ },
+ {
+  "key": "r10",
+  "id": 4726153,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r11",
+  "id": 4730898,
+  "a": "reader",
+  "b": "v89",
+  "mine": "reader"
+ },
+ {
+  "key": "r12",
+  "id": 4730443,
+  "a": "reader",
+  "b": "v89",
+  "mine": "v89"
+ },
+ {
+  "key": "r13",
+  "id": 5371700,
+  "a": "reader",
+  "b": "v89",
+  "mine": "reader"
+ },
+ {
+  "key": "r14",
+  "id": 4730642,
+  "a": "v89",
+  "b": "reader",
+  "mine": "v89"
+ },
+ {
+  "key": "r15",
+  "id": 4730641,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r16",
+  "id": 4730995,
+  "a": "reader",
+  "b": "v89",
+  "mine": "reader"
+ },
+ {
+  "key": "r17",
+  "id": 4730905,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r18",
+  "id": 4730530,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r19",
+  "id": 4730596,
+  "a": "v89",
+  "b": "reader",
+  "mine": "reader"
+ },
+ {
+  "key": "r20",
+  "id": 4730515,
+  "a": "v89",
+  "b": "reader",
+  "mine": "v89"
+ },
+ {
+  "key": "r21",
+  "id": 4730929,
+  "a": "reader",
+  "b": "v89",
+  "mine": "reader"
+ }
+]

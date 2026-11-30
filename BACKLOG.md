@@ -544,6 +544,15 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   reads then builds each of the 35 non-Auckland regions in turn with
   `L_all.pt`, a marker per finished region in `~/dr_done` so a run cut by
   the 40-hour limit resumes; about 25 hours of reading and 16 of building.
+  Started 13:26 UTC 30 Nov with `L_all.pt` (1,504 training roofs, best
+  validation F1 0.947), log `~/district_reader.out`, a build log per region
+  in `~/dr_build_<region>.out`, v89's layouts for all 35 regions in
+  `~/v89_layouts`. The VM booted 11:34 UTC 30 Nov, so it stops itself at
+  03:34 UTC 2 Dec; restart with `tools/vm_start.sh` and run the script
+  again. Full tests on the VM after the merge: failures only in tests from
+  main (`markdown_it` not installed; two raster tests whose GDAL calls
+  fail there) and the goldens, recorded at v52 (0 of 28 match). Not
+  checked: whether the same tests fail on main alone.
 - **Run L on all five folds: lines on larger roofs up, nothing down; L is
   the reader for the next build (1 Dec).** All 167 unseen drawn roofs, each
   read by the fold that never saw it, round switches, paired against J:
