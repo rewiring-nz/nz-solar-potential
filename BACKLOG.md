@@ -477,6 +477,36 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Run L: 288 large-building readings added to training, fold 0 scored;
+  line recall up on the coarsest pictures, faces level, not a gain yet
+  (30 Nov).** The 300 further readings cost US$56.55; 199 rated 0.5 or over
+  became samples, 288 in all (US$96.46 spent on 476 buildings). The first
+  run (89 samples, three times an epoch) was killed after 2 of 16 epochs
+  with no error, most likely for memory: the sample builder ran beside it
+  on the 19 GB Mac. Its score is void. Run L as scored: J's recipe on set 9
+  plus the 288 once each (`data/line_set/typed_set9L`), 16 epochs, about
+  400 s each, best validation F1 0.829. Read on the 35 unseen fold-0 drawn
+  roofs with the round switches, paired against J (mean, 95% interval):
+
+  | class (roofs) | face IoU | line F | lines found | lines real |
+  | --- | --- | --- | --- | --- |
+  | home (13) | 0.818 to 0.828, +0.010 [-0.014, +0.034] | 0.938 to 0.946 | 0.954 to 0.954 | 0.913 to 0.932 |
+  | centre home (7) | 0.823 to 0.839, +0.016 [+0.001, +0.042] | 0.961 to 0.969 | 0.954 to 0.991 | 0.999 to 0.997 |
+  | larger (15) | 0.756 to 0.742, -0.014 [-0.051, +0.022] | 0.742 to 0.777, +0.035 [-0.025, +0.118] | 0.726 to 0.757 | 0.728 to 0.700, 9 of 15 worse |
+
+  Homes hold. On larger buildings the reader finds more of the drawn lines
+  and adds more that are not drawn; face IoU is level. The 7 larger roofs
+  pictured coarser than 0.15 m/px, which the samples were bought for: line
+  F 0.696 to 0.798, face IoU 0.742 to 0.750 (5372239 at 0.46 m/px: line F
+  0.42 to 0.92; 5372566: 0.58 to 0.81 with face IoU 0.80 to 0.90). The 8
+  finer ones lose a little (face IoU 0.768 to 0.736). Fifteen roofs of one
+  fold do not settle it: every interval on larger spans zero. Sheet:
+  `data/preview/roof100/retrain_L_larger.jpg` (drawn, J, L). Open: the
+  paid readings draw more lines than the hand drawings on large roofs
+  (parapets, plant, step lines), which would explain "lines real" falling;
+  not measured. Next, all free: the other four folds (about 2 hours each,
+  alone on the Mac) to put 54 larger roofs behind the comparison, and the
+  count of extra lines by kind against the drawings.
 - **Large-building readings: first batch in, retrain running, 300 more
   bought (30 Nov).** The 160 batch readings: 155 came back (US$29.67,
   US$0.19 a roof), 89 rated 0.5 or over became training samples
