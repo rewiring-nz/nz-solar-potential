@@ -525,6 +525,25 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Frankton Flats built with the reader leading: clean; blind page out;
+  district script ready (1 Dec).** `~/ff_reader.sh` on the VM: 750 of 841
+  outlines read with `J_all.pt` (2 too few returns, no errors), the region
+  built with no failed stage in 28 minutes. Rendered against v89's layouts
+  (`tools/render_built.py --before ~/v89_layouts`) on 21 homes: the three
+  fold-0 homes (4726034, 4730603, 5372219) and 18 drawn at random (seed 41)
+  from the 132 zoned homes that were read, built and not held back. The
+  readings sit on the roofs; the 0.4 m offset seen on 5372219 in the
+  scratch render was the render, not the build. Blind page, one pick per
+  aspect: https://claude.ai/artifact/D7wg2jDcPuoLnJv9Qm3hFb, key in
+  `data/blind_check/ff_reader_1dec/answer_key.json` (the agent's calls:
+  reader on 16, v89 on 5). No verdict yet. Main is merged into the branch
+  (conflicts: this file and `src/line_graph.py`, where `fit_edges` and
+  main's `fit_sides` were both kept). Fast tests on the Mac: one failure,
+  `test_mapped_job_handoff_reaches_real_worker_under_its_reservation`,
+  which needs the native GDAL tools this Mac lacks. `~/district_reader.sh`
+  reads then builds each of the 35 non-Auckland regions in turn with
+  `L_all.pt`, a marker per finished region in `~/dr_done` so a run cut by
+  the 40-hour limit resumes; about 25 hours of reading and 16 of building.
 - **Run L on all five folds: lines on larger roofs up, nothing down; L is
   the reader for the next build (1 Dec).** All 167 unseen drawn roofs, each
   read by the fold that never saw it, round switches, paired against J:
