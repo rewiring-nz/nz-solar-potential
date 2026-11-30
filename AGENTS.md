@@ -851,6 +851,13 @@ figure for the same thing. Code enforces this:
   It is rendered a frame at a time
   (`maplibregl.setNow`, `map.redraw`, WebCodecs H.264, `mp4-muxer` loaded
   from unpkg on demand), and every frame waits for its map tiles.
+- Individual panel economics prices every roof in the loaded building tiles,
+  not only those on screen (`priceRoof`, `econPreload` in
+  `rooftop-solar.html`): on-screen roofs at once, the rest in the background
+  from zoom 15, nearest the centre first, kept while the pricing inputs
+  stand. A roof panned into view already has its colours (measured in
+  Fernhill at zoom 18.5: 280 of 288 loaded roofs priced within 250 ms, 14 on
+  screen; all 15 roofs entering after a one-screen pan already priced).
 - Advanced > Edit panels (`panel_editor.js`) hand-edits one roof's panels
   in the browser: click empty roof to add a panel (snapped to the face's
   grid, or laid portrait down the slope on an empty face), click or

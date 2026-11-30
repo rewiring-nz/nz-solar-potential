@@ -3459,29 +3459,89 @@ map.on("load", async () => {
     econCache.set(key, out);
     return out;
   }
-  function rebuildEconMatch() {
+  // ROOFS ARE PRICED BEFORE THEY COME INTO VIEW. Pricing only the roofs on
+  // screen, once the map had stopped, left every roof panned into view on
+  // the fallback threshold until the pass ran, and then all its panels
+  // changed colour together. The building tiles reach well past the screen
+  // (zoom 16 tiles: 288 roofs loaded around 14 on screen at zoom 18.5 in
+  // Fernhill), so every loaded roof is priced: those on screen at once, the
+  // rest in the background, nearest the centre first. A priced roof keeps
+  // its figures while the pricing inputs stand, so going back is immediate.
+  const econRoofs = new Map();   // building_id -> { pr, o, stamp }
+  const ECON_ROOFS_MAX = 20000;
+  function econStamp(pr, sig) {
+    const sun = SUN_DOCS[pr.sr];
+    return sig + "|" + (sun && sun !== true ? 1 : 0) + "|" + bakedKwhScale();
+  }
+  // PRICED AT THE ROOF'S FULL LAYOUT, never at the size on screen: a
+  // panel's colour says whether that panel pays for itself, which does not
+  // depend on how many others the slider shows. Priced at the shown size,
+  // a panel turned from yellow to green as the slider moved (3/23 Adelaide
+  // St: $900 a panel at 21 kW, $750 at 35.5 kW).
+  // Merit order: panels are laid sunniest-first and the site's own use is
+  // met by the first ones, so those earn the retail price and the rest
+  // export -- one cutoff per building, against fill_order on every panel.
+  function priceRoof(pr, sig) {
+    const stamp = econStamp(pr, sig), had = econRoofs.get(pr.building_id);
+    if (had && had.stamp === stamp) return had.o;
+    let o = null;
+    const count = Math.round(decileInterp(pr, "fill_panels", 100));
+    const kwhYear = count > 0 ? decileInterp(pr, "fill_kwh", 100) * bakedKwhScale() : 0;
+    if (count > 0 && kwhYear > 0) o = billEconFor(pr, count, kwhYear);
+    if (econRoofs.size >= ECON_ROOFS_MAX) econRoofs.clear();
+    econRoofs.set(pr.building_id, { pr, o: o || null, stamp });
+    return o || null;
+  }
+  const econSig = () => JSON.stringify([econ, assumptions.panel_rated_power_w]);
+  let econPreloadTimer = null, econPreloadRun = 0;
+  function econPreload() {
+    clearTimeout(econPreloadTimer);
+    econPreloadTimer = setTimeout(() => {
+      // from zoom 15: further out the screen already holds nearly every loaded
+      // roof, and there are thousands of them
+      if (!panelEcon || !panelEconGlobal || mode !== "layout" || map.getZoom() < 15) return;
+      const run = ++econPreloadRun, sig = econSig();
+      let feats = [];
+      try { feats = map.querySourceFeatures("buildings", { sourceLayer: "buildings" }); } catch (e) { feats = []; }
+      const c = map.getCenter(), seen = new Set(), todo = [];
+      for (const f of feats) {
+        const pr = f.properties, id = pr && pr.building_id;
+        if (id == null || seen.has(id)) continue;
+        seen.add(id);
+        const had = econRoofs.get(id);
+        if (had && had.stamp === econStamp(pr, sig)) continue;
+        let g = f.geometry && f.geometry.coordinates;
+        while (g && Array.isArray(g[0])) g = g[0];
+        const d = g ? Math.hypot((g[0] - c.lng) * Math.cos(c.lat * Math.PI / 180), g[1] - c.lat) : Infinity;
+        todo.push({ pr, d });
+      }
+      if (!todo.length) return;
+      todo.sort((a, b) => a.d - b.d);
+      let i = 0, sinceRepaint = 0;
+      const step = () => {
+        if (run !== econPreloadRun || !panelEcon) return;   // a newer pass took over
+        const t0 = performance.now();
+        while (i < todo.length && performance.now() - t0 < 10) { priceRoof(todo[i++].pr, sig); sinceRepaint++; }
+        // the nearest roofs reach the map first; the rest in a few repaints
+        if (i >= todo.length || sinceRepaint >= 150) { sinceRepaint = 0; rebuildEconMatch(true); }
+        if (i < todo.length) setTimeout(step, 0);
+      };
+      step();
+    }, 60);
+  }
+  function rebuildEconMatch(fromPreload) {
     if (!panelEcon || !panelEconGlobal) {
       panelEconMatch = null; panelEconMerit = null; repaintPanelColours(); return;
     }
-    const pairs = [], merit = new Map();
-    inViewBuildingProps().forEach(pr => {
-      // PRICED AT THE ROOF'S FULL LAYOUT, never at the size on screen: a
-      // panel's colour says whether that panel pays for itself, which does not
-      // depend on how many others the slider shows. Priced at the shown size,
-      // a panel turned from yellow to green as the slider moved (3/23 Adelaide
-      // St: $900 a panel at 21 kW, $750 at 35.5 kW).
-      const count = Math.round(decileInterp(pr, "fill_panels", 100));
-      if (!(count > 0)) return;
-      const kwhYear = decileInterp(pr, "fill_kwh", 100) * bakedKwhScale();
-      if (!(kwhYear > 0)) return;
-      // Merit order: panels are laid sunniest-first and the site's own use is
-      // met by the first ones, so those earn the retail price and the rest
-      // export -- one cutoff per building, against fill_order on every panel.
-      const o = billEconFor(pr, count, kwhYear);
-      if (!o) return;
-      merit.set(pr.building_id, { cutoff: o.cutoff, costPerPanel: o.costPerPanel, retailBE: o.retailBE, exportBE: o.exportBE });
-      pairs.push(pr.building_id, o.costPerPanel / Math.max(o.perKwh, 1e-9));
+    const pairs = [], merit = new Map(), sig = econSig();
+    inViewBuildingProps().forEach(pr => { priceRoof(pr, sig); });
+    econRoofs.forEach((e, id) => {
+      const o = e.o;
+      if (!o || e.stamp !== econStamp(e.pr, sig)) return;
+      merit.set(id, { cutoff: o.cutoff, costPerPanel: o.costPerPanel, retailBE: o.retailBE, exportBE: o.exportBE });
+      pairs.push(id, o.costPerPanel / Math.max(o.perKwh, 1e-9));
     });
+    if (!fromPreload) econPreload();
     // The open building is priced by its own panel's figures (bill model),
     // so its colours agree with the savings shown beside them.
     if (panelEconOpen && merit.has(panelEconOpen.buildingId)) {
@@ -6505,6 +6565,8 @@ map.on("load", async () => {
               // slider nor opening the roof changes them.
               const fullN = Math.round(decileInterp(props, "fill_panels", 100));
               const fullKwh = decileInterp(props, "fill_kwh", 100) * bakedKwhScale();
+              // the household saved on this card may have changed: price it afresh
+              econRoofs.delete(buildingId);
               const pe = isLayout && fullN > 0 && fullKwh > 0 ? billEconFor(props, fullN, fullKwh) : null;
               panelEconOpen = pe ? Object.assign({ buildingId }, pe) : null;
               // the household the bills describe, for Resilience's battery
