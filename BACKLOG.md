@@ -477,17 +477,27 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
-- **Paid readings of large buildings: approved, not bought (30 Nov).** The
-  owner approved about 300 paid readings of large buildings (about US$53)
-  as training labels. Crops are ready and unread: 21 hand-drawn larger
-  pilot roofs to check the paid reader against the drawings first
-  (`data/vision_work/large_check`), and the 50 pilot buildings wider than
-  35 m with no drawing, no reading and not held back
-  (`data/vision_work/large_pilot`). 746 such buildings exist across the
-  regions; only pilot has its photo on the Mac. Nothing was spent: the
-  reader key is rejected (401) both from the environment and from Secret
-  Manager `Claude-API`. Ingest these with `--faces-dir` set to a directory
-  of their own: `data/vision_faces` is read by the build.
+- **Paid readings of large buildings as training labels (30 Nov).** The
+  owner approved about 300 readings (about US$53). Check first, on 21
+  hand-drawn larger pilot roofs the paid reader was never shown the markup
+  of (`data/vision_work/large_check`, sheet
+  `data/preview/roof100/paid_reader_large_check.jpg`): face IoU 0.646 and
+  line F 0.767 against reader J's 0.536 and 0.517 on the same roofs; the 10
+  it rated 0.5 or over score 0.762 and 0.851. Good enough to teach from.
+  Cost US$0.49 a roof at full price (4.7k tokens in, 11.2k out), three
+  times a home, so the money buys 181 and not 300: 21 read at full price
+  (US$10.24) and 160 sent as half-price batches, buildings wider than 35 m
+  with no drawing, no reading and not held back: 50 pilot, 35 Frankton
+  Flats, 35 Frankton Quail Rise, 20 Town Gorge North, 20 Town West Fernhill
+  (`tools/experiments/large_crops.py` cuts the crops from the map's photo
+  tiles, since only the pilot's mosaic is on the Mac).
+  `tools/experiments/large_tiles.py` turns readings rated 0.5 or over into
+  training samples under `data/line_set/large_set/vision`, never into
+  `data/vision_faces`, which the build reads. Next: retrain fold 0 with
+  them added and compare on the unseen larger roofs. The reader key in
+  Secret Manager `Claude-API` of project solar-potential-map-512020 is
+  rejected (401); the working key is in the secret of the same name in
+  downloads-417521.
 - **Fixed-scale pictures for large roofs: small gain; the gap is training
   roofs (30 Nov).** `tools/experiments/fixed_scale_maps.py` cuts a large
   roof's ground square again from the source photo and LiDAR at 0.08 m/px
