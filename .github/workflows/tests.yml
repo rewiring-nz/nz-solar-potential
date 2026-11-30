@@ -22,6 +22,11 @@ jobs:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: requirements.lock.txt
+      # test_local_queue runs a real pipeline worker, whose preflight
+      # (src/s3_rasters.py require_raster_support) needs the GDAL command-line
+      # tools; they are not part of the Python requirements.
+      - name: Install GDAL command-line tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gdal-bin
       - name: Install
         run: pip install -r requirements.lock.txt
       - name: Unit tests
