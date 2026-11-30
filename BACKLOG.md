@@ -477,6 +477,23 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **The reader through the build's own path, on the VM (30 Nov).**
+  `SOLAR_LINE_READER=graph tools/line_reader_faces.py <region>` with reader
+  J and the round switches writes readings in the form the build takes
+  (`data/student_faces`). Frankton Flats, 16 cores: 841 buildings in 33.5
+  minutes, 765 read, no errors: 2.4 s a building, 33 CPU-seconds. The 35
+  non-Auckland regions on the VM hold 37,010 outlines: about 25 VM-hours
+  for the district (about NZ$25). At that rate 3 million buildings is about
+  27,000 CPU-hours (1,700 hours of this VM); the 16 forward passes a roof
+  (8 turns, read twice) are the cost, so fewer turns or a GPU is the lever
+  for a national build, not measured. Three unseen fold-0 homes (4726034,
+  4730603, 5372219) read this way against the scored readings
+  (`data/preview/roof100/build_path_3homes.jpg`): same faces, a less square
+  edge, because the tool hands the reader the edge fitted to the returns
+  where the scores came from the surveyed outline.
+  `SOLAR_LINE_READER_SURVEY_EDGE=1` (off) hands it the surveyed outline;
+  not yet run. Not checked: the readings placed by a build (the stored
+  slide) on these three homes.
 - **Run L: 288 large-building readings added to training, fold 0 scored;
   line recall up on the coarsest pictures, faces level, not a gain yet
   (30 Nov).** The 300 further readings cost US$56.55; 199 rated 0.5 or over

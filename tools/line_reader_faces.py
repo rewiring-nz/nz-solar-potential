@@ -14,6 +14,7 @@ stored with that slide, as a photo reading is.
 SOLAR_LINE_READER=graph SOLAR_LINE_READER_MODEL=<model.pt> reads with the
 typed reader instead (src/line_reader.py): the map's display photo, the roof
 read twice, faces from joins and straight lines.
+SOLAR_LINE_READER_SURVEY_EDGE=1 hands it the surveyed outline as the edge.
 """
 import argparse
 import json
@@ -28,6 +29,12 @@ MIN_AREA_M2 = 30.0
 MIN_RETURNS_PER_M2 = 1.0
 BRIDGE_M = 0.15
 GRAPH = os.environ.get("SOLAR_LINE_READER", "") == "graph"
+# The edge handed to the reader. Off: the edge fitted to the returns where
+# there is one. On: the surveyed outline, which is what the unseen-roof
+# scores were measured from (ROOF100_EDGE=regions_fit: outline right on 47
+# of 99 against 34 with the reader's own edge); src/line_reader.py slides it
+# onto the reader's edge map (SOLAR_LINE_EDGE_FIT=1).
+SURVEY_EDGE = os.environ.get("SOLAR_LINE_READER_SURVEY_EDGE", "0") == "1"
 _W = {}
 
 
@@ -52,7 +59,7 @@ def _one(job):
     from shapely.ops import unary_union
     from src import face_regions as fr, point_roof as pr
     try:
-        geom = pr.point_outline(bid) or _W["O"][bid]
+        geom = _W["O"][bid] if SURVEY_EDGE else (pr.point_outline(bid) or _W["O"][bid])
         if geom.area < MIN_AREA_M2:
             return bid, -3
         sx, sy = (_W["shift"].get(str(bid)) or [0.0, 0.0])[:2]

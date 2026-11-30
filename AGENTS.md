@@ -513,6 +513,11 @@ figure for the same thing. Code enforces this:
   homes the local model's raw regions beat the selected faces on lines
   13 to 6; the straightened version in the build is not yet judged, and
   the local model is untested outside central Queenstown.
+  The roof-line reader writes the same files:
+  `SOLAR_LINE_READER=graph SOLAR_LINE_READER_MODEL=<model.pt>
+  tools/line_reader_faces.py <region> --out <dir>` (2.4 s a building on the
+  16-core VM); `SOLAR_LINE_READER_SURVEY_EDGE=1` (off) hands it the surveyed
+  outline as the edge instead of the edge fitted to the returns.
   A building outline drawn in `mark_roofs.html` (its outline tools; the
   label's `outline` ring) replaces the surveyed and the fitted outline in
   `outline_fit.fitted_outlines` (`roof_line_source.hand_outline`).
