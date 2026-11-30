@@ -477,6 +477,17 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Paid readings of large buildings: approved, not bought (30 Nov).** The
+  owner approved about 300 paid readings of large buildings (about US$53)
+  as training labels. Crops are ready and unread: 21 hand-drawn larger
+  pilot roofs to check the paid reader against the drawings first
+  (`data/vision_work/large_check`), and the 50 pilot buildings wider than
+  35 m with no drawing, no reading and not held back
+  (`data/vision_work/large_pilot`). 746 such buildings exist across the
+  regions; only pilot has its photo on the Mac. Nothing was spent: the
+  reader key is rejected (401) both from the environment and from Secret
+  Manager `Claude-API`. Ingest these with `--faces-dir` set to a directory
+  of their own: `data/vision_faces` is read by the build.
 - **Fixed-scale pictures for large roofs: small gain; the gap is training
   roofs (30 Nov).** `tools/experiments/fixed_scale_maps.py` cuts a large
   roof's ground square again from the source photo and LiDAR at 0.08 m/px
