@@ -306,7 +306,8 @@ def _select_native_imagery(request: dict, rows: dict, mappings: list,
     results = []
     collections = {}
     for region, row in rows.items():
-        footprints = acquisition_footprints(region, row["bbox"], data / "regions")
+        footprints = acquisition_footprints(
+            region, row["bbox"], data / "regions", role="imagery")
         candidates = ranked_for_bounds(frame, footprints)
         # A locality preference also applies to the grid cells generated from it.
         chosen = choices.get(region)

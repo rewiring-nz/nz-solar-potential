@@ -60,9 +60,17 @@ def plan_regions(regions: list[str], *, mappings: list[LayerMapping],
         selected = survey_requests(region, footprints, survey, mappings=mappings,
                                    include_imagery=include_imagery)
         requests.extend(selected["requests"])
+        footprint_summary = {
+            role: [list(_bounds(value, f"{region} {role} footprint"))
+                   for value in values]
+            for role, values in (footprints.items() if isinstance(footprints, dict)
+                                 else {"legacy": footprints}.items())
+        }
+        legacy_summary = footprint_summary.get(
+            "dsm", next(iter(footprint_summary.values())))
         selections.append({"region": region, "bbox_wgs84": list(bbox),
-                           "footprints_wgs84": [list(_bounds(value, f"{region} footprint"))
-                                                 for value in footprints],
+                           "footprints_wgs84": legacy_summary,
+                           "footprints_by_role_wgs84": footprint_summary,
                            "survey_name": selected["survey_name"],
                            "inputs": selected["inputs"]})
     if requests:

@@ -39,9 +39,7 @@ from src.fetch_data import fetch_raster
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DEM_WIDE_LAYER = config.LINZ_WIDE_DEM_LAYER
 
-# The horizon marcher walks 20 km (building_horizon.FAR_MAX_KM). 30 km is that
-# plus margin, so a region can grow a little without silently losing terrain.
-WIDE_DEM_BUFFER_M = 30_000
+WIDE_DEM_BUFFER_M = config.ACQUISITION_BUFFER_M["wide_dem"]
 
 
 def _wide_dem_boxes(areas=None, data_dir=DATA_DIR):

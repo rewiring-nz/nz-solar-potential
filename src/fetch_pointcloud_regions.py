@@ -48,15 +48,9 @@ def area_bbox_wgs84(name):
 
 def area_footprints_wgs84(name):
     """Disjoint buffered building footprints for a selection, else its bbox."""
-    import json
-    from src.region_build import area_paths
     bbox = area_bbox_wgs84(name)
-    locality = area_paths(name)["dir"] / "locality.json"
-    try:
-        footprints = json.loads(locality.read_text()).get("acquisition_footprints")
-    except (OSError, ValueError, AttributeError):
-        footprints = None
-    return footprints or [bbox]
+    from src.fetch_regions import acquisition_footprints
+    return acquisition_footprints(name, bbox, role="pointcloud")
 
 
 def tiles_for_bbox_wgs84(bbox, api_key, layer_id):
@@ -160,8 +154,12 @@ def main(region_names=None, *, selections=None):
         if not year or not layer_id:
             raise RuntimeError(
                 f"{name}: LINZ metadata lacks a verified point-cloud year or tile index")
-        footprints = (area_footprints_wgs84(name) if selection is None
-                      else selection["footprints"])
+        if selection is None:
+            footprints = area_footprints_wgs84(name)
+        elif isinstance(selection["footprints"], dict):
+            footprints = selection["footprints"].get("pointcloud", [selection["bbox"]])
+        else:
+            footprints = selection["footprints"]
         tiles = sorted({tile for footprint in footprints
                         for tile in tiles_for_bbox_wgs84(footprint, api_key, layer_id)})
         print(f"{name}: {len(tiles)} tiles from {store.rsplit('/', 1)[-1]} ({year})")

@@ -105,14 +105,24 @@ def mappings_from_snapshot(snapshot: dict, regions: list[str]) -> list[LayerMapp
     return mappings
 
 
-def survey_requests(region: str, footprints: list, survey: dict, *,
+def survey_requests(region: str, footprints, survey: dict, *,
                     mappings: list[LayerMapping], include_imagery: bool = True) -> dict:
     """Keep selected LDS layers and explicitly report absent or fallback inputs."""
     if not isinstance(region, str) or not region:
         raise ValueError("A region is required")
-    if not isinstance(footprints, (list, tuple)) or not footprints:
+    if isinstance(footprints, dict):
+        role_bounds = {
+            role: tuple(_bounds(value, f"{region} {role} footprint")
+                        for value in values)
+            for role, values in footprints.items()
+        }
+        if not role_bounds or any(not values for values in role_bounds.values()):
+            raise ValueError("Every acquisition role needs at least one footprint")
+    elif isinstance(footprints, (list, tuple)) and footprints:
+        legacy = tuple(_bounds(value, f"{region} footprint") for value in footprints)
+        role_bounds = {role: legacy for role in ("dsm", "imagery", "reference_imagery")}
+    else:
         raise ValueError("At least one acquisition footprint is required")
-    bounds = tuple(_bounds(value, f"{region} footprint") for value in footprints)
     if not isinstance(survey, dict) or survey.get("elevation") not in ("lidar", "synthetic"):
         raise ValueError("Survey must specify lidar or synthetic elevation")
     if type(include_imagery) is not bool:
@@ -154,14 +164,18 @@ def survey_requests(region: str, footprints: list, survey: dict, *,
         mapping = mapping_by_layer.get((layer_id, role))
         if mapping is None:
             reason = f"No explicit STAC mapping for {role} LINZ layer {layer_id}"
-            requests.append(RasterRequest(region, role, bounds, None, layer_id, reason,
+            if role not in role_bounds:
+                raise ValueError(f"Missing acquisition footprints for {role}")
+            requests.append(RasterRequest(region, role, role_bounds[role], None, layer_id, reason,
                                           survey_name=survey_name))
             statuses.append({"role": role, "state": "exports_fallback", "layer_id": layer_id,
                              "reason": reason})
         else:
             source = RasterSource(mapping.collection_url, mapping.asset_key, mapping.collection_id,
                                   mapping.index_layer)
-            requests.append(RasterRequest(region, role, bounds, source, layer_id,
+            if role not in role_bounds:
+                raise ValueError(f"Missing acquisition footprints for {role}")
+            requests.append(RasterRequest(region, role, role_bounds[role], source, layer_id,
                                           survey_name=survey_name,
                                           mapping_evidence=mapping.evidence,
                                           allow_partial=bool(survey.get("imagery_partial"))

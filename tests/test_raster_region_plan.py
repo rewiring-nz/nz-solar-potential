@@ -43,6 +43,19 @@ class RasterRegionPlanTests(unittest.TestCase):
         footprints_for.assert_any_call("area1", self.bbox)
         survey_for.assert_any_call(self.bbox, "area1")
 
+    def test_snapshots_role_specific_footprints(self):
+        role_parts = {"dsm": [self.bbox], "imagery": self.parts,
+                      "reference_imagery": self.parts}
+        result = plan_regions(["area"], mappings=[], include_imagery=True,
+                              bbox_for=lambda _: self.bbox,
+                              footprints_for=lambda *_: role_parts,
+                              survey_for=lambda *_: self.survey)
+        record = result["regions"][0]
+        self.assertEqual(record["footprints_by_role_wgs84"], role_parts)
+        requests = {item["role"]: item for item in result["batch"]["inputs"]}
+        self.assertEqual(requests["dsm"]["footprints_wgs84"], [self.bbox])
+        self.assertEqual(requests["imagery"]["footprints_wgs84"], self.parts)
+
     def test_uses_live_resolvers_by_default(self):
         with patch("src.region_build.area_bbox_wgs84", return_value=self.bbox), \
              patch("src.fetch_regions.acquisition_footprints", return_value=self.parts), \

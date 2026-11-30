@@ -74,26 +74,14 @@ def select_buildings(outlines: dict, grid_cells: list[dict],
             "crs": outlines.get("crs")}
 
 
-def acquisition_footprints(outlines: dict, buffer_m: float = localities.OUTLINE_PAD_M) -> list[list[float]]:
-    """Buffered disjoint NZTM building clusters as WGS84 export bboxes."""
-    import pyproj
-    from shapely.geometry import shape
-    from shapely.ops import unary_union
+def acquisition_footprints(outlines: dict, role: str = "dsm") -> list[list[float]]:
+    """Role-specific buffered NZTM building clusters as WGS84 export bboxes."""
+    from src.acquisition_geometry import buffered_footprints
+    import config
 
-    geometries = [shape(f["geometry"]).buffer(buffer_m)
-                  for f in outlines.get("features", []) if f.get("geometry")]
-    if not geometries:
-        return []
-    merged = unary_union(geometries)
-    parts = list(merged.geoms) if hasattr(merged, "geoms") else [merged]
-    to_wgs84 = pyproj.Transformer.from_crs("EPSG:2193", "EPSG:4326", always_xy=True).transform
-    footprints = []
-    for part in parts:
-        x0, y0, x1, y1 = part.bounds
-        west, south = to_wgs84(x0, y0)
-        east, north = to_wgs84(x1, y1)
-        footprints.append([round(west, 6), round(south, 6), round(east, 6), round(north, 6)])
-    return sorted(footprints, key=lambda bbox: (bbox[0], bbox[1]))
+    if role not in config.ACQUISITION_BUFFER_M or role == "wide_dem":
+        raise ValueError(f"Unknown raster/point-cloud acquisition role: {role}")
+    return buffered_footprints(outlines, config.ACQUISITION_BUFFER_M[role])
 
 
 def _selection_outlines(parent: str, areas: list[dict], selected_ids: list[str],
@@ -195,7 +183,9 @@ def materialise(request_path: Path, data: Path, api_key: str) -> dict:
     from shapely.geometry import mapping, shape
     from shapely.ops import unary_union
     bbox = localities.outlines_bbox_wgs84(selected_outlines)
-    footprints = acquisition_footprints(selected_outlines)
+    from src.acquisition_geometry import footprints_by_role
+    role_footprints = footprints_by_role(selected_outlines)
+    footprints = role_footprints["dsm"]
     selected_features = [f for f in areas
                          if str((f.get("properties") or {}).get("grid_id")) in selected_ids]
     if len(selected_features) != len(selected_ids):
@@ -214,6 +204,7 @@ def materialise(request_path: Path, data: Path, api_key: str) -> dict:
         "building_ids": sorted(str(_building_identity(f))
                                for f in selected_outlines["features"]),
         "bbox": bbox, "acquisition_footprints": footprints,
+        "acquisition_footprints_by_role": role_footprints,
     }
     locality_record = {
         "region": selected_id,
@@ -223,6 +214,7 @@ def materialise(request_path: Path, data: Path, api_key: str) -> dict:
         "buildings": manifest["buildings"],
         "bbox": bbox,
         "acquisition_footprints": footprints,
+        "acquisition_footprints_by_role": role_footprints,
         "bbox_note": "Selected building extent plus the locality outline buffer",
         "bbox_km2": round(localities.bbox_km2(bbox), 2),
         "parent_region": parent,

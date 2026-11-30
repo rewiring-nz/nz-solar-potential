@@ -129,23 +129,52 @@ def fetch_raster_chunked(bbox_wgs84, api_key, layer_id, name, out_dir, format_ke
     return mosaic_path
 
 
-def acquisition_footprints(name, bbox, regions_dir=None):
-    """Multiple buffered footprints for a grid selection, else its bbox."""
-    record_path = (REGIONS_DIR if regions_dir is None else Path(regions_dir)) / name / "locality.json"
+def acquisition_footprints(name, bbox, regions_dir=None, role=None):
+    """Buffered building footprints, optionally selected for one input role."""
+    directory = (REGIONS_DIR if regions_dir is None else Path(regions_dir)) / name
+    record_path = directory / "locality.json"
+    outlines_path = directory / "building_outlines.geojson"
     try:
-        footprints = json.loads(record_path.read_text()).get("acquisition_footprints")
+        record = json.loads(record_path.read_text())
     except (OSError, ValueError, AttributeError):
-        footprints = None
-    valid = []
-    for footprint in footprints or []:
+        record = {}
+
+    from src.acquisition_geometry import ACQUISITION_ROLES, footprints_by_role, footprints_from_record
+    if role is not None:
+        footprints = footprints_from_record(record, role)
+        if footprints is None and outlines_path.exists():
+            footprints = footprints_by_role(json.loads(outlines_path.read_text()))[role]
+        candidates = {role: footprints or [bbox]}
+    else:
+        candidates = {}
         try:
-            values = [float(v) for v in footprint]
+            by_role = record["acquisition_footprints_by_role"]
+        except (KeyError, TypeError):
+            by_role = None
+        if not isinstance(by_role, dict) and outlines_path.exists():
+            by_role = footprints_by_role(json.loads(outlines_path.read_text()))
+        if isinstance(by_role, dict):
+            candidates = {item: by_role.get(item) for item in ACQUISITION_ROLES}
+        if not candidates or any(not candidates.get(item) for item in ACQUISITION_ROLES):
+            legacy = footprints_from_record(record, "dsm") or [bbox]
+            candidates = {item: legacy for item in ACQUISITION_ROLES}
+
+    def valid(values):
+        try:
+            values = [float(value) for value in values]
         except (TypeError, ValueError):
-            continue
+            return None
         if (len(values) == 4 and -180 <= values[0] < values[2] <= 180
                 and -90 <= values[1] < values[3] <= 90):
-            valid.append(values)
-    return valid or [bbox]
+            return values
+        return None
+
+    cleaned = {}
+    for item, parts in candidates.items():
+        cleaned[item] = [value for part in parts or [] if (value := valid(part)) is not None]
+        if not cleaned[item]:
+            cleaned[item] = [bbox]
+    return cleaned if role is None else cleaned[role]
 
 
 def raster_parts_exist(out_dir, name):
@@ -210,9 +239,22 @@ def validate_approved_plan(approved, name, footprints, selected):
 
     record = next(item for item in approved["regions"] if item.get("region") == name)
     try:
-        current = sorted({_bounds(bounds, "Current footprint") for bounds in footprints})
-        planned = sorted({_bounds(bounds, "Approved footprint")
-                          for bounds in record["footprints_wgs84"]})
+        if isinstance(footprints, dict):
+            current = {role: sorted({_bounds(bounds, f"Current {role} footprint")
+                                    for bounds in values})
+                       for role, values in footprints.items()}
+            approved_roles = record.get("footprints_by_role_wgs84")
+            if not isinstance(approved_roles, dict):
+                approved_roles = {}
+            if set(approved_roles) == {"legacy"}:
+                approved_roles = {role: approved_roles["legacy"] for role in current}
+            planned = {role: sorted({_bounds(bounds, f"Approved {role} footprint")
+                                    for bounds in values})
+                       for role, values in approved_roles.items()}
+        else:
+            current = sorted({_bounds(bounds, "Current footprint") for bounds in footprints})
+            planned = sorted({_bounds(bounds, "Approved footprint")
+                              for bounds in record["footprints_wgs84"]})
     except (KeyError, TypeError, ValueError) as exc:
         raise RasterPlanError(f"Invalid approved footprint for {name}: {exc}") from exc
     if current != planned:
@@ -400,7 +442,9 @@ def main():
             bbox = area_bbox_wgs84(name)   # task.json, config, or the outlines on disk
             selections[name] = {"bbox": bbox, "footprints": acquisition_footprints(name, bbox)}
         bbox = selections[name]["bbox"]
-        footprints = selections[name]["footprints"]
+        role_footprints = selections[name]["footprints"]
+        footprints = (role_footprints.get("dsm", role_footprints)
+                      if isinstance(role_footprints, dict) else role_footprints)
         out_dir = REGIONS_DIR / name
         out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -461,7 +505,9 @@ def main():
             print(f"[{name}] aerial imagery excluded by request; skipping imagery downloads")
             continue
         bbox = selections[name]["bbox"]
-        footprints = selections[name]["footprints"]
+        role_footprints = selections[name]["footprints"]
+        footprints = (role_footprints.get("imagery", role_footprints)
+                      if isinstance(role_footprints, dict) else role_footprints)
         out_dir = REGIONS_DIR / name
         print(f"[{name}] imagery ({bbox_area_km2(bbox):.1f} km2)...")
         imagery_path = out_dir / "imagery_mosaic.tif"
@@ -506,12 +552,14 @@ def main():
         except LookupError:
             continue
         ref = sv.get("reference_imagery_layer")
+        ref_footprints = (role_footprints.get("reference_imagery", footprints)
+                          if isinstance(role_footprints, dict) else footprints)
         if sv.get("reference_imagery_s3") and sv["reference_imagery_s3"] != sv.get("imagery_s3"):
             ref_path = out_dir / "reference_imagery_mosaic.tif"
             with measure("reference imagery", "LINZ S3 imagery collection", name,
                          raster_acquisition_outcome(out_dir, "reference_imagery")) as ref_timing:
                 try:
-                    fetch_s3_footprints(footprints, sv["reference_imagery_s3"], ref_path, res=0.1)
+                    fetch_s3_footprints(ref_footprints, sv["reference_imagery_s3"], ref_path, res=0.1)
                 except Exception as e:
                     ref_timing.set_outcome("unavailable" if
                                            any(t in str(e).lower() for t in
@@ -525,7 +573,7 @@ def main():
         elif ref and ref != sv["imagery_layer"]:
             mapped_reference = "reference_imagery" in mapped_roles.get(name, set())
             if name in raster_plans and not mapped_reference:
-                ref = planned_export(raster_plans[name], name, "reference_imagery", footprints)["layer_id"]
+                ref = planned_export(raster_plans[name], name, "reference_imagery", ref_footprints)["layer_id"]
             ref_path = out_dir / "reference_imagery_mosaic.tif"
             with measure("reference imagery", f"LINZ layer {ref}", name,
                          raster_acquisition_outcome(out_dir, "reference_imagery")) as ref_timing:
@@ -533,7 +581,7 @@ def main():
                     if mapped_reference:
                         mapped_acquire[name]((name, "reference_imagery"))
                     else:
-                        fetch_raster_footprints(footprints, api_key, ref,
+                        fetch_raster_footprints(ref_footprints, api_key, ref,
                                                 "reference_imagery", out_dir, "raster")
                 except Exception as e:
                     if mapped_reference:

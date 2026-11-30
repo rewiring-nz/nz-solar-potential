@@ -14,6 +14,22 @@ PILOT_BBOX_NZTM2000 = [1257815.95, 5002860.10, 1259272.13, 5005166.35]  # EPSG:2
 # [1225154.0, 4966857.5, 1305935.6, 5045588.3] in EPSG:2193.
 DEM_WIDE_BBOX = [168.214585, -45.351447, 169.289392, -44.682770]
 
+# Acquisition footprints are buffered around building outlines in NZTM metres.
+# Keep these separate because DSM horizon modelling needs a much wider context
+# than roof imagery or point-cloud processing. The raster and point-cloud
+# consumers must stay within these configured margins.
+ACQUISITION_BUFFER_M = {
+    "pointcloud": 12.0,
+    "dsm": 310.0,              # 300 m near-horizon scan + raster edge margin
+    "imagery": 12.0,           # roof extent/reconstruction + image edge margin
+    "reference_imagery": 12.0,
+    "wide_dem": 30_000.0,      # 20 km building horizon + regional margin
+}
+
+# Padding used for a region's discovery/survey bbox. This is not a layer-specific
+# acquisition buffer; per-layer footprints are derived separately from outlines.
+OUTLINE_BBOX_BUFFER_M = 150.0
+
 # --- Queenstown-wide expansion regions --------------------------------------
 # WGS84 [min_lon, min_lat, max_lon, max_lat] per urban sub-region. Boxes are
 # data-driven, not hand-drawn: candidate rectangles were validated against

@@ -116,6 +116,7 @@ run "national area catalogue" $PY tests/test_list_areas.py
 run "blind review scoring"  $PY tests/test_score_review.py
 run "roof benchmark fetch"  $PY tests/test_roof_benchmark.py
 run "LERC raster dependencies" $PY tests/test_s3_rasters.py
+run "acquisition geometry" $PY -m unittest tests.test_acquisition_geometry
 run "raster acquisition planning" $PY -m unittest tests.test_raster_acquisition_plan
 run "raster metadata freshness" $PY -m unittest tests.test_raster_freshness
 run "raster source selection" $PY -m unittest tests.test_raster_source_selection

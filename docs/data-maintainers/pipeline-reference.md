@@ -40,11 +40,16 @@ Region ids are relative paths: a locality's outputs are under
 Flat files named after a region (build markers, logs) replace `/` with `__`.
 
 Within one `src/fetch_regions.py` invocation, the first successful survey
-selection and acquisition footprints for each area are reused for DSM,
-imagery and point-cloud fetching. A failed survey lookup may be retried in a
-later pass. The local pipeline passes its preflight-selected layer IDs and
-point-cloud metadata to subsequent stage processes through source overrides;
-each selected layer is revalidated by the survey resolver.
+selection for each area is reused across passes. Acquisition footprints are
+role-specific: `config.py` `ACQUISITION_BUFFER_M` defines separate NZTM-metre
+buffers for point clouds, DSM, imagery, reference imagery and the wide DEM.
+Building outlines are buffered and overlapping components dissolved before
+their WGS84 tile-selection bboxes are generated. DSM retains the wider context
+needed for horizon scans while imagery and point clouds request smaller areas.
+A failed survey lookup may be retried in a later pass. The local pipeline passes
+its preflight-selected layer IDs and point-cloud metadata to subsequent stage
+processes through source overrides; each selected layer is revalidated by the
+survey resolver.
 Existing export-derived regional raster files are still reused without
 verifying that they match this invocation's survey selection. Mapped inputs
 require matching provenance before an existing mosaic can be reused. For

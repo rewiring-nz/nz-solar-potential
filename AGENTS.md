@@ -211,6 +211,10 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   Change producer and consumer together.
 - `config.PV_ASSUMPTIONS` is the one source for PV assumptions shown in the
   UI. Don't hardcode them elsewhere.
+- `config.ACQUISITION_BUFFER_M` is the one source for role-specific building
+  acquisition buffers. Point-cloud, DSM, imagery and reference-imagery tile
+  footprints are derived separately from building outlines; wide-DEM context
+  remains intentionally broad for far-horizon calculations.
 - Scripts, `config.py` and data contracts are the source of truth: link to
   them rather than copying values. Update the matching doc in `docs/` (including
   `docs/researchers/how-a-roof-estimate-is-made.md`, which is maintained by
@@ -640,8 +644,9 @@ figure for the same thing. Code enforces this:
   mapping. Mapped execution requires queue admission with operator bounds or
   automatic web estimates.
 - `src/fetch_regions.py` reuses each area's first successful survey selection
-  and acquisition footprints across its raster and point-cloud passes; it
-  does not verify reused legacy regional rasters against that selection.
+  across its raster and point-cloud passes. It derives role-specific acquisition
+  footprints from building outlines using `config.ACQUISITION_BUFFER_M`; it does
+  not verify reused legacy regional rasters against that selection.
   Export-tile and multi-part merges use Rasterio's disk-backed merge, requiring
   Rasterio 1.4+.
   For surveys without legacy S3 fields it builds a per-area export-fallback
