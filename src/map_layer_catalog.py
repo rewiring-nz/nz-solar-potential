@@ -8,11 +8,14 @@ import re
 import sqlite3
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlparse
 
 
 _COLOURS = {
     "lidar": "#7c3aed",
     "raster": "#0ea5e9",
+    "native_raster": "#d97706",
+    "imagery": "#be185d",
     "outlines": "#64748b",
     "coverage": "#16a34a",
     "buildings": "#f59e0b",
@@ -27,6 +30,42 @@ _RASTER_NAMES = {
     "imagery_pack.tif",
 }
 _SAFE_FILE = re.compile(r"^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$")
+_SOURCE_INVENTORY = (
+    ("source-council-areas", "Council areas / build regions",
+     "LINZ suburb and locality boundaries used to choose and identify build areas."),
+    ("source-council-outlines", "Building outlines",
+     "LINZ building footprints considered for the estimate. No matching local cache is present."),
+    ("source-lidar", "LiDAR point-cloud tiles",
+     "Raw classified LAS/COPC returns considered for roof-plane and obstruction evidence when a verified survey store is available. The 1 m DSM remains the fallback."),
+    ("source-dsm", "LiDAR / DSM surface models",
+     "The regional LiDAR DSM considered for roof, tree and neighbouring-object heights. Current survey selection is ordinarily 1 m."),
+    ("source-regional-dem", "Regional LiDAR / bare-earth DEM",
+     "Bare-earth elevation associated with the selected LiDAR survey. It is discovered in survey metadata, but is not currently fetched as an active regional build input."),
+    ("source-imagery", "Aerial imagery",
+     "Current aerial imagery considered for visible roof objects, roof lines and photo checks."),
+    ("source-reference-imagery", "Reference aerial imagery",
+     "Survey-year aerial imagery considered for alignment against the elevation capture."),
+    ("source-terrain-dem", "8 m national DEM",
+     "The national bare-earth elevation model considered for distant-terrain horizons and broad context."),
+)
+
+
+def _source_inventory(existing: list[dict]) -> list[dict]:
+    available = {layer["id"] for layer in existing}
+    return [
+        {
+            "id": layer_id,
+            "label": label,
+            "group": "source",
+            "representation": "metadata",
+            "colour": "#64748b",
+            "description": description + " This layer is not cached in the current catalogue.",
+            "regions": [],
+            "defaultVisible": False,
+        }
+        for layer_id, label, description in _SOURCE_INVENTORY
+        if layer_id not in available
+    ]
 
 
 def _relative(path: Path, base: Path) -> str:
@@ -74,13 +113,14 @@ def _polygon(bounds: list[float]) -> dict:
     }
 
 
-def _feature(
-    feature_id: str, label: str, bounds: list[float], regions: list[str], **properties: Any,
+def _geometry_feature(
+    feature_id: str, label: str, geometry: dict, bounds: list[float], regions: list[str],
+    **properties: Any,
 ) -> dict:
     return {
         "type": "Feature",
         "id": feature_id,
-        "geometry": _polygon(bounds),
+        "geometry": geometry,
         "properties": {
             "name": label,
             "regions": regions,
@@ -88,6 +128,14 @@ def _feature(
             **properties,
         },
     }
+
+
+def _feature(
+    feature_id: str, label: str, bounds: list[float], regions: list[str], **properties: Any,
+) -> dict:
+    return _geometry_feature(
+        feature_id, label, _polygon(bounds), bounds, regions, **properties,
+    )
 
 
 def _layer(
@@ -295,7 +343,7 @@ def _pointcloud_layer(data: Path, warnings: list[str]) -> dict | None:
     )
 
 
-def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
+def _raster_layer(data: Path, warnings: list[str]) -> list[dict]:
     import rasterio
 
     candidates: dict[Path, tuple[Path, set[str]]] = {}
@@ -319,11 +367,13 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
         for path in regions.rglob("*"):
             if not path.is_file() or path.suffix.lower() not in {".tif", ".tiff"}:
                 continue
+            if "previous_imagery" in path.relative_to(regions).parts:
+                continue
             if path.name in _RASTER_NAMES:
                 region = path.parent.parent.relative_to(regions).as_posix() if path.parent.name == "pack" \
                     else path.parent.relative_to(regions).as_posix()
                 add_candidate(path, region)
-    dsm_features, imagery_features, terrain_features = [], [], []
+    dsm_features, imagery_features, reference_imagery_features, terrain_features = [], [], [], []
     region_bounds: dict[str, list[float]] = {}
     ordered = sorted(candidates.values(), key=lambda item: (not bool(item[1]), str(item[0])))
     for path, path_regions in ordered:
@@ -351,6 +401,9 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
         if "dsm" in path.name.lower():
             target = dsm_features
             source_type = "dsm"
+        elif path.name.startswith("reference_imagery"):
+            target = reference_imagery_features
+            source_type = "reference_imagery"
         elif "imagery" in path.name.lower():
             target = imagery_features
             source_type = "imagery"
@@ -367,14 +420,101 @@ def _raster_layer(data: Path, warnings: list[str]) -> dict | None:
 
     result = []
     for layer in (
-        _layer("source-dsm", "DSM rasters", "source", "footprint", dsm_features,
-               _COLOURS["raster"], "Raster header extents, not valid-data coverage."),
-        _layer("source-imagery", "Aerial imagery rasters", "source", "footprint", imagery_features,
-               _COLOURS["raster"], "Raster header extents, not valid-data coverage."),
-        _layer("source-terrain-dem", "Terrain DEM rasters", "source", "footprint", terrain_features,
-               _COLOURS["raster"], "Raster header extents, not valid-data coverage."),
+        _layer("source-dsm", "LiDAR / DSM surface models", "source", "footprint", dsm_features,
+               _COLOURS["raster"], "Regional elevation rasters used for roof and obstruction analysis. "
+               "Raster header extents, not valid-data coverage."),
+        _layer("source-imagery", "Aerial imagery", "source", "footprint", imagery_features,
+               _COLOURS["imagery"], "Aerial photos used for obstruction and roof-line analysis. "
+               "Raster header extents, not valid-data coverage."),
+        _layer("source-reference-imagery", "Reference aerial imagery", "source", "footprint",
+               reference_imagery_features, _COLOURS["imagery"],
+               "Reference photos used to align imagery and elevation. Raster header extents, not "
+               "valid-data coverage."),
+        _layer("source-terrain-dem", "8 m national DEM", "source", "footprint", terrain_features,
+               _COLOURS["raster"], "LINZ's national 8 m elevation model used for distant-terrain horizons. "
+               "Raster header extents, not valid-data coverage."),
     ):
         if layer:
+            result.append(layer)
+    return result
+
+
+def _native_raster_layers(directory: Path, data: Path, warnings: list[str]) -> list[dict]:
+    import fcntl
+    import rasterio
+
+    directory = Path(directory)
+    assets = directory / "assets"
+    if not assets.is_dir():
+        _warn(warnings, directory, data, "configured native raster cache has no assets directory")
+        return []
+    features, imagery_features = [], []
+    for path in sorted(assets.glob("*.tif")):
+        key = path.stem
+        if not re.fullmatch(r"[a-f0-9]{64}", key) or path.is_symlink() or not path.is_file():
+            continue
+        metadata = directory / "metadata" / f"{key}.json"
+        lock_path = directory / "locks" / f"{key}.lock"
+        if metadata.is_symlink() or lock_path.is_symlink():
+            _warn(warnings, path, data, "native raster cache metadata or lock is a symlink")
+            continue
+        try:
+            with lock_path.open("rb") as lock:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_SH | fcntl.LOCK_NB)
+                try:
+                    if (directory / "partial" / f"{key}.previous").exists():
+                        _warn(warnings, path, data, "interrupted replacement requires cache recovery")
+                        continue
+                    record = json.loads(metadata.read_text(encoding="utf-8"))
+                    if (not isinstance(record, dict)
+                            or type(record.get("size_bytes")) is not int
+                            or record["size_bytes"] <= 0
+                            or record["size_bytes"] != path.stat().st_size
+                            or not isinstance(record.get("sha256"), str)
+                            or not re.fullmatch(r"[a-f0-9]{64}", record["sha256"])
+                            or any(not isinstance(record.get(field), str) or not record[field]
+                                   for field in ("collection_id", "item_id", "asset_key"))):
+                        _warn(warnings, path, data, "invalid or incomplete native raster metadata")
+                        continue
+                    with rasterio.open(path) as dataset:
+                        if dataset.crs is None:
+                            raise ValueError("raster has no CRS")
+                        bounds = _wgs84_bounds(dataset.bounds, dataset.crs)
+                        if bounds is None:
+                            raise ValueError("invalid raster header bounds")
+                    source_url = urlparse(record["url"] if isinstance(record.get("url"), str) else "")
+                    imagery = (source_url.hostname in (
+                        "nz-imagery.s3-ap-southeast-2.amazonaws.com",
+                        "nz-imagery.s3.ap-southeast-2.amazonaws.com",
+                        "nz-imagery.s3.amazonaws.com",
+                    ) and "/rgb/" in source_url.path)
+                    target = imagery_features if imagery else features
+                    target.append(_feature(
+                        f"native-raster:{key}", record["item_id"], bounds, [],
+                        source="native_raster_tile", status="cached",
+                        extent_kind="native_raster_header_extent", subset=False,
+                        collection_id=record["collection_id"], asset_key=record["asset_key"],
+                        integrity="not checked", freshness="not checked",
+                    ))
+                finally:
+                    fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+        except BlockingIOError:
+            _warn(warnings, path, data, "native raster is busy; extent omitted")
+        except (OSError, UnicodeError, json.JSONDecodeError, ValueError,
+                rasterio.errors.RasterioError) as exc:
+            _warn(warnings, path, data, f"could not inspect native raster ({type(exc).__name__})")
+    result = []
+    for identifier, label, entries, colour in (
+        ("source-native-raster", "Native raster cache tiles", features, _COLOURS["native_raster"]),
+        ("source-native-imagery", "Imagery tiles: downloaded locally", imagery_features, _COLOURS["imagery"]),
+    ):
+        layer = _layer(
+            identifier, label, "source", "footprint", entries, colour,
+            "Downloaded native tile header rectangles, not valid-data coverage; cache freshness "
+            "and content integrity are not checked by this catalogue.",
+        )
+        if layer:
+            layer["defaultVisible"] = True
             result.append(layer)
     return result
 
@@ -404,6 +544,36 @@ def _authority_regions(data: Path, authority: str) -> list[str]:
     return sorted(set(result))
 
 
+def _region_layer(data: Path, warnings: list[str]) -> dict | None:
+    root = data / "regions"
+    if not root.is_dir():
+        return None
+    features = []
+    for path in sorted(root.rglob("locality.json")):
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))
+            region = str(doc.get("region") or path.parent.relative_to(root).as_posix())
+            bounds = _valid_bounds(doc.get("bbox"))
+            if bounds is None:
+                raise ValueError("invalid locality bounds")
+            linz = doc.get("linz") if isinstance(doc.get("linz"), dict) else {}
+            label = str(linz.get("name") or region)
+            features.append(_feature(
+                f"region:{region}", label, bounds, [region], source="linz_locality",
+                status="cached", extent_kind="locality_bbox", linz_id=linz.get("id"),
+                territorial_authority=linz.get("territorial_authority"),
+                region_id=region, cached_path=_relative(path, data),
+            ))
+        except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            _warn(warnings, path, data, f"could not read region metadata ({type(exc).__name__})")
+    return _layer(
+        "source-council-areas", "Council areas / build regions", "source", "footprint",
+        features, "#14b8a6",
+        "LINZ suburb/locality bounding areas used to define regional builds. These boxes are build "
+        "regions, not exact council boundaries or source-feature coverage.",
+    )
+
+
 def _council_outline_layer(data: Path, warnings: list[str]) -> dict | None:
     root = data / "sources" / "linz"
     if not root.is_dir():
@@ -415,37 +585,140 @@ def _council_outline_layer(data: Path, warnings: list[str]) -> dict | None:
             gpkg = manifest_path.parent / "building_outlines.gpkg"
             if not gpkg.is_file():
                 continue
-            with sqlite3.connect(gpkg) as connection:
-                rows = connection.execute(
-                    "SELECT srs_id, min_x, min_y, max_x, max_y "
-                    "FROM gpkg_contents WHERE data_type = 'features' "
-                    "AND min_x IS NOT NULL AND min_y IS NOT NULL "
-                    "AND max_x IS NOT NULL AND max_y IS NOT NULL"
-                ).fetchall()
-            for srs_id, west, south, east, north in rows:
-                bounds = _wgs84_bounds([west, south, east, north], f"EPSG:{srs_id}")
+            authority = str(manifest.get("territorial_authority") or "LINZ council")
+            regions = _authority_regions(data, authority)
+            boundary_path = manifest_path.parent / "council_boundary.geojson"
+            geometry = None
+            bounds = None
+            extent_kind = "gpkg_metadata_extent"
+            if boundary_path.is_file():
+                try:
+                    from shapely.geometry import shape
+                    boundary = json.loads(boundary_path.read_text(encoding="utf-8"))
+                    boundary_features = boundary.get("features") if isinstance(boundary, dict) else None
+                    if len(boundary_features or []) == 1 and boundary_features[0].get("geometry"):
+                        geometry = boundary_features[0]["geometry"]
+                        bounds = list(shape(geometry).bounds)
+                        extent_kind = "council_crop_boundary"
+                except (OSError, UnicodeError, json.JSONDecodeError, TypeError, ValueError, IndexError) as exc:
+                    _warn(warnings, boundary_path, data, f"invalid council boundary; using GPKG extent ({type(exc).__name__})")
+            if geometry is None:
+                with sqlite3.connect(gpkg) as connection:
+                    rows = connection.execute(
+                        "SELECT srs_id, min_x, min_y, max_x, max_y "
+                        "FROM gpkg_contents WHERE data_type = 'features' "
+                        "AND min_x IS NOT NULL AND min_y IS NOT NULL "
+                        "AND max_x IS NOT NULL AND max_y IS NOT NULL"
+                    ).fetchall()
+                if not rows:
+                    raise ValueError("GPKG has no feature extent")
+                bounds = _wgs84_bounds(list(rows[0][1:]), f"EPSG:{rows[0][0]}")
                 if bounds is None:
                     raise ValueError("GPKG extent cannot be transformed to EPSG:4326")
-                authority = str(manifest.get("territorial_authority") or "LINZ council")
-                regions = _authority_regions(data, authority)
-                features.append(_feature(
-                    f"council-outlines:{_relative(gpkg, data)}",
-                    authority, bounds, regions, source="building_outlines", status="cached",
-                    extent_kind="gpkg_metadata_extent",
-                    feature_count=manifest.get("features"),
-                    linz_layer=manifest.get("layer"),
-                    linz_layer_version=manifest.get("layer_version"),
-                    downloaded_utc=manifest.get("downloaded_utc"),
-                    cached_path=_relative(gpkg, data),
-                ))
+                geometry = _polygon(bounds)
+            properties = dict(
+                source="building_outlines", status="cached", extent_kind=extent_kind,
+                feature_count=manifest.get("features"), linz_layer=manifest.get("layer"),
+                linz_layer_version=manifest.get("layer_version"),
+                downloaded_utc=manifest.get("downloaded_utc"), cached_path=_relative(gpkg, data),
+                render_role="source-coverage",
+            )
+            features.append(_geometry_feature(
+                f"council-outlines:{_relative(gpkg, data)}",
+                authority, geometry, bounds, regions, **properties,
+            ))
         except (OSError, UnicodeError, json.JSONDecodeError, sqlite3.Error,
                 AttributeError, TypeError, ValueError) as exc:
             _warn(warnings, manifest_path, data, f"could not read cached outline metadata ({type(exc).__name__})")
     return _layer(
-        "source-council-outlines", "Cached council building outlines", "source", "footprint",
+        "source-council-outlines", "Council outline source coverage", "source", "footprint",
         features, _COLOURS["outlines"],
-        "Cached GPKG extents from GeoPackage metadata; extent is not feature-level coverage.",
+        "Actual territorial-authority crop polygons when cached; older caches retain a clearly labelled "
+        "GeoPackage metadata extent fallback. This layer describes source coverage, not individual buildings.",
     )
+
+
+def _council_outline_tile_layers(data: Path, warnings: list[str]) -> list[dict]:
+    root = data / "pipeline_web" / "cache" / "render" / "council-outlines"
+    if not root.is_dir():
+        return []
+    entries = []
+    for manifest_path in sorted(root.rglob("manifest.json")):
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            path = manifest_path.parent / "buildings.pmtiles"
+            if manifest.get("schema") != 1 or not path.is_file() or path.stat().st_size == 0:
+                continue
+            source = manifest.get("source") if isinstance(manifest.get("source"), dict) else {}
+            source_relative = str(manifest.get("source_path") or "")
+            if not source_relative.startswith("data/") or not _SAFE_FILE.fullmatch(source_relative):
+                raise ValueError("unsafe render-cache source path")
+            source_gpkg = data.parent / source_relative
+            if not source_gpkg.is_file():
+                _warn(warnings, manifest_path, data, "render cache source GeoPackage is missing")
+                continue
+            source_manifest = json.loads(
+                (source_gpkg.parent / "manifest.json").read_text(encoding="utf-8"),
+            )
+            current_signature = {
+                "export_id": source_manifest.get("export_id"),
+                "layer_version": source_manifest.get("layer_version"),
+                "source_size": source_gpkg.stat().st_size,
+            }
+            if any(source.get(key) != value for key, value in current_signature.items()):
+                _warn(
+                    warnings, manifest_path, data,
+                    "council render cache is stale; rebuild it with tools/build_council_render_cache.py",
+                )
+                continue
+            boundary_path = source_gpkg.parent / "council_boundary.geojson"
+            if boundary_path.is_file():
+                from shapely.geometry import shape
+                collection = json.loads(boundary_path.read_text(encoding="utf-8"))
+                bounds = list(shape(collection["features"][0]["geometry"]).bounds)
+            else:
+                with sqlite3.connect(source_gpkg) as connection:
+                    row = connection.execute(
+                        "SELECT srs_id, min_x, min_y, max_x, max_y FROM gpkg_contents "
+                        "WHERE data_type = 'features' AND min_x IS NOT NULL LIMIT 1"
+                    ).fetchone()
+                bounds = _wgs84_bounds(list(row[1:]), f"EPSG:{row[0]}") if row else None
+            if bounds is None:
+                _warn(warnings, manifest_path, data, "render cache has no matching source extent")
+                continue
+            try:
+                url = _relative(path, data.parent)
+            except ValueError:
+                continue
+            authority = str(manifest.get("territorial_authority") or manifest_path.parent.name)
+            entries.append({
+                "id": f"source-council-outline-tiles:{manifest_path.parent.name}",
+                "label": f"Cached building outlines — {authority}",
+                "group": "source",
+                "representation": "vector-tiles",
+                "url": url,
+                "sourceLayer": source.get("source_layer") or "council_buildings",
+                "kind": "building",
+                "colour": _COLOURS["outlines"],
+                "description": "Viewport-scaled building polygons derived from the cached council GeoPackage; shown from zoom 13.",
+                "regions": _authority_regions(data, authority),
+                "bounds": bounds,
+                "minzoom": source.get("minzoom", 13),
+                "maxzoom": source.get("maxzoom", 16),
+                "defaultVisible": False,
+                "render_role": "render-cache",
+                "cache": {
+                    "source_path": manifest.get("source_path"),
+                    "layer_version": source.get("layer_version"),
+                    "export_id": source.get("export_id"),
+                    "rendered_utc": manifest.get("rendered_utc"),
+                    "pmtiles_bytes": manifest.get("pmtiles_bytes"),
+                },
+            })
+        except (OSError, UnicodeError, json.JSONDecodeError, sqlite3.Error,
+                AttributeError, TypeError, ValueError, KeyError) as exc:
+            _warn(warnings, manifest_path, data, f"could not read council render cache ({type(exc).__name__})")
+    return entries
 
 
 def _cell_bounds(path: Path, warnings: list[str], base: Path) -> list[float] | None:
@@ -604,15 +877,18 @@ def _local_combined_regions(data: Path, warnings: list[str]) -> list[str]:
         return []
 
 
-def build_local_catalog(data_dir: Path) -> dict:
+def build_local_catalog(data_dir: Path, *, raster_cache_dir: Path | None = None) -> dict:
     """Describe only cached local sources and region outputs on disk."""
     data = Path(data_dir)
     warnings: list[str] = []
     layers = []
     for layer in (
         _pointcloud_layer(data, warnings),
+        *(_native_raster_layers(raster_cache_dir, data, warnings) if raster_cache_dir is not None else []),
         *_raster_layer(data, warnings),
+        _region_layer(data, warnings),
         _council_outline_layer(data, warnings),
+        *_council_outline_tile_layers(data, warnings),
     ):
         if layer:
             layers.append(layer)
@@ -624,6 +900,8 @@ def build_local_catalog(data_dir: Path) -> dict:
     layers.extend(analysis)
 
     out_root = data / "out"
+    derived_features = []
+    derived_urls = []
     if out_root.is_dir():
         for cells_path in sorted(out_root.rglob("cells.json")):
             region = cells_path.parent.relative_to(out_root).as_posix()
@@ -642,19 +920,25 @@ def build_local_catalog(data_dir: Path) -> dict:
             if not _SAFE_FILE.fullmatch(url):
                 _warn(warnings, vector_path, data, "unsafe vector URL omitted")
                 continue
-            feature = _feature(f"solar-potential:{region}", region, bounds, [region],
-                               source="solar_potential", status="built",
-                               cached_path=_relative(vector_path, data))
-            layer = _layer(
-                f"derived-solar-potential:{region}",
-                f"Solar potential: {region}", "derived", "vector",
-                [feature], _COLOURS["buildings"],
-                "Per-building solar-potential GeoJSON in EPSG:4326.",
-                url=url,
-            )
-            if layer:
-                layers.append(layer)
+            derived_urls.append(url)
+            derived_features.append(_feature(
+                f"solar-potential:{region}", region, bounds, [region],
+                source="solar_potential", status="built",
+                cached_path=_relative(vector_path, data),
+            ))
 
+    derived = _layer(
+        "derived-solar-potential", "Building solar potential", "derived", "vector",
+        derived_features, _COLOURS["buildings"],
+        "Per-building solar-potential results. One functional layer combines all available regional "
+        "GeoJSON outputs in EPSG:4326.",
+    )
+    if derived:
+        derived.pop("data", None)
+        derived["urls"] = derived_urls
+        layers.append(derived)
+
+    layers.extend(_source_inventory(layers))
     return {
         "version": 1,
         "layers": layers,
@@ -666,7 +950,7 @@ def build_local_catalog(data_dir: Path) -> dict:
 def unavailable_catalog(source: str) -> dict:
     return {
         "version": 1,
-        "layers": [],
+        "layers": _source_inventory([]),
         "warnings": [f"Local source-cache footprints are unavailable for the {source} dataset."],
         "availability": {"source": source, "local_cache": False},
     }
@@ -698,6 +982,7 @@ def build_static_catalog(regions: list[str], out_root: Path, available_files: Pa
     if footprint:
         layers.append(footprint)
 
+    layers.extend(_source_inventory(layers))
     return {
         "version": 1,
         "layers": layers,

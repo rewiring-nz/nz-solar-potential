@@ -25,6 +25,7 @@ So: the extent is computed from the regions that exist right now, and the file
 is trusted only if its own bounds contain that extent.
 """
 
+import fcntl
 import os
 import sys
 from pathlib import Path
@@ -38,9 +39,7 @@ from src.fetch_data import fetch_raster
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 DEM_WIDE_LAYER = config.LINZ_WIDE_DEM_LAYER
 
-# The horizon marcher walks 20 km (building_horizon.FAR_MAX_KM). 30 km is that
-# plus margin, so a region can grow a little without silently losing terrain.
-WIDE_DEM_BUFFER_M = 30_000
+WIDE_DEM_BUFFER_M = config.ACQUISITION_BUFFER_M["wide_dem"]
 
 
 def _wide_dem_boxes(areas=None, data_dir=DATA_DIR):
@@ -154,7 +153,15 @@ def ensure_dem_wide_s3(out_dir=DATA_DIR, areas=None):
 
 
 def ensure_dem_wide(api_key, out_dir=DATA_DIR, areas=None):
-    """Fetch the wide DEM unless the one on disk already covers the district."""
+    """Fetch the wide DEM once, then reuse it across concurrent regional builds."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / ".dem_wide.lock").open("a+b") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        return _ensure_dem_wide_unlocked(api_key, out_dir, areas)
+
+
+def _ensure_dem_wide_unlocked(api_key, out_dir, areas):
     out_dir = Path(out_dir)
     mosaic_path = out_dir / "dem_wide_mosaic.tif"
     bbox = wide_dem_bbox_wgs84(areas, out_dir)

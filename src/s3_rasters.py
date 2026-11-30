@@ -18,6 +18,7 @@ rectangle spanning the country between them.
 """
 
 import base64
+import fcntl
 import hashlib
 import json
 import os
@@ -191,8 +192,19 @@ def tile_index(collection_url):
         collection_url += "/"
     INDEX_DIR.mkdir(parents=True, exist_ok=True)
     cache = INDEX_DIR / (hashlib.sha1(collection_url.encode()).hexdigest()[:16] + ".json")
-    if cache.exists():
-        return json.loads(cache.read_text())
+    lock_path = cache.with_suffix(".lock")
+    with lock_path.open("a+b") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        if cache.exists():
+            return json.loads(cache.read_text())
+        index = _fetch_tile_index(collection_url)
+        temporary = cache.with_name(f".{cache.name}.{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(index))
+        os.replace(temporary, cache)
+        return index
+
+
+def _fetch_tile_index(collection_url: str) -> dict:
     coll = json.load(urllib.request.urlopen(collection_url + "collection.json", timeout=60))
     hrefs = [l["href"].removeprefix("./") for l in coll["links"] if l["rel"] == "item"]
 
@@ -206,9 +218,7 @@ def tile_index(collection_url):
                 if attempt == 3:
                     raise
     with ThreadPoolExecutor(32) as ex:
-        idx = dict(ex.map(item, hrefs))
-    cache.write_text(json.dumps(idx))
-    return idx
+        return dict(ex.map(item, hrefs))
 
 
 def tiles_touching(collection_url, bbox_wgs84):
@@ -274,12 +284,18 @@ def vrt_of_tiles(collection_url, geom_wgs84, vrt_path, tile_dir):
         if not box(*bb).intersects(geom_wgs84):
             continue
         p = tile_dir / url.rsplit("/", 1)[-1]
-        if not p.exists():
-            part = p.with_suffix(".part")
-            from src.dataset_timing import transfer
-            with transfer():
-                urllib.request.urlretrieve(url, part)
-            part.rename(p)
+        lock_path = tile_dir / f".{p.name}.lock"
+        with lock_path.open("a+b") as lock:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+            if not p.exists():
+                part = tile_dir / f".{p.name}.{os.getpid()}.part"
+                try:
+                    from src.dataset_timing import transfer
+                    with transfer():
+                        urllib.request.urlretrieve(url, part)
+                    os.replace(part, p)
+                finally:
+                    part.unlink(missing_ok=True)
         paths.append(str(p))
     if not paths:
         raise RuntimeError(f"no tile of {collection_url} touches the geometry")

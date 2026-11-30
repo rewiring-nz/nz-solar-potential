@@ -16,9 +16,9 @@
   const FLAT_ROW_LIMIT = 500;
   const AUTO_EXPAND_LIMIT = 300;
   const TARGETS = {
-    local: { label: "Local", start: "Add to queue" },
-    developer: { label: "Developer", start: "Add developer builds to queue" },
-    published: { label: "Published", start: "Queue builds, gate and publish" },
+    local: { label: "Local", start: "Build" },
+    developer: { label: "Developer", start: "Build on VM" },
+    published: { label: "Published", start: "Build, gate and publish" },
   };
 
   const tokenMatch = location.hash.match(/token=([A-Za-z0-9_-]+)/);
@@ -533,6 +533,7 @@
     document.querySelectorAll("#targets button").forEach((b) => b.classList.toggle("active", b.dataset.target === name));
     Object.keys(TARGETS).forEach((t) => document.body.classList.toggle("target-" + t, t === name));
     if (changed) {
+      if (build) closeBuild();
       remote.clear();
       remoteMeta = "";
       if (name !== "local") {
@@ -542,6 +543,7 @@
     }
     loadRemote(false);
     loadLayers();
+    scheduleDsmView();
     loadVm(false);
   }
 
@@ -586,12 +588,32 @@
   const map = new maplibregl.Map({
     container: "map", style: MapLayers.aerialStyle(),
     center: [172.5, -41.5], zoom: 5,
+    ...(MapNavigation.viewFromURL(location.href) || {}),
   });
+  MapNavigation.bindLinks(map, document.querySelectorAll("[data-map-page]"),
+    () => target === "local" ? "local" : "published");
   map.addControl(new maplibregl.NavigationControl(), "top-right");
-  const layerLegend = new MapLayers.Legend({ beforeId: "localities-fill" });
+  const mapInteraction = new MapLayers.Interaction(map);
+  const layerLegend = new MapLayers.Legend({
+    beforeId: "localities-fill", interaction: mapInteraction,
+    browseLabel: "selecting areas",
+  });
   map.addControl(layerLegend, "top-right");
   let layerRequest = 0;
   let layersTarget = null;
+  let dsmLayers = [];
+  let selectedImageryAssets = [];
+  let rasterQueueSignature = null;
+  let rasterLayersCheckedAt = 0;
+  let baseCatalogue = null;
+  function applyLayers() {
+    if (baseCatalogue && layersTarget === target) {
+      layerLegend.setCatalogue({ ...baseCatalogue,
+        layers: [...baseCatalogue.layers, ...(target === "local"
+          ? [...dsmLayers, ...PipelineRasterPreview.imageryMapLayers(selectedImageryAssets, baseCatalogue)]
+          : [])] }, location.href);
+    }
+  }
   async function loadLayers() {
     if (!writable) return;
     const source = target;
@@ -600,11 +622,13 @@
       layerLegend.clearDatasets();
       layerLegend.setMessages([]);
       layersTarget = source;
+      baseCatalogue = null;
     }
     try {
       const catalogue = await api("layers?source=" + source);
       if (request !== layerRequest || source !== target) return;
-      layerLegend.setCatalogue(catalogue, location.href);
+      baseCatalogue = catalogue;
+      applyLayers();
     } catch (error) {
       if (request !== layerRequest || source !== target) return;
       layerLegend.clearDatasets();
@@ -616,6 +640,79 @@
     ...T.STATES.flatMap((s) => [s, T.STATE_COLOURS[s]]), T.STATE_COLOURS.none];
   const isOn = (key) => ["boolean", ["feature-state", key], false];
   let mapReady = false;
+  let dsmRevision = 0, dsmRunning = false, dsmTimer = null, dsmForceRefresh = false;
+  function scheduleDsmView(refresh = false) {
+    dsmRevision++;
+    dsmForceRefresh = dsmForceRefresh || refresh;
+    clearTimeout(dsmTimer);
+    dsmLayers = [];
+    applyLayers();
+    $("dsm-status-box").hidden = target !== "local" || !writable;
+    if (target !== "local" || !writable || !mapReady) return;
+    if (map.getZoom() < 9) {
+      $("dsm-status").textContent = "Zoom in to inspect national DSM tiles. Cached tile outlines remain visible.";
+      return;
+    }
+    $("dsm-status").textContent = "Checking DSM tiles for this map view…";
+    dsmTimer = setTimeout(runDsmView, 400);
+  }
+  async function runDsmView() {
+    if (dsmRunning || !mapReady || target !== "local" || map.getZoom() < 9) return;
+    const revision = dsmRevision;
+    const bounds = map.getBounds();
+    const bbox = [Math.max(-180, bounds.getWest()), Math.max(-90, bounds.getSouth()),
+      Math.min(180, bounds.getEast()), Math.min(90, bounds.getNorth())];
+    if (bbox[0] >= bbox[2] || bbox[1] >= bbox[3]) {
+      $("dsm-status").textContent = "DSM tiles unavailable for this map extent.";
+      return;
+    }
+    const refresh = dsmForceRefresh;
+    dsmForceRefresh = false;
+    dsmRunning = true;
+    try {
+      let offset = 0, checkedAt = null;
+      const assets = [];
+      for (;;) {
+        const request = await api("dsm-view", { method: "POST",
+          body: { bbox, refresh: refresh && offset === 0, offset } });
+        let result;
+        const deadline = Date.now() + 920000;
+        do {
+          await sleep(ESTIMATE_POLL_MS);
+          result = await api("dsm-view/" + request.estimate_id);
+          if (Date.now() > deadline) throw new Error("inspection timed out");
+        } while (result.status === "pending");
+        if (revision !== dsmRevision || target !== "local") return;
+        if (result.status !== "ready") throw new Error(result.error || "inspection failed");
+        if (checkedAt !== null && checkedAt !== result.metadata_checked_at) {
+          scheduleDsmView();
+          return;
+        }
+        checkedAt = result.metadata_checked_at;
+        if (result.total > result.limit) {
+          $("dsm-status").textContent = `${result.total} tiles in view; zoom in to inspect at most ${result.limit}.`;
+          return;
+        }
+        assets.push(...result.assets);
+        dsmLayers = PipelineRasterPreview.mapLayers(assets);
+        applyLayers();
+        offset += result.assets.length;
+        $("dsm-status").textContent = `${offset} of ${result.total} national DSM tile(s) inspected. Metadata checked ${new Date(checkedAt * 1000).toLocaleString()}. ` +
+          "Snapshot only; outlines are not valid-pixel coverage or necessarily the build source. Use Layers to query.";
+        if (offset >= result.total) break;
+        if (!result.assets.length) throw new Error("inspection returned an incomplete batch");
+      }
+    } catch (error) {
+      if (revision === dsmRevision && target === "local") {
+        $("dsm-status").textContent = "DSM tiles unavailable: " + error.message + ". Use Refresh DSM metadata to retry.";
+      }
+    } finally {
+      dsmRunning = false;
+      if (revision !== dsmRevision) scheduleDsmView();
+    }
+  }
+  $("dsm-refresh").addEventListener("click", () => scheduleDsmView(true));
+  map.on("moveend", () => scheduleDsmView());
 
   map.on("load", () => {
     map.addSource("localities", { type: "geojson", data: empty, promoteId: "linz_id" });
@@ -661,7 +758,7 @@
     ]);
 
     map.on("click", "localities-fill", (e) => {
-      if (layerLegend.queryId || !e.features.length) return;
+      if (mapInteraction.active || !e.features.length) return;
       if (map.queryRenderedFeatures(e.point, { layers: ["grid-cells-fill"] }).length) return;
       const leaf = byLinz.get(e.features[0].id);
       if (!leaf || e.features[0].state.hidden) return;
@@ -669,17 +766,22 @@
       revealRow(leaf.id);
     });
     map.on("click", "grid-cells-fill", (e) => {
-      if (layerLegend.queryId || !e.features.length) return;
+      if (mapInteraction.active || !e.features.length) return;
       const leaf = gridShown && tree.leaves.get(gridShown.cells.get(e.features[0].properties.grid_id));
       if (!leaf) return;
       toggleLeaves([leaf]);
       revealRow(leaf.id);
     });
     ["localities-fill", "grid-cells-fill"].forEach((id) => {
-      map.on("mouseenter", id, () => { map.getCanvas().style.cursor = "pointer"; });
-      map.on("mouseleave", id, () => { map.getCanvas().style.cursor = ""; });
+      map.on("mouseenter", id, () => {
+        if (!mapInteraction.active) map.getCanvas().style.cursor = "pointer";
+      });
+      map.on("mouseleave", id, () => {
+        map.getCanvas().style.cursor = mapInteraction.active?.cursor || "";
+      });
     });
     mapReady = true;
+    scheduleDsmView();
     loadGeometry();
   });
 
@@ -1153,7 +1255,8 @@
     leaves.forEach((l) => { const s = views.get(l.id).state; counts[s] = (counts[s] || 0) + 1; });
     const stageable = leaves.filter((l) => !stageRefusal(l));
     const stageBatchTooLarge = stageable.length > 100;
-    const cancellable = leaves.filter((l) => activeJobsFor(l.id).length);
+    const active = leaves.filter((l) => activeJobsFor(l.id).length);
+    const cancellable = active;
     const html = leaves.length
       ? `<details><summary><b>${fmtInt(leaves.length)} selected</b> · ${fmtInt(buildings)} buildings
           ${target === "local" && rough ? ` · <span title="Processing time only; Build… adds download time and size">≈ ${fmtDur(rough)} compute</span>` : ""}
@@ -1171,7 +1274,11 @@
       const list = $("sel-sum").querySelector("details");
       if (list) list.open = selListOpen;
     }
-    $("act-build").disabled = !writable || !leaves.length;
+    $("act-build").disabled = !writable || !leaves.length || !!active.length;
+    $("act-build").title = active.length
+      ? `${fmtInt(active.length)} selected area(s) are already queued or running; remove them from the selection or cancel their job(s).`
+      : "Build the selected areas.";
+    $("act-data-plan").disabled = !writable || !leaves.length;
     $("act-stage").disabled = !writable || !stageable.length || stageBatchTooLarge || target !== "local" || pushing || artifactBusy || cloudRunning;
     $("act-stage").title = stageBatchTooLarge ? "Push no more than 100 areas per local staging batch."
       : target !== "local" ? "Staging is local; switch the target to Local."
@@ -1188,7 +1295,8 @@
     else if (zoom) { const leaf = tree.leaves.get(zoom.dataset.zoomSel); if (leaf) { zoomToNode(leaf); revealRow(leaf.id); } }
   });
   $("act-clear").addEventListener("click", () => { selected.clear(); render(); });
-  $("act-build").addEventListener("click", () => openBuild([...selected], {}));
+  $("act-data-plan").addEventListener("click", () => openBuild([...selected], { plan: true }));
+  $("act-build").addEventListener("click", () => openBuild([...selected], { autoQueue: true }));
   $("act-cancel").addEventListener("click", async () => {
     const jobs = new Map();
     selectedLeaves().forEach((l) => activeJobsFor(l.id).forEach((j) => jobs.set(j.job_id, j)));
@@ -1255,23 +1363,74 @@
     }
   });
 
-  // ---- build dialog ----------------------------------------------------
-  let build = null;  // {ids, combine, revision, estimates, batches}
+  // ---- build card in the queue -----------------------------------------
+  let build = null;  // {ids, combine, imageryChoices, target, estimates, autoQueue, queueing}
   let buildRevision = 0;
+  async function refreshImageryIndex() {
+    if (!build || !build.estimates || target !== "local") return;
+    const revision = ++buildRevision;
+    const estimateIds = build.estimates.map((est) => est.estimate_id);
+    $("start-btn").disabled = true;
+    $("imagery-preview-refresh").disabled = true;
+    $("estimate").innerHTML = "<p class='muted'>Refreshing imagery survey index…</p><progress></progress>";
+    $("build-summary").textContent = "Refreshing imagery…";
+    try {
+      const started = await api("imagery-preview", { method: "POST",
+        body: { estimate_ids: estimateIds, refresh: true } });
+      let result;
+      const deadline = Date.now() + 920000;
+      do {
+        await sleep(ESTIMATE_POLL_MS);
+        if (!build || revision !== buildRevision) return;
+        result = await api("estimate/" + started.estimate_id);
+        if (Date.now() > deadline) throw new Error("imagery index refresh timed out");
+      } while (result.status === "pending");
+      if (!build || revision !== buildRevision) return;
+      if (result.status !== "ready") throw new Error(result.error || "imagery index refresh failed");
+      await estimateBuild();
+    } catch (error) {
+      if (build && revision === buildRevision) {
+        $("estimate").innerHTML = `<div class="block">Imagery index refresh failed: ${esc(error.message)}.</div>`;
+        $("imagery-preview-refresh").disabled = false;
+      }
+    }
+  }
 
-  function openBuild(ids, { combine }) {
+  function syncBuildLayout() {
+    const panel = $("build-dialog");
+    $("activity").classList.toggle("build-expanded", !panel.hidden && panel.open);
+  }
+
+  function closeBuild() {
+    buildRevision++;
+    build = null;
+    $("build-dialog").open = false;
+    $("build-dialog").hidden = true;
+    syncBuildLayout();
+  }
+
+  function openBuild(ids, { combine, plan = false, autoQueue = false } = {}) {
     if (!writable || !ids.length) return;
-    build = { ids, combine: !!combine };
+    build = { ids, combine: !!combine, imageryChoices: {}, target, autoQueue: !!autoQueue, queueing: false };
+    $("imagery-options").hidden = target !== "local";
+    $("opt-workers").disabled = target !== "local";
+    $("opt-workers").value = "1";
     $("build-title").textContent = combine
       ? `Combine ${tree.leaves.get(ids[0]).name}: build it whole`
-      : `Build ${ids.length} selected area(s) · ${TARGETS[target].label}`;
+      : plan ? `Plan datasets for ${ids.length} selected area(s)`
+        : `Build ${ids.length} selected area(s)`;
+    $("build-summary").textContent = "Planning…";
+    $("build-target").textContent = TARGETS[target].label;
+    $("build-target").className = "pill " + target;
     $("build-grid").hidden = target !== "local" || combine || !ids.some((id) => (tree.leaves.get(id) || {}).kind === "locality");
     if (combine) $("opt-grid").value = "off";
-    // Paid options start off every time the dialog opens; browsers may restore old form state.
+    // Paid options start off every time the build card opens; browsers may restore old form state.
     $("opt-referee").checked = false;
     $("opt-referee").disabled = !$("opt-imagery").checked;
-    const dialog = $("build-dialog");
-    if (!dialog.open) dialog.showModal();
+    $("build-dialog").hidden = false;
+    $("build-dialog").open = true;
+    $("stage-queue").open = true;
+    syncBuildLayout();
     estimateBuild();
   }
 
@@ -1280,8 +1439,15 @@
     $("opt-referee").disabled = !$("opt-imagery").checked;
     if (build) estimateBuild();
   }));
-  $("build-cancel").addEventListener("click", () => { buildRevision++; $("build-dialog").close(); });
-  $("build-dialog").addEventListener("close", () => { buildRevision++; build = null; });
+  $("build-cancel").addEventListener("click", closeBuild);
+  $("build-dialog").addEventListener("toggle", syncBuildLayout);
+  $("imagery-preview-refresh").addEventListener("click", refreshImageryIndex);
+  $("estimate").addEventListener("change", (event) => {
+    const input = event.target.closest("select[data-imagery-region]");
+    if (!input || !build) return;
+    build.imageryChoices[input.dataset.imageryRegion] = Number(input.value);
+    estimateBuild();
+  });
 
   // Batches for /api/estimate: whole regions by up to max_regions, and one
   // grid selection per locality (new grids list every cell).
@@ -1318,9 +1484,16 @@
     const revision = ++buildRevision;
     const current = () => revision === buildRevision && build;
     $("start-btn").disabled = true;
+    selectedImageryAssets = [];
+    applyLayers();
+    $("imagery-preview-refresh").disabled = true;
     $("build-foot-note").textContent = "";
     const options = { target, include_imagery: $("opt-imagery").checked, paid_referee: $("opt-referee").checked };
-    const progress = (text) => { $("estimate").innerHTML = `<p class="muted">${esc(text)}</p><progress></progress>`; };
+    if (target === "local" && options.include_imagery) options.imagery_choices = build.imageryChoices;
+    const progress = (text) => {
+      $("estimate").innerHTML = `<p class="muted">${esc(text)}</p><progress></progress>`;
+      $("build-summary").textContent = "Planning…";
+    };
     progress("Planning…");
     const estimates = [];
     const errors = [];
@@ -1328,7 +1501,7 @@
       const batches = await planBatches(build.ids, build.combine ? "off" : $("opt-grid").value);
       for (const [i, batch] of batches.entries()) {
         if (!current()) return;
-        progress(`Estimating batch ${i + 1} of ${batches.length}… (counting buildings with LINZ can take a minute for new areas; grid cells are counted one by one)`);
+        progress(`Estimating batch ${i + 1} of ${batches.length}… (reusing council outlines, then checking raster tiles, imagery metadata and cache state; a first council export may take longer)`);
         try {
           const { estimate_id } = await api("estimate", { method: "POST", body: Object.assign({}, batch, options) });
           let est;
@@ -1349,7 +1522,10 @@
     }
     if (!current()) return;
     build.estimates = estimates;
+    selectedImageryAssets = estimates.flatMap(est => est.raster_plan?.batch?.assets || []);
+    applyLayers();
     renderEstimates(estimates, errors);
+    $("imagery-preview-refresh").disabled = !estimates.length;
   }
 
   function rowLabel(r) {
@@ -1366,8 +1542,16 @@
     const blocked = estimates.length - ok.length;
     const rows = estimates.flatMap((est) => est.regions.map((r) => `<tr>
         <td>${r.grid_size ? esc(rowLabel(r)) : rowLabel(r)}${r.elevation === "synthetic" ? " <span class='warn'>(no LiDAR)</span>" : ""}
+          ${r.imagery_selected ? `<label>Build imagery
+            <select data-imagery-region="${esc(r.region)}" aria-label="Build imagery for ${esc(r.region)}">
+              ${(r.imagery_candidates || []).map((s, i) => `<option value="${s.imagery_id}" ${s.imagery_id === r.imagery_selected.imagery_id ? "selected" : ""}>${i === 0 ? "Recommended: " : ""}${esc(s.name)} · ${s.resolution_m} m · ${esc(s.flown_to)} · ${Math.round(s.coverage_fraction * 100)}% coverage</option>`).join("")}
+            </select></label>
+            <div class="muted">Selected imagery is pinned to this estimate and acquired through the native tile cache; processed at 0.1 m. Reference imagery remains a separate input when needed.</div>` : ""}
+          ${(r.raster_sources || []).map((s) => `<div class="muted">${esc(s.role)}: ${esc(s.state === "mapped" ? "native tile cache" : s.state === "exports_fallback" ? "LINZ export" : s.state)}${s.layer_id ? ` (LINZ layer ${esc(s.layer_id)})` : ""}</div>`).join("")}
           ${(r.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("")}
-          ${(r.blockers || []).map((w) => `<div class="block">${esc(w)}</div>`).join("")}</td>
+          ${(r.blockers || []).map((w) => `<div class="block">${esc(w)}</div>`).join("")}
+          ${Number.isFinite(r.raster_metadata_checked_at) && Math.abs(r.raster_metadata_checked_at) <= 8.64e12 ? `<div class="muted">STAC metadata checked: ${esc(new Date(r.raster_metadata_checked_at * 1000).toISOString())}; rechecked at admission if overdue.</div>` : ""}
+          ${r.raster_plan_sha256 ? `<div class="muted">Approved raster plan SHA-256: <code>${esc(r.raster_plan_sha256)}</code></div>` : ""}</td>
         <td class="num">${fmtInt(r.buildings)}</td><td class="num">${fmtArea(r.bbox_km2)}</td>
         <td class="num">${fmtGb(r.download_gb)}</td><td class="num">${fmtDur(r.total_s)}</td></tr>`)).join("");
     const sum = (f) => ok.reduce((n, e) => n + (f(e) || 0), 0);
@@ -1378,6 +1562,38 @@
     const first = estimates[0];
     const referee = sum((e) => e.paid_referee && e.paid_referee.usd_upper);
     const empty = estimates.flatMap((e) => (e.selection && e.selection.empty_grid_ids) || []);
+    const cacheOverviews = estimates.flatMap((e) => e.raster_cache_overview ? [e.raster_cache_overview.cache] : []);
+    const cacheDetails = cacheOverviews.map((cache) => `<div class="muted">
+      Native tile cache snapshot: ${fmtGb(cache.usage_bytes / 1e9)} of ${fmtGb(cache.budget_bytes / 1e9)};
+      ${fmtGb(cache.leased_bytes / 1e9)} leased, ${fmtGb(cache.reclaimable_bytes / 1e9)} currently eligible,
+      ${fmtGb(cache.unmanaged_bytes / 1e9)} unmanaged or awaiting recovery.
+      These are logical bytes at inspection, not a reservation.
+    </div>`).join("");
+    const tileDetails = estimates.flatMap((e) => e.raster_tile_preview ? [e.raster_tile_preview] : [])
+      .map((tiles) => `<div class="muted">
+        Native tile plan: ${fmtInt(tiles.required_count)} unique required;
+        ${fmtInt(tiles.cached_count)} cached, ${fmtInt(tiles.missing_count)} requiring transfer or recovery.
+        Known missing: ${fmtGb(tiles.known_missing_bytes == null ? null : tiles.known_missing_bytes / 1e9)};
+        unknown-size missing: ${fmtInt(tiles.unknown_missing_count)}.
+        ${tiles.unknown_missing_count ? `Unknown-size transfer limit: ${fmtGb(tiles.unknown_asset_estimate_bytes / 1e9)} each.` : ""}
+        ${tiles.cached_count == null ? "Regional download totals above remain export-based because no cache policy is configured." :
+          "Regional download totals include each missing tile once per estimate; unknown sizes use the configured transfer limit."}
+      </div>`).join("");
+    const tileLists = estimates.map((estimate, index) =>
+      PipelineRasterPreview.renderAssetList(
+        estimate.raster_plan && estimate.raster_plan.batch && estimate.raster_plan.batch.assets,
+        index + 1)).join("");
+    const automatic = ok.flatMap((e) => e.regions.filter((r) => r.raster_auto_estimate));
+    const autoDetails = automatic.map((r) => {
+      const a = r.raster_auto_estimate;
+      return `<div class="warn">Estimated allocations for ${esc(r.region)}: mosaics ${fmtGb(a.mosaic_bytes / 1e9)},
+        scratch ${fmtGb(a.scratch_bytes / 1e9)}, output ${fmtGb(a.output_bytes / 1e9)},
+        each export ${fmtGb(a.export_bytes / 1e9)}, other inputs ${fmtGb(a.other_bytes / 1e9)},
+        temporary files ${fmtGb(a.scratch_bytes / 1e9)}.
+        Cache: ${esc(a.cache_policy.directory)} (budget ${fmtGb(a.cache_policy.max_bytes / 1e9)},
+        free-space reserve ${fmtGb(a.cache_policy.min_free_bytes / 1e9)});
+        work/output: ${esc(a.work_dir)}; temporary: ${esc(a.temp_dir)}.</div>`;
+    }).join("");
     let costBlock = "";
     if (first && target === "local") {
       costBlock = `<div class="muted">Disk about ${fmtGb(totals.disk)} (${esc(first.machine.disk_free_gb)} GB free). Cloud cost: $0 (runs on this computer).</div>`;
@@ -1398,27 +1614,43 @@
       ${empty.length ? `<div class="muted">${empty.length} empty grid cell(s) skipped.</div>` : ""}
       ${referee ? `<div class="muted">Paid referee: up to US$${esc(Math.round(referee * 100) / 100)}.</div>` : ""}
       ${costBlock}
+      ${cacheDetails}
+      ${tileDetails}
+      ${tileLists}
+      ${autoDetails}
       ${first ? `<div class="muted">Rate ${esc(first.calibration.seconds_per_building)} s/building from ${first.calibration.source === "history"
         ? esc(first.calibration.runs_used) + " recent runs" : "defaults"}. ${esc(first.disclaimer)}</div>` : ""}
       ${estimates.flatMap((e) => e.warnings || []).map((w) => `<div class="warn">${esc(w)}</div>`).join("")}
       ${estimates.flatMap((e) => e.blockers || []).map((w) => `<div class="block">${esc(w)}</div>`).join("")}
       ${blocked ? `<p class="block">${blocked} batch(es) are blocked and will not be queued.</p>` : ""}`;
     $("build-foot-note").textContent = jobs ? `${fmtInt(jobs)} job(s), run one after another; each can be cancelled.` : "";
+    $("build-summary").textContent = jobs ? `${fmtInt(jobs)} job(s) ready` :
+      (errors.length || blocked ? "Blocked" : "No startable jobs");
     $("start-btn").textContent = TARGETS[target].start;
     const yes = $("cost-yes");
-    const update = () => { $("start-btn").disabled = !jobs || (target !== "local" && (!yes || yes.value.trim().toLowerCase() !== "yes")); };
+    const update = () => { $("start-btn").disabled = !jobs ||
+      (target !== "local" && (!yes || yes.value.trim().toLowerCase() !== "yes")); };
     if (yes) yes.addEventListener("input", update);
     update();
+    if (build && build.autoQueue && jobs && !errors.length && !blocked && target === "local") {
+      build.autoQueue = false;
+      queueBuild();
+    } else if (build && build.autoQueue && target !== "local") {
+      build.autoQueue = false;
+      $("build-foot-note").textContent = "Review and acknowledge the cloud cost, then build.";
+    }
   }
 
-  $("start-btn").addEventListener("click", async () => {
-    if (!build || !build.estimates) return;
+  async function queueBuild() {
+    if (!build || !build.estimates || build.queueing) return;
     const ok = build.estimates.filter((e) => !(e.blockers || []).length);
     const accepted = (($("cost-yes") || {}).value || "").trim().toLowerCase() === "yes";
-    if (target !== "local" && !accepted) return;
+    if (!ok.length || (target !== "local" && !accepted)) return;
     const combine = build.combine;
+    build.queueing = true;
     $("start-btn").disabled = true;
     const errors = [];
+    const failed = [];
     let queued = 0;
     for (const est of ok) {
       try {
@@ -1426,29 +1658,37 @@
           estimate_id: est.estimate_id,
           include_imagery: est.options.include_imagery,
           paid_referee: est.options.paid_referee,
+          workers: target === "local" ? Number($("opt-workers").value) : 1,
           cloud_cost_acknowledged: est.target === "local" || accepted,
           target: est.target,
           cost_nzd: est.cloud ? est.cloud.cost_nzd : undefined } });
         queued += (res.job_ids || []).length;
       } catch (e) {
         errors.push(e.message);
+        failed.push(est);
       }
     }
     if (errors.length) {
+      if (build) {
+        build.queueing = false;
+        build.estimates = failed;
+      }
       $("estimate").insertAdjacentHTML("beforeend", errors.map((e) => `<p class="block">${esc(e)}</p>`).join(""));
       $("start-btn").disabled = false;
     } else {
-      $("build-dialog").close();
+      closeBuild();
     }
     if (queued) {
-      $("act-notes").textContent = `Queued ${queued} job(s).`;
-      if (!combine) selected.clear();
+      $("act-notes").textContent = `Queued ${queued} job(s)${errors.length ? `; ${errors.length} batch(es) failed` : ""}.`;
+      if (!combine && !errors.length) selected.clear();
       $("stage-queue").open = true;
       statusSignature = "";
       loadQueue();
       loadStatus();
     }
-  });
+  }
+
+  $("start-btn").addEventListener("click", queueBuild);
 
   // ---- queue ----------------------------------------------------------
   // Polling re-renders the queue; remember which rows the user expanded.
@@ -1474,9 +1714,18 @@
     $("queue-updates").textContent = "";
     $("queue-list").dataset.stale = "false";
     const lanes = res.lanes || {};
-    queueJobs = Object.values(lanes).flatMap((lane) => lane.jobs || []);
+    queueJobs = Object.values(lanes).flatMap((lane) => lane.work_items || lane.jobs || []);
     recentQueueJobs = Object.values(lanes).flatMap((lane) => lane.recent || []);
-    const total = Object.values(lanes).reduce((n, l) => n + l.jobs.length, 0);
+    const localJobs = [...queueJobs, ...recentQueueJobs].filter(job => (job.target || "local") === "local");
+    const rasterSignature = JSON.stringify(localJobs.map(job => [job.job_id, job.status]));
+    if (target === "local" && (rasterSignature !== rasterQueueSignature ||
+        (localJobs.some(job => job.status === "running") && Date.now() - rasterLayersCheckedAt > 15000))) {
+      rasterQueueSignature = rasterSignature;
+      rasterLayersCheckedAt = Date.now();
+      loadLayers();
+    }
+    const total = Object.values(lanes).reduce((n, l) =>
+      n + (l.work_items || l.jobs || []).length, 0);
     $("queue-count").textContent = total ? "(" + total + ")" : "";
     if (!queueInitialized) {
       $("stage-queue").open = total > 0;
@@ -1486,12 +1735,18 @@
     const focusKey = focused && $("queue-list").contains(focused) && (focused.dataset.q ? ["q", focused.dataset.q] :
       focused.dataset.job ? ["job", focused.dataset.job] : null);
     const focusLabel = focused && focused.textContent;
-    $("queue-list").innerHTML = Object.entries(lanes).map(([name, lane]) => `
-      <div class="lane"><h3>${name === "local" ? "Local lane (this computer)" : "Cloud lane (shared VM)"}
-        <span class="muted">· ${lane.jobs.length ? lane.jobs.length + " job(s)" : "idle"}</span></h3>
-        ${lane.jobs.map(j => PipelineProgress.renderQueueCard(j, j.job_id === lane.active, writable,
-          undefined, openQueueJobs.has(j.job_id))).join("")}
-      </div>`).join("");
+    $("queue-list").innerHTML = Object.entries(lanes).map(([name, lane]) => {
+      const items = lane.work_items || lane.jobs || [];
+      const running = items.filter(item => item.status === "running").length;
+      const queued = items.filter(item => item.status === "queued").length;
+      const summary = items.length ? `${running} running · ${queued} queued` : "idle";
+      return `
+        <div class="lane"><h3>${name === "local" ? "Local lane (this computer)" : "Cloud lane (shared VM)"}
+          <span class="muted">· ${summary}</span></h3>
+          ${items.map(j => PipelineProgress.renderQueueCard(j, j.job_id === lane.active, writable,
+            undefined, openQueueJobs.has(j.job_id))).join("")}
+        </div>`;
+    }).join("");
     $("queue-list").querySelectorAll("[data-job]").forEach((el) => el.addEventListener("click", () => showJob(el.dataset.job)));
     $("queue-list").querySelectorAll("[data-map-region]").forEach((button) =>
       button.addEventListener("click", () => showAreaOnMap(button.dataset.mapRegion)));
@@ -1606,6 +1861,7 @@
       loadStatus();
       loadJobs();
       loadQueue();
+      loadLayers();
     });
   }
 
@@ -1631,6 +1887,7 @@
       ${job.gate_result ? `<div>Deploy gate: <span class="pill ${job.gate_result === "pass" ? "PASS" : "FAIL"}">${esc(job.gate_result)}</span></div>` : ""}
       ${job.published_version ? `<div><b>Published data v${esc(job.published_version)}</b></div>` : ""}
       ${PipelineProgress.renderProgress(job)}
+      ${(job.target || "local") === "local" ? `<div class="muted">Concurrent workers: ${esc(job.workers || 1)}</div>` : ""}
       ${job.paid_referee ? '<div class="muted">Paid referee on</div>' : ""}
       <table>${runs}</table>
       ${fc.status && fc.status !== "not needed" ? `<div class="muted">Map combine: ${esc(fc.status)}</div>` : ""}

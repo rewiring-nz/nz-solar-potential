@@ -58,6 +58,19 @@ class BatchQueueTests(unittest.TestCase):
             self.assertEqual(jobs[-1]["final_combine"]["regions"], ["a", "b"])
             self.assertEqual(jobs[-1]["final_combine"]["status"], "succeeded")
 
+    def test_duplicate_area_rejects_the_whole_submission(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = _manager(Path(temporary))
+            original = manager.start_batch(_estimate("slow"))[0]
+            with self.assertRaisesRegex(JobError, "already queued or running: slow"):
+                manager.start_batch(_estimate("new", "slow"))
+            self.assertEqual([job["regions"] for job in manager.list()], [["slow"]])
+            manager.cancel(original)
+            _wait(manager, original)
+            with self.assertRaisesRegex(JobError, "already queued or running: repeated"):
+                manager.start_batch(_estimate("repeated", "repeated"))
+            self.assertNotIn(["repeated"], [job["regions"] for job in manager.list()])
+
     def test_cancel_one_queued_job_keeps_siblings_and_their_order(self):
         with tempfile.TemporaryDirectory() as temporary:
             manager = _manager(Path(temporary))
@@ -85,6 +98,272 @@ class BatchQueueTests(unittest.TestCase):
             estimate["options"]["include_imagery"] = "false"
             with self.assertRaisesRegex(JobError, "source choices"):
                 manager.start_batch(estimate)
+            self.assertEqual(manager.list(), [])
+
+    def test_bad_raster_snapshot_in_later_job_does_not_enqueue_earlier_job(self):
+        from src.raster_acquisition_plan import plan_batch
+        from src.raster_source_selection import survey_requests
+
+        footprints = [[168, -45, 168.1, -44.9]]
+        selections = {
+            region: survey_requests(region, footprints,
+                                    {"elevation": "lidar", "dsm_layer": layer}, mappings=[])
+            for region, layer in (("a", 101), ("b", 102))
+        }
+        plan = {
+            "regions": [{"region": region, "inputs": selections[region]["inputs"],
+                         "footprints_wgs84": footprints} for region in ("a", "b")],
+            "batch": plan_batch([request for selection in selections.values()
+                                 for request in selection["requests"]]),
+        }
+        plan["batch"]["export_fallbacks"] = [
+            item for item in plan["batch"]["export_fallbacks"] if item["region"] != "b"]
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = _manager(Path(temporary))
+            estimate = _estimate("a", "b")
+            estimate["raster_plan"] = plan
+            with self.assertRaisesRegex(JobError, "missing selected fallbacks"):
+                manager.start_batch(estimate)
+            self.assertEqual(manager.list(), [])
+
+    def test_mapped_preview_cannot_bypass_estimate_blocker(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = _manager(Path(temporary))
+            estimate = _estimate("a")
+            estimate["raster_plan"] = {
+                "regions": [{"region": "a", "inputs": [{"role": "dsm", "state": "mapped"}]}],
+                "batch": None,
+            }
+            with self.assertRaisesRegex(JobError, "preview-only"):
+                manager.start(estimate)
+            self.assertEqual(manager.list(), [])
+
+    def test_mapped_job_freezes_valid_operator_bounds(self):
+        from src.raster_job_bounds import load_frozen_job_bounds
+        from src.raster_plan_handoff import plan_digest, plan_for_regions
+        from src.raster_region_plan import plan_regions
+        from src.raster_source_selection import LayerMapping
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            manager = _manager(root)
+            bbox = [168, -45, 168.1, -44.9]
+            mapping = LayerMapping(101, "dsm", "https://example.test/collection.json",
+                                   "capture", "data", "reviewed")
+            docs = {
+                mapping.collection_url: {"id": "capture", "links": [{"rel": "item", "href": "item.json"}]},
+                "https://example.test/item.json": {
+                    "id": "tile", "bbox": bbox, "properties": {},
+                    "assets": {"data": {"href": "tile.tif", "type": "image/tiff",
+                                        "file:size": 100}}}}
+            plan = plan_regions(
+                ["a"], mappings=[mapping], bbox_for=lambda _: bbox,
+                footprints_for=lambda *_: [bbox],
+                survey_for=lambda *_: {"elevation": "lidar", "dsm_layer": 101},
+                get_json=docs.__getitem__)
+            digest = plan_digest(plan_for_regions(plan, ["a"]))
+            policy = root / "policy.json"
+            policy.write_text(json.dumps({"version": 1, "directory": str(root / "cache"),
+                                          "max_bytes": 1000000, "min_free_bytes": 0}))
+            bounds_file = root / "bounds.json"
+            bounds_file.write_text(json.dumps({
+                "version": 1, "region": "a", "workspace": str(ROOT.resolve()),
+                "plan_sha256": digest, "include_imagery": True, "paid_referee": False,
+                "evidence": "fixture", "cache_policy": str(policy), "work_dir": str(root),
+                "output_dir": str(root), "mosaic_bytes": 1, "scratch_bytes": 1,
+                "output_bytes": 1, "export_bytes": 1, "extra_allocations": [],
+                "processing": {"dsm": {"resolution": 1, "resampling": "average"}}}))
+            estimate = _estimate("a")
+            estimate["raster_plan"] = plan
+            with patch.dict(os.environ, {"SOLAR_RASTER_JOB_BOUNDS": str(bounds_file)}):
+                for missing in ("max_bytes", "min_free_bytes"):
+                    settings = {"version": 1, "directory": str(root / "cache"),
+                                "max_bytes": 1000000, "min_free_bytes": 0}
+                    del settings[missing]
+                    policy.write_text(json.dumps(settings))
+                    with self.assertRaisesRegex(JobError, "explicitly set max_bytes and min_free_bytes"):
+                        manager.start_batch(estimate)
+                policy.write_text(json.dumps({"version": 1, "directory": str(root / "cache"),
+                                              "max_bytes": 1000000, "min_free_bytes": 0}))
+                job_id = manager.start_batch(estimate)[0]
+                _wait(manager, job_id)
+            saved = manager.load(job_id)
+            self.assertEqual(saved["raster_plan_sha256"], digest)
+            self.assertEqual(saved["raster_admission"]["processing"]["dsm"]["resolution"], 1)
+            bounds_file.write_text("{}")
+            policy.write_text("{}")
+            job_path = manager._job_dir(job_id) / "job.json"
+            frozen = load_frozen_job_bounds(job_path, region="a", workspace=ROOT,
+                                            plan_digest=digest, include_imagery=True,
+                                            paid_referee=False)
+            self.assertEqual(frozen["cache"]["max_bytes"], 1000000)
+
+    def test_web_auto_estimate_freezes_admission_without_ack(self):
+        from src.raster_cache_config import display_cache_config
+        from src.raster_job_bounds import load_frozen_job_bounds
+        from src.raster_region_plan import plan_regions
+        from src.raster_source_selection import LayerMapping
+
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(
+                os.environ, {"SOLAR_RASTER_JOB_BOUNDS": ""}):
+            root = Path(temporary).resolve()
+            manager = _manager(root)
+            bbox = [168, -45, 168.1, -44.9]
+            mapping = LayerMapping(101, "dsm", "https://example.test/collection.json",
+                                   "capture", "data", "reviewed")
+            docs = {
+                mapping.collection_url: {"id": "capture", "links": [{"rel": "item", "href": "item.json"}]},
+                "https://example.test/item.json": {
+                    "id": "tile", "bbox": bbox, "properties": {},
+                    "assets": {"data": {"href": "tile.tif", "type": "image/tiff", "file:size": 100}}}}
+            plan = plan_regions(
+                ["a"], mappings=[mapping], bbox_for=lambda _: bbox,
+                footprints_for=lambda *_: [bbox],
+                survey_for=lambda *_: {"elevation": "lidar", "dsm_layer": 101},
+                get_json=docs.__getitem__)
+            config, sources = display_cache_config(manager.data)
+            row = {"region": "a", "bbox_km2": 1, "buildings": 10,
+                   "download_components_gb": {"imagery": 0.1, "reference_imagery": 0, "lidar": 0}}
+            row["raster_auto_estimate"] = E.automatic_raster_estimate(
+                row, {"policy": config.describe(sources)}, manager.data)
+            estimate = _estimate("a")
+            estimate["regions"] = [row]
+            estimate["raster_plan"] = plan
+            job_id = manager.start_batch(estimate)[0]
+            _wait(manager, job_id)
+            saved = manager.load(job_id)
+            bounds = load_frozen_job_bounds(
+                manager._job_dir(job_id) / "job.json", region="a", workspace=ROOT,
+                plan_digest=saved["raster_plan_sha256"], include_imagery=True,
+                paid_referee=False)
+            self.assertEqual(bounds["cache"]["directory"], str(config.directory))
+            self.assertEqual(bounds["mosaic_bytes"], row["raster_auto_estimate"]["mosaic_bytes"])
+            self.assertEqual(bounds["processing"]["dsm"], {"resolution": 1, "resampling": "average"})
+
+    def test_auto_mapped_batches_queue_sequentially_even_when_busy(self):
+        from src.raster_cache_config import display_cache_config
+        from src.raster_job_bounds import load_frozen_job_bounds
+        from src.raster_plan_handoff import plan_digest, plan_for_regions
+        from src.raster_region_plan import plan_regions
+        from src.raster_source_selection import LayerMapping
+
+        with tempfile.TemporaryDirectory() as temporary, patch.dict(
+                os.environ, {"SOLAR_RASTER_JOB_BOUNDS": ""}):
+            root = Path(temporary).resolve()
+            manager = _manager(root)
+            bbox = [168, -45, 168.1, -44.9]
+            mapping = LayerMapping(101, "dsm", "https://example.test/collection.json",
+                                   "capture", "data", "fixture")
+            docs = {
+                mapping.collection_url: {"id": "capture", "links": [{"rel": "item", "href": "item.json"}]},
+                "https://example.test/item.json": {
+                    "id": "tile", "bbox": bbox, "properties": {},
+                    "assets": {"data": {"href": "tile.tif", "type": "image/tiff", "file:size": 100}}}}
+            regions = ["a", "b", "c"]
+            plan = plan_regions(
+                regions, mappings=[mapping], bbox_for=lambda _: bbox,
+                footprints_for=lambda *_: [bbox],
+                survey_for=lambda *_: {"elevation": "lidar", "dsm_layer": 101},
+                get_json=docs.__getitem__)
+            config, sources = display_cache_config(manager.data)
+            rows = []
+            for region in regions:
+                row = {"region": region, "bbox_km2": 1, "buildings": 10,
+                       "download_components_gb": {"imagery": 0, "reference_imagery": 0, "lidar": 0}}
+                row["raster_auto_estimate"] = E.automatic_raster_estimate(
+                    row, {"policy": config.describe(sources)}, manager.data)
+                rows.append(row)
+            estimate = _estimate(*regions)
+            estimate.update(regions=rows, raster_plan=plan)
+            invalid = {**estimate, "regions": [rows[0], {**rows[1], "raster_auto_estimate": None}]}
+            with self.assertRaisesRegex(JobError, "preview-only"):
+                manager.start_batch(invalid)
+            self.assertEqual(manager.list(), [])
+            with patch.dict(os.environ, {"SOLAR_RASTER_JOB_BOUNDS": str(root / "bounds.json")}):
+                with self.assertRaisesRegex(JobError, "one area at a time"):
+                    manager.start_batch(estimate)
+            self.assertEqual(manager.list(), [])
+            lock = manager.data / "pipeline-workspace.lock"
+            lock.write_text(json.dumps({"pid": os.getpid()}))
+            try:
+                ids = manager.start_batch(estimate)
+                with self.assertRaisesRegex(JobError, "already queued or running: a"):
+                    manager.start_batch({**estimate, "regions": [rows[0]],
+                                         "raster_plan": plan_for_regions(plan, ["a"])})
+                self.assertEqual(len(ids), 3)
+                self.assertEqual(len(manager.list()), 3)
+                for identifier, region in zip(ids, regions):
+                    saved = manager.load(identifier)
+                    selected = json.loads(json.dumps(plan_for_regions(plan, [region])))
+                    self.assertEqual(saved["raster_plan"], selected)
+                    self.assertEqual(saved["raster_plan_sha256"], plan_digest(selected))
+                    bounds = load_frozen_job_bounds(
+                        manager._job_dir(identifier) / "job.json", region=region, workspace=ROOT,
+                        plan_digest=plan_digest(selected), include_imagery=True, paid_referee=False)
+                    self.assertEqual(bounds["cache"]["directory"], str(config.directory))
+            finally:
+                lock.unlink()
+            jobs = [_wait(manager, identifier) for identifier in ids]
+            self.assertEqual([job["status"] for job in jobs], ["succeeded"] * 3)
+            for previous, current in zip(jobs, jobs[1:]):
+                self.assertGreaterEqual(current["started"], previous["finished"])
+            self.assertEqual(jobs[2]["final_combine"]["regions"], regions)
+
+    def test_submission_recovers_stopped_reservation(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = _manager(Path(temporary))
+            lock = manager.data / "pipeline-workspace.lock"
+            lock.mkdir()
+            registry = manager.data / "raster_cache/reservations"
+            registry.mkdir(parents=True)
+            reservation = registry / (("a" * 32) + ".json")
+            reservation.write_text("{}")
+            write_json_atomic(lock / "owner.json", {
+                "reservation_id": "a" * 32, "reservation_registry": str(registry),
+                "pid": 99999999, "process_group": 99999998})
+            job_id = manager.start(_estimate("a"))
+            self.assertEqual(_wait(manager, job_id)["status"], "succeeded")
+            self.assertFalse(lock.exists())
+            self.assertFalse(reservation.exists())
+
+    def test_batch_inputs_cannot_hide_mapped_source(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = _manager(Path(temporary))
+            estimate = _estimate("a")
+            estimate["raster_plan"] = {
+                "regions": [{"region": "a", "inputs": [{"role": "dsm", "state": "exports_fallback"}]}],
+                "batch": {"inputs": [{"source": {"collection_id": "capture"}}]},
+            }
+            with self.assertRaisesRegex(JobError, "preview-only"):
+                manager.start(estimate)
+            self.assertEqual(manager.list(), [])
+
+    def test_malformed_raster_inputs_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = _manager(Path(temporary))
+            estimate = _estimate("a")
+            estimate["raster_plan"] = {"regions": [{"region": "a", "inputs": None}], "batch": None}
+            with self.assertRaisesRegex(JobError, "raster source selections are invalid"):
+                manager.start(estimate)
+            self.assertEqual(manager.list(), [])
+
+    def test_single_job_validates_missing_export_fallback_before_queueing(self):
+        from src.raster_acquisition_plan import plan_batch
+        from src.raster_source_selection import survey_requests
+
+        with tempfile.TemporaryDirectory() as temporary:
+            manager = _manager(Path(temporary))
+            estimate = _estimate("a")
+            selection = survey_requests("a", [[168, -45, 168.1, -44.9]],
+                                        {"elevation": "lidar", "dsm_layer": 101}, mappings=[])
+            batch = plan_batch(selection["requests"])
+            batch["export_fallbacks"].clear()
+            estimate["raster_plan"] = {
+                "regions": [{"region": "a", "inputs": selection["inputs"]}],
+                "batch": batch,
+            }
+            with self.assertRaisesRegex(JobError, "missing selected fallbacks"):
+                manager.start(estimate)
             self.assertEqual(manager.list(), [])
 
     def test_cloud_estimate_sums_per_job_allowances_and_pins_them(self):
@@ -121,6 +400,80 @@ class BatchHTTPTests(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
         self.data = self.root / "data"
+
+    def test_mapped_job_http_accepts_without_disk_estimate_acknowledgement(self):
+        from src.raster_cache_config import display_cache_config
+        from src.raster_region_plan import plan_regions
+        from src.raster_source_selection import LayerMapping
+
+        bbox = [168, -45, 168.1, -44.9]
+        mapping = LayerMapping(122082, "dsm", "https://example.test/collection.json",
+                               "capture", "data", "fixture")
+        docs = {
+            mapping.collection_url: {"id": "capture", "links": [{"rel": "item", "href": "item.json"}]},
+            "https://example.test/item.json": {
+                "id": "tile", "bbox": bbox, "properties": {},
+                "assets": {"data": {"href": "tile.tif", "type": "image/tiff", "file:size": 100}}}}
+        plan = plan_regions(
+            ["a"], mappings=[mapping], bbox_for=lambda _: bbox,
+            footprints_for=lambda *_: [bbox],
+            survey_for=lambda *_: {"elevation": "lidar", "dsm_layer": 122082},
+            get_json=docs.__getitem__)
+        with patch.dict(os.environ, {"SOLAR_RASTER_JOB_BOUNDS": ""}):
+            config, sources = display_cache_config(self.data)
+            row = {"region": "a", "bbox_km2": 1, "buildings": 10,
+                   "download_components_gb": {"imagery": 0, "reference_imagery": 0, "lidar": 0}}
+            row["raster_auto_estimate"] = E.automatic_raster_estimate(
+                row, {"policy": config.describe(sources)}, self.data)
+            estimate = _estimate("a")
+            estimate.update(status="ready", expires_at=time.time() + 60,
+                            raster_plan=plan, regions=[row], blockers=[])
+            store = E.EstimateStore(self.data)
+            write_json_atomic(store._path(estimate["estimate_id"]), estimate)
+            body = {"estimate_id": estimate["estimate_id"], "target": "local"}
+            code, result = self.client.request("POST", "/api/jobs", body)
+            self.assertEqual(code, 202, result)
+            for _ in range(300):
+                _, job = self.client.request("GET", "/api/jobs/" + result["job_id"])
+                if job["status"] in ("succeeded", "failed", "cancelled"):
+                    break
+                time.sleep(.01)
+            self.assertIsNotNone(job["raster_admission"])
+
+    def test_auto_mapped_three_area_batch_is_accepted_by_http(self):
+        from src.raster_cache_config import display_cache_config
+        from src.raster_region_plan import plan_regions
+        from src.raster_source_selection import LayerMapping
+
+        bbox = [168, -45, 168.1, -44.9]
+        mapping = LayerMapping(122082, "dsm", "https://example.test/collection.json",
+                               "capture", "data", "fixture")
+        docs = {
+            mapping.collection_url: {"id": "capture", "links": [{"rel": "item", "href": "item.json"}]},
+            "https://example.test/item.json": {
+                "id": "tile", "bbox": bbox, "properties": {},
+                "assets": {"data": {"href": "tile.tif", "type": "image/tiff", "file:size": 100}}}}
+        regions = ["a", "b", "c"]
+        plan = plan_regions(
+            regions, mappings=[mapping], bbox_for=lambda _: bbox,
+            footprints_for=lambda *_: [bbox],
+            survey_for=lambda *_: {"elevation": "lidar", "dsm_layer": 122082},
+            get_json=docs.__getitem__)
+        with patch.dict(os.environ, {"SOLAR_RASTER_JOB_BOUNDS": ""}):
+            config, sources = display_cache_config(self.data)
+            rows = []
+            for region in regions:
+                row = {"region": region, "bbox_km2": 1, "buildings": 10,
+                       "download_components_gb": {"imagery": 0, "reference_imagery": 0, "lidar": 0}}
+                row["raster_auto_estimate"] = E.automatic_raster_estimate(
+                    row, {"policy": config.describe(sources)}, self.data)
+                rows.append(row)
+            estimate = _estimate(*regions)
+            estimate.update(status="ready", expires_at=time.time() + 60,
+                            raster_plan=plan, regions=rows, blockers=[])
+            jobs = self.submit(estimate)
+            self.assertTrue(all(job["raster_admission"] for job in jobs))
+            self.assertEqual(jobs[-1]["final_combine"]["regions"], regions)
 
     def submit(self, estimate):
         store = E.EstimateStore(self.data)

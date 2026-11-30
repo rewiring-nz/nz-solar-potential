@@ -4,6 +4,7 @@ locality-id defaults. No network: the GeoPackages here are written locally."""
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sys
 import tempfile
 import unittest
@@ -77,6 +78,30 @@ class ReadOutlinesTests(unittest.TestCase):
         self.assertEqual(by_id[1]["properties"]["last_modified"], "2024-03-01Z")
 
 
+class CouncilBoundaryTests(unittest.TestCase):
+    def test_caches_simplified_crop_geometry_as_wgs84_geojson(self) -> None:
+        class Response:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {
+                    "id": 7, "name": "Test District",
+                    "geometry": {"type": "Polygon", "coordinates": [[
+                        [168.0, -45.0], [168.2, -45.0], [168.2, -44.8],
+                        [168.0, -44.8], [168.0, -45.0],
+                    ]]},
+                }
+
+        with tempfile.TemporaryDirectory() as d, patch.object(
+                linz_exports, "_get", return_value=Response()):
+            path = linz_exports.cache_council_boundary(object(), "crop-url", Path(d))
+            collection = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(collection["type"], "FeatureCollection")
+        self.assertEqual(collection["features"][0]["properties"]["name"], "Test District")
+        self.assertEqual(collection["features"][0]["geometry"]["type"], "Polygon")
+
+
 class LoadOutlinesTests(unittest.TestCase):
     PROPS = {"name": "Sunshine Bay", "major_name": "Queenstown",
              "territorial_authority": "Queenstown-Lakes District"}
@@ -99,6 +124,24 @@ class LoadOutlinesTests(unittest.TestCase):
              patch.dict("os.environ", {"SOLAR_OUTLINE_SOURCE": "wfs"}):
             _, source = localities.load_outlines("k", self.PROPS)
         self.assertEqual(source, {"method": "wfs"})
+
+    def test_cached_council_outlines_do_not_check_or_export_network_data(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            gpkg = Path(d) / "building_outlines.gpkg"
+            _write_gpkg(gpkg, [
+                _row(1, "Sunshine Bay", "Queenstown", "Queenstown-Lakes District"),
+            ])
+            with patch.object(linz_exports, "cached_council_geopackage", return_value=gpkg), \
+                 patch.object(linz_exports, "read_manifest", return_value={
+                     "layer_version": 12, "territorial_authority": "Queenstown-Lakes District"}), \
+                 patch.object(linz_exports, "council_geopackage",
+                              side_effect=AssertionError("must not export")):
+                result = localities.outlines_from_cached_councils(self.PROPS)
+        self.assertIsNotNone(result)
+        outlines, source = result
+        self.assertEqual(len(outlines["features"]), 1)
+        self.assertEqual(source["method"], "council-geopackage")
+        self.assertEqual(source["councils"][0]["layer_version"], 12)
 
 
 class DefaultRegionTests(unittest.TestCase):

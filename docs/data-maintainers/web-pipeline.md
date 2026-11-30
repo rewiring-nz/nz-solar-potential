@@ -103,11 +103,17 @@ that are not in the national catalogue (for example `pilot`) are listed under
 
 The sticky bar under the list sums the selection (areas, buildings and a
 rough compute time from this checkout's measured rate; downloads are extra and
-appear in the Build… estimate) and offers the actions the
-selection allows. Click the selection count to list the selected areas and
-untick any of them; the list stays open until you close it.
+appear in the dataset plan) and offers the actions the selection allows. Click
+the selection count to list the selected areas and untick any of them; the list
+stays open until you close it.
 
-- **Build…** opens the build dialog for every selected area.
+- **Plan datasets…** opens the real build planner for the selected areas. It resolves
+  required inputs automatically, exposes only supported optional choices, and shows
+  per-area estimates before submission.
+- **Build** uses the recommended source choices, estimates the selected areas, and
+  queues all startable local work without another confirmation. Cloud targets still
+  require explicit acknowledgement of the displayed cost; blocked or failed estimates
+  remain open for review.
 - **Push to staging** (Local only) copies each selected region's built
   output into a frozen, checksummed [staged copy](#config-page). A region can
   be staged when it is built, its latest local build succeeded and no queued
@@ -119,10 +125,11 @@ untick any of them; the list stays open until you close it.
 - **Cancel queued** removes the selection's waiting jobs.
 - **Clear** unticks everything.
 
-### Build
+### Dataset plan and build
 
-The build dialog estimates every selected area and applies one set of
-options to all of them. Per area it shows:
+The build planner estimates every selected area and applies one set of supported
+source choices to all of them. Required outlines, elevation and terrain inputs are
+resolved automatically rather than offered as mock alternatives. Per area it shows:
 
 - building count
 - download size
@@ -138,10 +145,149 @@ when the imagery or paid-referee choice changes, and the resulting choices
 are pinned to the job. The paid AI referee is off by default and is only
 available when imagery is included.
 
-Covering LINZ elevation and imagery layers are discovered from public layer
-metadata, cached under ignored `data/sources/linz/`, and pinned from estimate
-through execution. Areas with no covering LiDAR DSM use the warned synthetic
-surface path; they are not blocked by a static survey list.
+For local builds, each area's **Build imagery** dropdown is single-select and
+controls the imagery actually acquired. The first, preselected recommendation
+prefers full survey-footprint coverage, then finer ground resolution, then more
+recent capture. Alternatives stay in that order. Changing the selection
+re-estimates the build; the selected layer, tile-index identity and STAC plan are
+pinned through queue admission and fetching. If no survey fully covers the
+requested footprints, the best partial survey is selected with a prominent
+**PARTIAL IMAGERY** warning; uncovered pixels remain invalid, not invented photos.
+Reference imagery associated with the LiDAR survey remains a separate input
+unless it is the same layer.
+
+The national imagery survey index (LINZ layer 95677, EPSG:2193) is cached once
+at `data/pipeline_web/cache/imagery-surveys.gpkg` and reused without an expiry.
+**Refresh imagery index** explicitly replaces it and re-estimates the current
+selection. Failed refreshes retain the previous cache but do not enable a stale
+build submission. Only surveys with published public RGB EPSG:2193 S3 collections
+and tile-index IDs are offered. Each survey's spatial tile index is cached under
+`data/sources/linz/imagery_tiles/`; it limits STAC item reads to intersecting tiles.
+Index downloads need a LINZ key; the selected public S3 imagery payloads do not.
+The native tiles use the same validated shared raster cache as DSM inputs.
+Regional imagery is prepared on an aligned 0.1 m EPSG:2193 grid, preserving
+alpha masks and valid black pixels; native cache payloads are not resampled.
+
+LINZ elevation and imagery layers are discovered from public layer metadata,
+cached under ignored `data/sources/linz/`, and pinned from estimate through
+execution. Selection checks layer bounding extents, not actual valid-data
+coverage; review the survey before building. Areas with no matching LiDAR
+extent use the warned synthetic surface path; they are not blocked by a static
+survey list.
+Local estimates prefer the experimental LINZ national DSM native-tile source
+for LiDAR areas. They plan against the same `data/raster_cache` location used
+by the map, unless a cache policy or `SOLAR_RASTER_CACHE_DIR` selects another
+directory. Synthetic areas stay synthetic and explicit raster overrides take
+precedence. Set `SOLAR_PREFER_NATIONAL_DSM=0` before starting the panel to
+retain regional exports by default. Cloud targets and the CLI retain their
+existing defaults.
+
+The local panel can submit a mapped job using its automatic disk estimates.
+These are **not guaranteed bounds or enforced
+limits**; actual usage can be higher and unrelated processes can consume disk.
+The panel estimates working space for mapped DSM and 0.1 m RGBA imagery,
+scratch, an export allowance per fallback, estimated LiDAR inputs and building
+output, and a separate temporary-files allowance equal to scratch. The
+allocation formulas are in
+[`automatic_raster_estimate`](../../tools/pipeline_webui/estimate.py).
+The tile transfer calculation uses published sizes or the cache policy's
+unknown-asset allowance. When a national DSM or selected imagery STAC item does
+not publish a size, the local estimate sends a `HEAD` request for each selected
+tile and uses its `Content-Length` for the reservation and transfer limit.
+No tile payload is downloaded during estimation. If the size cannot be
+determined, the estimate fails rather than starting an under-reserved transfer.
+The advertised size is rechecked when the source metadata is due for refresh;
+a change requires a new estimate. Other mapped sources may still use the
+unknown-asset allowance. These assumptions can underestimate other
+inputs, peak usage or files on other filesystems. The panel displays the
+allocations and cache budget before submission; the cooperative reservation
+checks available space again at launch, but does not allocate or cap it.
+
+Multiple automatically estimated mapped areas can be queued together or added
+to a busy local queue. The local build card lets the user select concurrent
+workers, defaulting to one. With more than one selected, the areas form one
+parallel batch, while duplicate-region work and the final map combine remain
+serialised. One worker retains the separate, sequential job behaviour. Each
+launch rechecks source metadata and disk admission. An operator-supplied bounds
+document still applies to one area per
+submission. After a job finishes or is interrupted, the queue releases its reservation and
+workspace lock when the recorded process group has stopped. On a subsequent
+submission it also recovers a stopped raster job's stale reservation and lock.
+Recovery cannot detect descendants that left the recorded process group;
+incomplete ownership records, active groups and other recovery errors block
+the job instead. See the
+[recovery procedure](pipeline-reference.md#experimental-local-queue-admission).
+Existing DSM mosaics without provenance
+are preserved and block the mapped build; move them aside deliberately before
+retrying. A mosaic with provenance is verified against the approved plan.
+Indexed imagery has an explicit replacement policy: a different or legacy
+regional photo is preserved with its sidecar, when present, under that area's
+`previous_imagery/` before the selected tiles are prepared. Matching verified
+mosaics are reused. Corrupted manifests, changed output hashes and symlinked
+photos block replacement rather than silently discarding data. These preserved
+photos are not automatically deleted.
+The local queue does not automatically delete cached tiles or partial downloads
+when admitting a job; if the configured budget or available disk is insufficient,
+admission fails before the build starts.
+For an offline-reviewed custom mapping file, set `SOLAR_RASTER_SOURCE_MAPPINGS`
+before starting the panel (format and evidence requirements are in the
+[pipeline reference](pipeline-reference.md)). Without one, the panel uses
+[`tools/national-dsm-mapping.json`](../../tools/national-dsm-mapping.json)
+for its default national DSM; a custom mapping without that source blocks the
+national build rather than silently switching to exports. Review the
+reference-survey and coverage warnings before building. An estimate with mapped inputs
+shows a preview of unique required tiles and, when cache policy is configured,
+cached and missing counts and known transfer sizes. Unknown sizes for other
+sources remain explicit; the configured per-asset amount is a transfer limit,
+not a measured size. Expand the native tile list to inspect individual tile identities, cache
+states and using areas. Large selections are split into separate estimates, so
+the same tile may appear in more than one list. The inventory is a snapshot,
+not a reservation. Per-area warnings identify requested footprints not covered by the
+planned item bounding boxes; covered bounding boxes do not prove valid-pixel
+coverage. National DSM plans also compare the footprints to LINZ's simplified
+capture-area boundary and warn where it does not cover them; that boundary
+can itself contain nodata. With a cache policy configured, download and disk estimates replace
+mapped inputs' export estimates with missing unique tiles, attributed once to
+the first area using each tile; unknown sizes use the configured transfer limit.
+Other inputs remain area-based estimates. Mapped
+jobs use the displayed per-area plan SHA-256; the default DSM processing
+choice is 1 m resolution and average resampling.
+The displayed STAC check time is used by the local queue to recheck overdue
+plans before admission; a changed source requires a new estimate.
+Mapped execution is experimental, and output equivalence to existing mosaics
+has not been established. Set `SOLAR_PREFER_NATIONAL_DSM=0` and re-estimate to
+use the regional path. Metadata discovery can make public STAC requests; the preview
+does not download raster payloads.
+
+To use operator-supplied bounds instead of the automatic estimate for one local area:
+
+1. Prepare an absolute-path cache-policy JSON file with explicit `max_bytes`
+   and `min_free_bytes`, and choose an absolute path for the per-job bounds
+   JSON file. The policy format and required bounds are in the
+   [pipeline reference](pipeline-reference.md#experimental-local-queue-admission).
+   Size all bounds for the whole job and its filesystems, not just the DSM.
+2. Start the panel with `SOLAR_PREFER_NATIONAL_DSM=1`,
+   optionally `SOLAR_RASTER_SOURCE_MAPPINGS` pointing to a reviewed mapping,
+   `SOLAR_RASTER_CACHE_POLICY` pointing to the policy, and
+   `SOLAR_RASTER_JOB_BOUNDS` pointing to the bounds file. The bounds file can
+   be written after the estimate; its path must be set before the panel starts.
+3. Select **Local**, choose one area and the imagery/referee options, and
+   request an estimate. Review its source and coverage warnings. Copy the
+   displayed raster plan SHA-256 into `plan_sha256` in the bounds file, along
+   with the exact region, checkout path, options, allocation evidence, and
+   processing choice for each mapped role. Use absolute paths for the policy
+   and allocation directories. The estimate expires; if a new estimate is
+   needed, update the digest in the bounds file before submission.
+4. Submit that estimate. The queue checks the bounds and plan before starting
+   and releases its reservation after the process group stops. A subsequent
+   area needs a new estimate and matching bounds. Consult the run report if a
+   job fails.
+
+Optionally set `SOLAR_RASTER_CACHE_POLICY` to the path of an experimental
+cache-policy JSON file before starting the panel (see
+[pipeline reference](pipeline-reference.md)). Local estimates then show a
+point-in-time cache inventory: logical bytes leased, currently eligible for
+cleanup, or unmanaged/awaiting recovery. This inventory is not a reservation.
 
 For Developer and Published the estimate also shows the Google Cloud
 cost (see [Cloud builds](#cloud-builds)). Cloud totals sum the separate jobs'
@@ -150,6 +296,23 @@ The queue button is enabled after checking the cost-acknowledgment box.
 Local builds queue directly from **Add to queue**. Paid options, such as the
 AI referee, start unticked every time the dialog opens, whatever was chosen
 before; the estimate shows their upper cost when ticked.
+
+Building counts and outline extents are calculated in one worker process per
+estimate batch. Prepared areas and per-region estimate caches are reused without
+outline queries. Unprepared localities use the council GeoPackage under
+`data/sources/linz/layer-101290/` when it exists; otherwise the first lookup
+creates that one council export rather than issuing a separate WFS outline query
+for every locality. The shared process and council file are then reused for the
+rest of the batch, while exact outline bounds are retained for raster planning.
+A council export failure still falls back to the locality WFS query. Selectable
+locality boundaries use their local map-cache copy, and native raster STAC
+documents are cached under `data/pipeline_web/cache/raster-metadata/`. The
+national DSM asset inventory is reused from `national_dsm_tiles.json` as well.
+
+The estimate checks more than buildings: imagery survey selection, raster
+capture metadata, individual tile sizes and cache state. The UI's planning
+message reports those phases instead of attributing the whole wait to a
+building count.
 
 ### Grid cells
 
@@ -193,10 +356,11 @@ records the parent, selected IDs, boundary dataset/version and geometry,
 ownership rule, building IDs and acquisition footprints. Pipeline artefacts
 are written below that selection directory, and emitted artefacts below the
 matching `data/out/` directory; the parent locality's files are not changed.
-Each run initially combines its own cell into the local map data. The last
-job of a multi-area local submission combines existing emitted regions/cells
-once, without rerunning geometry or yields. Cancelling that final job also
-cancels its combine. Partial outputs remain partial, not complete parent coverage.
+Each run emits only its own cell. The job coordinator then combines the
+submission's emitted cells with the other complete emitted regions into the
+shared local map without rerunning geometry or yields. Cancelling that final
+job also cancels its combine. Partial outputs remain partial, not complete
+parent coverage.
 Selections are excluded from normal complete-area listings and are never
 published as complete coverage.
 
@@ -212,8 +376,9 @@ The **Queue** and **Jobs** panels sit over the map.
   logs and cancellation; failure of one does not prevent the next from running.
   Existing multi-area job history remains readable. Each job is one line —
   its areas, a short summary (*42% · 25 min left*, *Queued #2 · ≈ 12 min*),
-  its status and **Remove**/**Cancel** — and clicking the line expands it,
-  like a region row; expanded jobs stay open across refreshes. Expanded
+  download size, status and **Remove**/**Cancel** — and clicking the line expands it,
+  like a region row. Expanded jobs also show approved building, download and disk
+  estimates. Expanded jobs stay open across refreshes. Expanded
   running jobs show the current stage and area, approximate progress,
   elapsed time, estimated remaining time and the age of the last log/status
   activity. Waiting jobs show their lane position, wait reason and estimated
@@ -447,7 +612,17 @@ minutes; a build can only start from the estimate that was shown.
 
 ### Map layers
 
-**Layers & legend**, below the navigation controls, reuses the shared component
+The **Rooftop solar** page link retains the map's current geographic extent,
+and its **Build data** link retains the extent in the opposite direction.
+The root loopback rooftop page uses the latest combined local `data/` outputs;
+it no longer reads the published bucket by default. Developer/Published target
+links use `?data=published` to retain configured-deployment access. Immutable
+local releases keep their pinned dataset. Every successful local queue job
+runs a coordinator-owned combine over all complete emitted regions plus that
+submission's grid-cell outputs, so adding one area does not replace the other
+areas in the current map contract.
+
+**Layers**, below the navigation controls, reuses the shared component
 and layer styling used by the canonical map. It groups analysis, derived and
 source datasets above the basemap. Panels
 paint above solar-analysis building outlines, which paint above the heat map.
@@ -455,10 +630,87 @@ Basemap selection switches between the existing Esri/LINZ aerial combination
 and OpenStreetMap without resetting overlays.
 
 For **Local**, the dataset catalogue checks actual files in the checkout,
-including shared cached sources and available intermediate outputs. A cached
-extent is drawn as a faint fill with a dashed boundary; it is not a claim
-that every pixel contains usable data. Missing requested LiDAR tiles are not
-shown as cached. Layer data is loaded on demand when enabled.
+including shared cached sources and available intermediate outputs. The source
+inventory remains complete when a cache is empty: unavailable categories are
+listed as disabled entries with Details explaining why they may be absent.
+This includes building outlines, raw point cloud, regional DSM and DEM
+metadata, aerial and reference imagery, and the 8 m national DEM. The regional
+bare-earth DEM is discovered with the survey but is not currently an active
+build input. Source and
+derived entries are functional layers rather than a checkbox for every region or
+run: all available regional solar-potential files are loaded by the single
+**Building solar potential** layer. Build-region extents, council source
+coverage, cached individual building outlines, LiDAR, DSM, aerial imagery,
+reference imagery and the 8 m national DEM have separate source entries when
+available. Council source coverage uses the simplified territorial-authority
+crop polygon cached with the export; older exports without that geometry retain
+a clearly labelled GeoPackage metadata extent. It is not a display of the
+individual cached building features.
+
+Run `python tools/build_council_render_cache.py [council]` to derive viewport-scaled
+building polygons from cached council GeoPackages. The derived PMTiles are a
+render cache under `data/pipeline_web/cache/render/council-outlines/`; the
+GeoPackage remains the source and calculation cache. The command validates
+source export id, LINZ layer version and file size, reuses unchanged outputs, and
+uses GDAL and Tippecanoe to produce z13–z16 tiles. Actual building outlines are
+therefore loaded only for visible tiles, rather than transferring a council-wide
+GeoJSON document. The catalogue omits stale render caches and reports a rebuild
+hint.
+
+Asset extents are still rectangles because they describe tile or file headers,
+not feature coverage. A cached extent is drawn as a faint fill with a dashed
+boundary; it is not a claim that every pixel contains usable data. Missing
+requested LiDAR tiles are not shown as cached. Layer data is loaded on demand
+when enabled.
+The experimental native raster cache defaults to `data/raster_cache`. If
+`SOLAR_RASTER_CACHE_POLICY` is set, its resolved cache directory takes
+precedence; otherwise `SOLAR_RASTER_CACHE_DIR` overrides the display default.
+Both the local panel and preview server use this precedence. The panel's local
+national DSM builds use the same location; the preview server only displays it. The
+**Native raster cache tiles** layer is on by default and separate from regional DSM, imagery and
+terrain mosaics. It shows managed tile header rectangles only; neither
+valid-data coverage, content integrity nor source freshness is checked by the
+catalogue. Tiles being replaced or needing recovery, and incomplete entries,
+are omitted with a warning.
+
+Imagery has its own pink overlays in **Layers → Source datasets**:
+
+- **Selected imagery: awaiting download** (light pink) shows imagery and
+  reference tiles pinned to the latest build estimate in this page.
+- **Selected imagery: downloaded locally** (bright pink) shows selected tiles
+  also present in the local cache catalogue.
+- **Imagery tiles: downloaded locally** (dark pink) shows all managed public
+  LINZ RGB imagery tiles found in the native cache, including earlier builds.
+  These tiles are excluded from the orange generic native-raster overlay.
+- **Aerial imagery rasters** uses dark pink for prepared regional photo
+  extents; preserved `previous_imagery/` copies are not shown as current inputs.
+
+The tile overlays are enabled by default when data exists. Use **Query** and
+click a rectangle for tile/collection identity; selected tiles also show LINZ
+layer IDs, input roles and areas. These are footprint overlays, not a display of
+the downloaded photo pixels. Downloaded status is header-based presence, not a
+new integrity/freshness check or valid-pixel guarantee. The selected overlay
+lasts until another estimate or a page reload; the downloaded overlay is
+reconstructed from disk and survives reloads. Local queue transitions refresh
+the catalogue automatically, as do running-job polls at roughly 15-second
+intervals, so newly downloaded tiles appear without a manual metadata refresh.
+
+On the Local map, zoom to level 9 or closer to automatically inspect national
+LINZ DSM tiles intersecting the view, independently of area selection. The
+background worker indexes public STAC metadata under ignored
+`data/pipeline_web/cache/` and refreshes it after 24 hours or with **Refresh DSM
+metadata**. Initial discovery can take time; raster payloads are not downloaded.
+Up to 150 intersecting tiles are inspected in batches of eight; zoom in when
+the view exceeds that limit. The map shows separate cached-and-validated,
+missing and attention layers as batches finish. Select **Query** for a layer
+and click a rectangle for its tile, state and size. Layer checkboxes remain
+available to hide them. A failed refresh or inspection is reported, not treated
+as an empty map.
+
+The national DSM viewport is not a list of tiles required by the selected
+areas and may differ from the build's pinned source. Rectangles are not proof
+of valid-pixel coverage; cache states are snapshots, not reservations. The
+separate header-only cache layer indicates presence, not validation.
 
 Prepared/built region and locality-selection boundaries are separate **Build
 areas** overlays. Their status colours are not evidence that all sources were
@@ -471,24 +723,26 @@ overlays. Until remote source catalogues are supplied, the legend explicitly
 reports that those dataset layers are unavailable; their existing area listings
 and preview links remain usable.
 
-Jobs run in two lanes, each one job at a time: the **local** lane on this
-computer and the **cloud** lane on the shared VM. A job started while its
-lane is busy waits in the queue. The lanes are independent, so a local
-build and a cloud build can run together.
+Jobs run in two lanes: the **local** lane on this computer and the **cloud**
+lane on the shared VM. A submitted job waits behind other jobs in its lane;
+within a selected parallel local batch, the job's areas use the manually
+chosen worker count. The lanes are independent, so a local build and a cloud
+build can run together.
 
 Local builds:
 
-- Areas build one at a time, each as
-  `tools/pipeline.py <region> --no-open-browser --no-preview-server`. The
-  paid referee flag follows your choice.
-- A failed area does not stop the rest.
-- Each pipeline run's combine step leaves only its own region in the map
-  dataset under `data/`. So when a job builds more than one area, the panel
-  then runs `src/combine_regions.py` over every region with
+- The web selector defaults to one worker. With two or more selected, different
+  areas run as `tools/pipeline.py <region> --regional-only` tasks in parallel.
+  The worker count is not a hardware recommendation. The paid referee flag
+  follows your choice.
+- A failed area does not stop the rest of the batch.
+- Regional-only runs emit independently. The panel serially runs
+  `src/combine_regions.py` once over every region with
   `data/out/<region>/summary.json`. That puts all built areas back on one
   map; the terrain tiles stay the last region's.
-- Only one build runs per checkout. The panel refuses to start while a
-  command-line build holds `data/pipeline-workspace.lock`.
+- Duplicate work for one region is locked; a different region may run at the
+  same time. Shared combine and validation remain serial. The panel also waits
+  for legacy command-line checkout locks at `data/pipeline-workspace.lock`.
 - If the panel is stopped mid-build, that job shows as `interrupted` next
   time.
 

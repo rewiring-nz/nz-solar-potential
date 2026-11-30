@@ -52,6 +52,19 @@ def test_report_and_logs_share_step_number_and_label():
         assert not (run.run_dir / "run.json").exists()
 
 
+def test_coordinator_owned_skips_do_not_degrade_regional_run():
+    with tempfile.TemporaryDirectory(prefix="quickstart-report-", dir=ROOT) as tmp:
+        run = PipelineRun("test_area", Path(tmp) / "run")
+        for record in run.records:
+            if record["key"] not in {"combine", "terrain", "validate", "preview"}:
+                run.finish(record["number"], "PASS", "complete", 0)
+            else:
+                run.finish(record["number"], "SKIPPED", "coordinator-owned", None)
+                record["coordinator_owned"] = True
+        run._save()
+        assert run.overall == "PASS"
+
+
 def test_run_and_step_durations_are_logged_as_hhmmss():
     import json
 
@@ -223,6 +236,7 @@ def test_no_preview_server_flag_parses_and_validates_in_queue_task():
 
 if __name__ == "__main__":
     for test in (test_area_names_are_path_safe, test_report_and_logs_share_step_number_and_label,
+                 test_coordinator_owned_skips_do_not_degrade_regional_run,
                  test_run_and_step_durations_are_logged_as_hhmmss,
                  test_cloud_pipeline_step_offset_keeps_labels_sequential_after_prechecks,
                  test_failed_step_updates_report, test_fetch_requires_wide_dem_after_fetch_stage,

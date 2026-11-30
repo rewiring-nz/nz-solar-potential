@@ -30,6 +30,35 @@ Keep Markdown guides in persona subdirectories matching the index, with
 point-in-time notes under `docs/ai-agents/archive/`. When code is removed,
 remove its obsolete documentation and diagram paths in the same change;
 consolidate redundant explanations rather than preserving them as history.
+The STAC source-selection adapter, planner, leased raster cache, local mosaic
+preparation, disk forecast and cooperative reservations
+(`src/raster_acquisition_plan.py`, `src/raster_cache.py`,
+`src/raster_source_selection.py`, `src/raster_prepare.py`, `src/raster_disk_plan.py`,
+`src/raster_reservations.py`, `src/raster_provenance.py`) are experimental.
+Live regional fetching can use mapped cache tiles only with an approved plan
+and an active, bound local queue reservation. Local web jobs default to the
+national DSM mapping and use automatic disk estimates, not guaranteed bounds;
+the CLI retains its operator-bounded opt-in. Queue jobs release reservations
+and workspace locks after their recorded process group stops; a subsequent
+submission recovers stopped raster-job locks automatically. Detached
+descendants are not detectable. Automatically estimated mapped web jobs can be
+queued in batches and run sequentially, with per-job admission at launch;
+operator-supplied bounds remain specific to one area per submission. Local web estimates
+snapshot source selections in the geospatial worker; local web jobs pass those
+snapshots to the fetcher for source and footprint revalidation. See
+[pipeline reference](docs/data-maintainers/pipeline-reference.md).
+When national DSM STAC items omit `file:size`, local web estimates obtain
+selected tile sizes by HTTP `HEAD`; missing or invalid lengths block estimation.
+Due metadata rechecks repeat the size lookup (`src/raster_freshness.py`).
+The local dataset catalogue shows native cache tile header rectangles by default from
+the configured cache policy, then `SOLAR_RASTER_CACHE_DIR`, or by default
+`data/raster_cache`. Its header-only display does not verify freshness or
+integrity (`src/map_layer_catalog.py`). At zoom 9 or closer, the local panel
+automatically inspects national DSM tiles in the map viewport, in batches of
+eight and at most 150 per view, using a local metadata index refreshed after
+24 hours or on request (`tools/pipeline_webui/geo_worker.py`). Neither display verifies
+valid-pixel coverage, reserves tiles, enables cache acquisition or changes the
+build's pinned sources.
 
 ## Build and test
 
@@ -43,7 +72,9 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   baked into `shading_factor`, so it needs a full rebuild.
 - `tools/pipeline.py [region]` (also run by `quickstart.sh`): builds one
   region, then emits and combines the map data under `data/`, replacing the
-  current map data. Logs: `data/pipeline_runs/<run-id>/run.log` and
+  current map data. `--workers` manually selects local queue concurrency
+  (default 1); batch workers run `--regional-only` so final combine and
+  validation stay serialised. Logs: `data/pipeline_runs/<run-id>/run.log` and
   `report.md`. Local by default. `--mode cloud` builds and gates on the
   shared VM, then publishes a public developer preview after the user
   approves the cost; defaults in `config.CLOUD_SHARED_BUILD`, preview owner
@@ -147,8 +178,9 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   independently cancellable job per selected region or cell, sequentially in
   its target lane (`JobManager.start_batch`). Cells are materialised separately
   while retaining the whole grid for stable building ownership. Cloud estimates
-  sum per-job allowances. The last job in a multi-area local submission combines
-  existing emitted outputs once without rebuilding geometry/yields.
+  sum per-job allowances. Multi-area local submissions with one selected worker
+  remain FIFO; selecting more workers groups the areas into one parallel batch
+  and combines/validates existing emitted outputs once at the end.
   Grid selection uses the LINZ locality boundary and needs no additional API
   key or downloaded dataset. Selections have nested identities and outputs;
   acquisition timings are per-run in `data/pipeline_runs/` (outline preparation
@@ -156,9 +188,10 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   [web pipeline guide](docs/data-maintainers/web-pipeline.md#use-it).
 - Local pipeline execution uses `src/local_queue.py` and
   `tools/pipeline_queue.py`: loopback coordinator, JSON state and one worker
-  process by default (`--workers` changes the pool size). Tasks in a checkout
-  serialize; concurrent builds need human-managed independent writable
-  workspaces. No GCS/cloud credentials are required for queue operation.
+  process by default (`--workers` changes the pool size). Different regions in
+  one checkout can run concurrently; locks serialize repeated work for the same
+  region, and parallel web batches perform combine/validation once at the end.
+  No GCS/cloud credentials are required for queue operation.
   GCS fleet tasks are not yet migrated. Recovery and locks:
   [pipeline reference](docs/data-maintainers/pipeline-reference.md#local-task-queue).
 - `bash tests/run_all.sh`: all local checks (Python, economics, deprecated
@@ -178,6 +211,10 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   Change producer and consumer together.
 - `config.PV_ASSUMPTIONS` is the one source for PV assumptions shown in the
   UI. Don't hardcode them elsewhere.
+- `config.ACQUISITION_BUFFER_M` is the one source for role-specific building
+  acquisition buffers. Point-cloud, DSM, imagery and reference-imagery tile
+  footprints are derived separately from building outlines; wide-DEM context
+  remains intentionally broad for far-horizon calculations.
 - Scripts, `config.py` and data contracts are the source of truth: link to
   them rather than copying values. Update the matching doc in `docs/` (including
   `docs/researchers/how-a-roof-estimate-is-made.md`, which is maintained by
@@ -275,7 +312,7 @@ figure for the same thing. Code enforces this:
 - **Publish through the deploy gate.** `tools/deploy_from_vm.sh` pulls the
   VM's served set and runs `tools/predeploy_check.py` against the live
   build. `--push` publishes a new version folder to
-  `gs://solar-potential-map-tiles/v<N>/`, keeps the newest three, never
+  `gs://solar-potential-map-tiles/v<N>/`, keeps the newest three and every fifth version (v85, v90, ...), never
   overwrites or prunes the served version, and commits only the
   `site-config.js` switch. `--push-reviewed "<why>"` publishes past a gate
   whose list has been rendered and judged. Roll back by pointing
@@ -414,6 +451,14 @@ figure for the same thing. Code enforces this:
 ### Pipeline
 - Each region builds in its own Python process, because decoded point-cloud
   tiles stay in memory.
+- Pipeline preflight and regional fetching check an approved raster snapshot's
+  digest and structure before locality preparation; fetching revalidates source
+  choices and footprints before raster acquisition (`tools/pipeline.py`,
+  `src/fetch_regions.py`, `src/raster_plan_handoff.py`).
+- The local queue retains its workspace lock and fails the task if its POSIX
+  pipeline process group survives its leader or cannot be checked
+  (`tools/pipeline_queue.py`). Descendants that leave the group are not detected;
+  stop all consumers before manually recovering a retained lock.
 - Layout workers close their DSM and imagery datasets through a multiprocessing
   finalizer before interpreter teardown, avoiding Rasterio callback errors
   during spawned-worker shutdown (`src/build_layout_geojson.py`).
@@ -444,6 +489,10 @@ figure for the same thing. Code enforces this:
   hash and marks every published region stale. `config.PIPELINE_REGION` is
   the deprecated fallback; `config.REGIONS` names still build, with a
   warning. The CLI takes any region id.
+- Web-panel estimates resolve all uncached locality sizes in one worker batch.
+  The worker reuses one council GeoPackage and process for the batch, creating
+  the council export once when missing before falling back to locality WFS;
+  exact outline bounds are retained for raster planning.
 - A region id is its path under `data/regions/` and `data/out/`
   (`src/region_ids.py`): a LINZ NZ Suburbs and Localities area
   `<council>/<town>/<suburb>` (layer `config.LINZ_SUBURBS_LOCALITIES_LAYER`,
@@ -470,9 +519,21 @@ figure for the same thing. Code enforces this:
   (layer version, export id); the cache is reused until the layer version
   changes. Exports are spatial only; the attribute selection runs locally.
   Selections from the GeoPackage and from WFS matched exactly (IDs,
-  properties, geometry) on two Queenstown localities. WFS is the fallback
-  (`SOLAR_OUTLINE_SOURCE=wfs`, or any export failure, recorded in
-  `locality.json` `outline_source`).
+  properties, geometry) on two Queenstown localities. Web build estimates and
+  grid selections read an already-cached council GeoPackage without a network
+  version check; uncached councils fall back to WFS. WFS is also the explicit
+  source with `SOLAR_OUTLINE_SOURCE=wfs`, or the build fallback after an export
+  failure, recorded in `locality.json` `outline_source`. Grid creation prefers
+  the locally cached locality polygon. Raster planning persists public STAC
+  documents under `data/pipeline_web/cache/raster-metadata/` and reuses the
+  cached national DSM asset inventory, so WFS/STAC are not repeated on every
+  estimate. WFS remains a first-use fallback for uncached boundaries and
+  council exports, not the steady-state estimate path.
+- Council exports additionally cache a simplified WGS84 crop polygon. Individual
+  cached outlines for map display come from z13–z16 PMTiles derived by
+  `tools/build_council_render_cache.py`; the GeoPackage remains the source and
+  calculation cache. Render-cache entries are used only while export id, LINZ
+  layer version and source size match (`src/map_layer_catalog.py`).
 - LINZ WFS fetches use WFS 1.0.0 with `typeName` and `maxFeatures`; 2.0.0
   returned empty results.
 - Regional DSM, DEM, LiDAR-index and aerial-photo layers are discovered from
@@ -494,6 +555,145 @@ figure for the same thing. Code enforces this:
 - `data/` is not disposable: it holds tracked labels, benchmark and verdict
   files and trained models beside ignored inputs and build outputs.
   `git clean -fd` keeps ignored files; `rm -rf data` deletes tracked ones.
+- `src/pack_region.py` records derivations when packing or restoring mosaics
+  with verified experimental source sidecars; its DSM is re-encoded and its
+  imagery is a building-area subset, not a native cache tile. Legacy packs
+  stay untracked. Before deleting tracked inputs, `src/publish_region.py`
+  checks the pack records their lineage; remote upload checking is size-based.
+- `src/build_keys.py` and `src/run_stage.py` include verified raster sidecar
+  content identities when present; legacy rasters remain untracked. Layout
+  builds and stages compare tracked inputs before and after execution.
+- `src/raster_prepare.py` can prepare declared batch-plan footprints from
+  their selected assets with verified provenance, including a guarded merge
+  requiring aligned grids and nodata or alpha without independent per-dataset
+  masks. Non-EPSG:2193
+  tiles can be reprojected to an explicit output resolution when they have
+  common nodata and no alpha or per-dataset mask; the native cache is unchanged.
+  It does not run
+  exports fallbacks or reserve disk for a complete build. Its experimental
+  planned preparation requires item bounding boxes to cover each footprint,
+  except explicitly pinned partial imagery with invalid uncovered pixels;
+  that does not prove valid-data coverage. It checks declared native CRS
+  against the tile header, records the header CRS, and requires at least one
+  actual header extent to overlap the requested footprint. Planned reuse
+  verifies existing mosaic content and source metadata, rejects unversioned
+  assets; the admitted live fetcher uses the same preparation boundary.
+- `src/raster_region_plan.py` builds an experimental batch from the regional
+  fetcher's existing bbox, footprint and survey resolvers. The web estimate's
+  geospatial worker uses it with selected surveys and optional explicit
+  mappings. It rejects selected legacy S3 inputs. Mapped plans may be executed
+  by the experimental admitted local queue path.
+- `tools/raster_plan.py` exposes that experimental plan, optional cache
+  inspection and a point-in-time disk forecast using caller-supplied bounds;
+  the forecast does not reserve space. `src/raster_source_selection.py` loads
+  explicit mapping assertions from JSON; standalone planning asserts no default
+  LDS-to-STAC mappings. `tools/national-dsm-mapping.json` supplies the local
+  web panel's default mapping for
+  national DSM layer 122082, linked to its S3 collection by LINZ. The
+  `raster_dsm_layer` survey override selects a raster without replacing the
+  regional survey used to choose reference imagery and point-cloud metadata.
+  The local web panel prefers this raster unless `SOLAR_PREFER_NATIONAL_DSM=0`;
+  elsewhere `SOLAR_PREFER_NATIONAL_DSM=1` opts in. A pinned raster override
+  takes precedence and synthetic areas are unchanged.
+  Published capture geometry is advisory and does not prove valid-pixel coverage.
+- Local web imagery choices are executable, not advisory:
+  `src/imagery_survey_index.py` caches LINZ layer 95677 indefinitely and ranks
+  full coverage, finer resolution, then recency; manual refresh is explicit.
+  `src/imagery_tiles.py` caches per-survey indexes and filters public RGB
+  EPSG:2193 STAC tiles. The estimate pins imagery/index IDs and the native raster
+  plan; reference imagery remains separate. Regional photos use an aligned
+  0.1 m RGBA grid without altering native cache payloads. Under queue admission,
+  `src/fetch_regions.py` preserves replaced or legacy indexed photos in each
+  area's `previous_imagery/`; corrupt provenance blocks replacement.
+- `src/map_layer_catalog.py` separates downloaded public LINZ RGB imagery
+  tiles into a default-visible dark-pink overlay and excludes preserved photos
+  from current regional imagery. `pipeline_raster_preview.js` shows the latest
+  page estimate's selected imagery in light/bright pink for awaiting/downloaded
+  tiles. The panel refreshes local headers on queue transitions and about every
+  15 seconds while a local job runs; header presence is not integrity validation.
+- `src/raster_execution.py` executes an explicit plan inside a cooperative
+  reservation held by its caller, with exports delegated to a callback.
+  The live fetcher uses its mapped-input preparation under the queue reservation.
+- `map_navigation.js` shares map extents through the links between
+  `pipeline.html` and `rooftop-solar.html`, fitting to the destination viewport.
+  The root loopback rooftop map uses local combined outputs by default;
+  `?data=published` retains the configured deployment. Public pages and local
+  release paths keep deployment-pinned data. The helper is a public frontend
+  asset (`tools/site_assets.py`).
+- `src/raster_regional_execution.py` experimentally revalidates an approved
+ snapshot against current regional surveys, mappings and footprints before
+ using that execution boundary and the regional exports fetcher. The caller
+ may supply mappings or reconstruct explicit assertions from the verified
+ snapshot without re-reading mapping files; conflicting assertions fail. The
+ caller must verify approval, supply whole-job bounds and retain the context until
+ all consumers stop; it is not connected to live builds.
+- `src/raster_regional_job.py` experimentally verifies a snapshot digest and
+ runs a supervised command in the same reservation as regional acquisition.
+ Acquisition failure after admission leaves an orphan reservation. Process
+ groups cannot detect escaped descendants, and the caller must supply
+ whole-job bounds and ensure the command consumes the acquired rasters.
+ It is not connected to live builds or the queue.
+- `src/raster_cache.py` re-downloads assets without a nonempty source revision
+  or published checksum instead of assuming unchanged URL and size mean fresh.
+  It reads all bands and masks in bounded windows before committing a download,
+  adding cold-download I/O in exchange for detecting unreadable raster blocks.
+  Inspection classifies logical asset bytes as leased, reclaimable or unmanaged
+  at that instant; it does not reserve space or guarantee later eviction.
+- `src/raster_reservations.py` conservatively reserves a possible re-download
+  for cached assets because cache inspection does not pin them. It can refuse
+  warm-cache jobs that would fit. An orphaned
+  record blocks admission until its consumers are stopped and that record is
+  explicitly recovered with `tools/raster_reservation_recover.py`.
+  Its opt-in cleanup admission rechecks capacity after reclaiming expired
+  partials and unleased entries using bounded caller-supplied queue preferences;
+  it does not reclaim assets for a shortfall on another filesystem. The
+  experimental local queue instead admits without automatic cleanup and fails
+  when capacity is insufficient (`tools/pipeline_queue.py`).
+- `src/raster_job_supervisor.py` experimentally holds an admission while a POSIX
+ process group runs, signals it to stop on interruption, and leaves an orphan
+ record if its consumers may survive.
+  It cannot detect descendants that leave that group and is not wired to builds.
+- `src/raster_cache_config.py` loads experimental per-deployment cache policy;
+  `tools/raster_plan.py --cache-policy` reports effective values and their
+  sources. The experimental admission helper supports best-effort high-water
+  cleanup. The local queue rechecks due mapped STAC plans at admission and
+  refuses changed sources; it does not refresh idle entries in the background.
+  Configuration alone does not enable live cache use or build admission.
+- `SOLAR_RASTER_JOB_BOUNDS` opts approved local queue jobs into
+  experimental cooperative disk admission (`tools/pipeline_queue.py`).
+  Its cache policy must explicitly set the maximum and free-space reserve.
+  The local queue takes an exclusive reservation within the configured cache
+  registry; other cooperating reservations in that registry cannot overlap.
+  Operator bounds are not enforced caps; the task releases its reservation
+  and workspace lock when its process group has stopped. Automatic stale-lock
+  recovery cannot detect detached descendants and refuses incomplete or active ownership.
+  Mapped jobs also need per-role processing choices and explicit reviewed
+  mappings. Operator-bounded web jobs are submitted one area at a time;
+  automatically estimated jobs can be queued in batches. See
+  [the admission procedure](docs/data-maintainers/pipeline-reference.md#experimental-local-queue-admission).
+- Local web estimates inspect the cache using the configured policy or display
+  default. `SOLAR_RASTER_SOURCE_MAPPINGS` overrides the default national
+  mapping. Mapped execution requires queue admission with operator bounds or
+  automatic web estimates.
+- `src/fetch_regions.py` reuses each area's first successful survey selection
+  across its raster and point-cloud passes. It derives role-specific acquisition
+  footprints from building outlines using `config.ACQUISITION_BUFFER_M`; it does
+  not verify reused legacy regional rasters against that selection.
+  Export-tile and multi-part merges use Rasterio's disk-backed merge, requiring
+  Rasterio 1.4+.
+  For surveys without legacy S3 fields it builds a per-area export-fallback
+  plan, checks its footprints and uses its layer IDs. Local web jobs instead
+  retain the estimated batch and reject source or footprint drift before raster
+  acquisition. Admitted mapped jobs use the shared cache while fallbacks retain
+  their existing export paths.
+  `tools/pipeline.py` pins its preflight-selected source layers and point-cloud
+  metadata for subsequent processes; layer bounding extents are revalidated. Local
+  queue tasks retain source overrides and the approved plan path and digest
+  independently of the claiming worker's environment; unrelated environment
+  variables such as `LINZ_API_KEY` are not copied into tasks.
+- `src/surveys.py` tests layer bounding extents, not verified valid-pixel or
+  capture-area coverage. A matching extent can include areas with no survey
+  data; review source coverage before relying on an automatic selection.
 - Published data is a version folder in the tiles bucket; the site on
   GitHub Pages reads it through `site-config.js` (`dataBase`,
   `dataVersion`).
@@ -580,8 +780,11 @@ figure for the same thing. Code enforces this:
   `horizon_beam_pct` (near field to 300 m) are for display only.
 - The methodology explorer ("How this map is made", `methodology.js`) is
   written from the code by `src/methodology.py` into `methodology.json`:
-  steps, then parts, each with five tabs (how it works, why this way, try
-  instead, where it fails, change it). Where it fails lists open roofs from
+  steps, then parts, each with five sections (how it works, why this way,
+  try instead, where it fails, change it). The page shows them as three
+  tabs: How it works (with why), Known problems (where it fails), For
+  developers (try instead, change it, the data layers); old `#how=` tab
+  names still open the right tab. Where it fails lists open roofs from
   `data/roof_cases.json` picked by words in their defect (`tools/cases.py`
   rewrites the file when it saves), GitHub labels (open counts fetched live)
   and known limits; "Show on map" opens a roof through the address index
@@ -639,6 +842,14 @@ figure for the same thing. Code enforces this:
   size). Cells built before the groups existed have no `mg`, and the total
   says to zoom in.
   The map's battery price is `BATTERY_DEFAULTS.cost_per_kwh` ($900/kWh).
+- Each price has its own yearly change, shown and edited under the price on
+  the card (`bill_tool.js` `btPriceChanges`; `econ.peak_change_pct`,
+  `offpeak_change_pct`, `peak_sell_change_pct`, `offpeak_sell_change_pct`,
+  % a year, negative falls). One left unset follows the general setting
+  (`elec_inflation_pct` up, `export_decline_pct` down). `btReturns` grows the
+  first year's power not bought and export income by the share of each earned
+  at peak hours (`btRun` `split`). The daily charge has no change: it is the
+  same with and without solar, so it never enters a saving.
 - `wholesale.html` (script `wholesale.js`) shows historic wholesale prices
   at FKN0331 (Frankton), CML0331 (Cromwell) and BEN2201 (Benmore): averages
   over sunlight hours (sun above a flat horizon, pvlib), peak (`economics.js`
@@ -686,6 +897,13 @@ figure for the same thing. Code enforces this:
   It is rendered a frame at a time
   (`maplibregl.setNow`, `map.redraw`, WebCodecs H.264, `mp4-muxer` loaded
   from unpkg on demand), and every frame waits for its map tiles.
+- Individual panel economics prices every roof in the loaded building tiles,
+  not only those on screen (`priceRoof`, `econPreload` in
+  `rooftop-solar.html`): on-screen roofs at once, the rest in the background
+  from zoom 15, nearest the centre first, kept while the pricing inputs
+  stand. A roof panned into view already has its colours (measured in
+  Fernhill at zoom 18.5: 280 of 288 loaded roofs priced within 250 ms, 14 on
+  screen; all 15 roofs entering after a one-screen pan already priced).
 - Advanced > Edit panels (`panel_editor.js`) hand-edits one roof's panels
   in the browser: click empty roof to add a panel (snapped to the face's
   grid, or laid portrait down the slope on an empty face), click or
@@ -694,7 +912,14 @@ figure for the same thing. Code enforces this:
   centre and `sh` from the nearest build panels on that face (else the
   face's `sh`), so `generation.js` prices it like any other. Edits are kept
   per roof until the page reloads and stay on the card while that roof is
-  open; nothing is written back to the build.
+  open; nothing is written back to the build. Each edited panel carries its
+  own kWh a year (`window.__panelKwh`, the per-panel sum of `genFromPanels`)
+  and its place in the sunniest-first order, so Individual panel economics
+  colours it like any other panel, and the preview of a panel about to be
+  placed takes the colour it would have. The card's System size slider stays
+  on an edited roof: it sizes the edited set, sunniest first
+  (`PanelEditor.setSize`; panels taken off are parked and come back when it
+  is raised).
 - The map's right-click menu (long-press on touch, `context_menu.js`) offers
   Remove panels from this face (every panel whose centre is on the face under
   the pointer, a face being the facets of one tilt/direction bin), Remove
@@ -727,6 +952,15 @@ figure for the same thing. Code enforces this:
   wall and panel fragment below it is shaded, as is any face turned from the
   sun. `tests/test_sun_shadows.js` checks shadow lengths, building-on-building
   shade, hill shade through the level edge and the solstice sun altitude.
+- Phone layout (under 700 px wide, `rooftop-solar.html`): search across the
+  top, the Heat Map / Panel Layout switch, panel density and More along the
+  bottom, and the roof card as a bottom sheet resting at peek (address, kW,
+  MWh/yr and the card's own saving figure), half or full height. The map
+  moves so the selected roof stays above the sheet. More holds the corner
+  buttons and the disclaimer; Edit panels and Export video are not offered.
+  Controls are 42 px or more and text fields 16 px (iOS zooms the page on
+  focus below that). The assumptions and report dialogs live in
+  `.dashboard-stack`, so a phone hides its children, never the stack.
 - The selection spotlight (the dimming around a selected building) fades
   out while every selected building is off screen and returns when one is
   back in view (`focusBox` in `rooftop-solar.html`).
@@ -735,7 +969,10 @@ figure for the same thing. Code enforces this:
   is panels above solar-analysis building outlines above the heat map. Build
   data catalogue layers toggle independently and support feature-attribute
   queries. `rooftop-solar.html` retains the simple map's analysis modes;
-  `preview.html` redirects to it.
+  `preview.html` redirects to it. Source and derived catalogue entries are
+  grouped by function, not by region or run; one layer can combine several
+  regional files. The source inventory includes council/build regions,
+  building outlines, LiDAR, DSM, aerial/reference imagery and the 8 m DEM.
   The shared facet style encodes aspect as hue and slope as saturation, with a
   compass legend in both catalogue-based layers and the rooftop map.
 

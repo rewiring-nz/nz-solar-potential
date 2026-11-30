@@ -108,7 +108,7 @@ class App:
             self.data, E.linz_size_lookup(api_key_fn),
             grid_lookup=lambda region, linz_id, grid_size: GP.grid_cells(
                 region, linz_id, self.api_key(), self.http_get, grid_size),
-            api_key_fn=self.api_key, cloud=self.cloud)
+            api_key_fn=self.api_key, cloud=self.cloud, web_native_default=True)
         self.jobs = jobs or JobManager(self.data, self.root, python,
                                        cloud_builder=C.cloud_command,
                                        cloud_env=lambda: C.cloud_env(self.cloud))
@@ -369,17 +369,33 @@ class WebHandler(RangeHandler):
             region = (query.get("region") or [""])[0]
             linz_id = (query.get("linz_id") or [""])[0]
             grid_size = (query.get("grid_size") or ["4"])[0]
-            return 200, GP.grid_cells(region, linz_id, app.api_key(), app.http_get, grid_size)
+            return 200, GP.grid_cells(region, linz_id, app.api_key(), app.http_get,
+                                      grid_size, app.data)
         if head == "estimate":
             if method == "POST" and len(parts) == 1:
                 estimate_id = app.estimates.start(
                     body.get("regions"), body.get("target", "local"),
                     selection=body.get("selection"),
                     include_imagery=body.get("include_imagery", True),
-                    paid_referee=body.get("paid_referee", False))
+                    paid_referee=body.get("paid_referee", False),
+                    existing_raster_policy=body.get("existing_raster_policy", "reuse_valid"),
+                    imagery_choices=body.get("imagery_choices"))
                 return 202, {"estimate_id": estimate_id, "status": "pending"}
             if method == "GET" and len(parts) == 2:
                 return 200, app.estimates.get(parts[1])
+        if parts == ["raster-preview"] and method == "POST":
+            preview_id = app.estimates.start_dsm_preview(body.get("estimate_ids"))
+            return 202, {"estimate_id": preview_id, "status": "pending"}
+        if parts == ["imagery-preview"] and method == "POST":
+            preview_id = app.estimates.start_imagery_preview(
+                body.get("estimate_ids"), body.get("refresh", False))
+            return 202, {"estimate_id": preview_id, "status": "pending"}
+        if parts == ["dsm-view"] and method == "POST":
+            preview_id = app.estimates.start_dsm_view(body.get("bbox"), body.get("refresh", False),
+                                                      body.get("offset", 0))
+            return 202, {"estimate_id": preview_id, "status": "pending"}
+        if head == "dsm-view" and len(parts) == 2 and method == "GET":
+            return 200, app.estimates.get_dsm_view(parts[1])
         if head == "queue" and method == "GET" and len(parts) == 1:
             return 200, {"lanes": app.jobs.queue()}
         if parts == ["cloud", "status"] and method == "GET":
@@ -442,8 +458,13 @@ class WebHandler(RangeHandler):
                         if any(covers(s, r["region"]) for s in staging)]
                 if busy:
                     raise HttpError(409, f"{busy[0]} is being staged; queue it once staging finishes")
+            workers = body.get("workers", 1)
+            if type(workers) is not int or not 1 <= workers <= 32:
+                raise HttpError(400, "workers must be between 1 and 32")
+            if target != "local" and workers != 1:
+                raise HttpError(400, "concurrent workers are available for local builds only")
             job_ids = self.app.jobs.start_batch(
-                record, paid_referee=paid,
+                record, paid_referee=paid, workers=workers,
                 cloud_cost_acknowledged=(target == "local"
                                          or body.get("cloud_cost_acknowledged") is True))
         RC.invalidate()

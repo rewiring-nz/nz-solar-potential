@@ -13,10 +13,11 @@ outlines' own suburb_locality, town_city and territorial_authority fields.
 
 Cache, under data/sources/linz/layer-<layer>/<council-slug>/:
 
-  building_outlines.gpkg  the export's GeoPackage, EPSG:2193.
-  manifest.json           layer, layer version and its publish time, crop
-                          feature, export id, download time and feature
-                          count: what the outlines came from.
+  building_outlines.gpkg       the export's GeoPackage, EPSG:2193.
+  council_boundary.geojson     simplified WGS84 crop polygon for map display.
+  manifest.json                layer, layer version and its publish time, crop
+                               feature, export id, download time and feature
+                               count: what the outlines came from.
 
 A cached council is reused while LINZ still publishes the same layer version;
 when the version changes it is exported again. If the version cannot be
@@ -48,6 +49,7 @@ CRS = "EPSG:2193"
 SOURCES_DIR = Path(__file__).resolve().parent.parent / "data" / "sources" / "linz"
 GPKG_NAME = "building_outlines.gpkg"
 MANIFEST_NAME = "manifest.json"
+BOUNDARY_NAME = "council_boundary.geojson"
 POLL_SECONDS = 5
 EXPORT_TIMEOUT_S = 30 * 60
 
@@ -67,6 +69,18 @@ def read_manifest(territorial_authority: str,
     return json.loads(p.read_text()) if p.exists() else None
 
 
+def cached_council_geopackage(territorial_authority: str,
+                              layer: int = BUILDING_OUTLINES_LAYER) -> Path | None:
+    """An existing council export, without checking or refreshing it over the network."""
+    path = cache_dir(territorial_authority, layer) / GPKG_NAME
+    manifest = read_manifest(territorial_authority, layer)
+    if not path.is_file() or not isinstance(manifest, dict):
+        return None
+    if manifest.get("layer") not in (None, layer):
+        return None
+    return path
+
+
 def _get(session: requests.Session, url: str, **kw) -> requests.Response:
     resp = session.get(url, timeout=kw.pop("timeout", 60), **kw)
     resp.raise_for_status()
@@ -77,13 +91,39 @@ def crop_feature_url(session: requests.Session, territorial_authority: str) -> s
     """The crop feature for a council name, matched exactly, then by slug."""
     feats = _get(session, f"{API}/exports/croplayers/{TA_CROP_LAYER}/cropfeatures/").json()
     wanted = territorial_authority.strip()
-    for f in feats:
-        if f.get("name", "").strip().casefold() == wanted.casefold():
-            return f["url"]
-    for f in feats:
-        if _slug(f.get("name", "")) == _slug(wanted):
-            return f["url"]
+    for feature in feats:
+        if feature.get("name", "").strip().casefold() == wanted.casefold():
+            return feature["url"]
+    for feature in feats:
+        if _slug(feature.get("name", "")) == _slug(wanted):
+            return feature["url"]
     raise LookupError(f"LINZ has no territorial-authority crop feature named {wanted!r}")
+
+
+def cache_council_boundary(session: requests.Session, crop_url: str, out_dir: Path) -> Path:
+    """Cache the WGS84 territorial-authority crop shape at map-display precision."""
+    from shapely.geometry import mapping, shape
+
+    crop = _get(session, crop_url).json()
+    geometry = crop.get("geometry")
+    if not isinstance(geometry, dict) or geometry.get("type") not in {"Polygon", "MultiPolygon"}:
+        raise RuntimeError("LINZ crop feature has no polygon geometry")
+    simplified = shape(geometry).simplify(0.001, preserve_topology=True)
+    if simplified.is_empty or not simplified.is_valid:
+        raise RuntimeError("LINZ crop geometry cannot be simplified")
+    feature = {
+        "type": "Feature",
+        "id": crop.get("id"),
+        "properties": {"name": crop.get("name"), "source_layer": TA_CROP_LAYER},
+        "geometry": mapping(simplified),
+    }
+    path = out_dir / BOUNDARY_NAME
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps({"type": "FeatureCollection", "features": [feature]},
+                              separators=(",", ":")), encoding="utf-8")
+    tmp.replace(path)
+    return path
 
 
 def layer_version(session: requests.Session, layer: int) -> dict:
@@ -172,6 +212,15 @@ def council_geopackage(api_key: str, territorial_authority: str, refresh: bool =
                 f"using cached {territorial_authority} outlines")
             return gpkg
         if current["id"] == manifest.get("layer_version"):
+            boundary = out_dir / BOUNDARY_NAME
+            crop_url = manifest.get("crop_feature")
+            if crop_url and not boundary.is_file():
+                try:
+                    cache_council_boundary(session, crop_url, out_dir)
+                    log(f"  cached {territorial_authority} council boundary")
+                except (requests.RequestException, RuntimeError, TypeError, ValueError):
+                    log(f"  council boundary unavailable for {territorial_authority}; "
+                        "the map will use the GeoPackage extent")
             return gpkg
         log(f"  LINZ layer {layer} is now version {current['id']} "
             f"(cached {manifest.get('layer_version')}); exporting {territorial_authority} again")
@@ -195,6 +244,12 @@ def council_geopackage(api_key: str, territorial_authority: str, refresh: bool =
     tmp = out_dir / (MANIFEST_NAME + ".tmp")
     tmp.write_text(json.dumps(record, indent=1))
     tmp.replace(out_dir / MANIFEST_NAME)
+    (out_dir / BOUNDARY_NAME).unlink(missing_ok=True)
+    try:
+        cache_council_boundary(session, crop_url, out_dir)
+    except (requests.RequestException, RuntimeError, TypeError, ValueError):
+        log(f"  council boundary unavailable for {territorial_authority}; "
+            "the map will use the GeoPackage extent")
     log(f"  cached {record['features']:,} outlines in {gpkg}")
     return gpkg
 

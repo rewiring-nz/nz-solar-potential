@@ -13,6 +13,7 @@ const job = {
   current_region: "christchurch-city/christchurch/christchurch-central",
   progress: 0.42, progress_known: true, elapsed_s: 1080, eta_s: 1500,
   last_activity_at: 195,
+  approved: { estimate_totals: { buildings: 420, download_gb: 1.25, disk_gb: 3.5 } },
 };
 let html = P.renderProgress(job, 200);
 assert.match(html, /value="42"/);
@@ -65,6 +66,8 @@ html = P.renderQueueCard(job, true, true);
 assert.match(html, /^<details class="qrow running" data-qjob="abc">/);
 assert.match(P.renderQueueCard(job, true, true, 200, true), /data-qjob="abc" open>/);
 assert.match(html, /<summary[^]*data-running="true">Cancel[^]*<\/summary>/);
+assert.match(html, /420 buildings · 1\.3 GB download · 3\.5 GB disk/);
+assert.match(P.renderQueueCard({ ...job, status: "queued" }, false, true), /Queued · 1\.3 GB/);
 assert.equal(P.queueSummary(job), "42% · 25 min left");
 assert.equal(P.queueSummary({ ...job, status: "queued", queue_position: 2, estimated_total_s: 720 }), "Queued #2 · ≈ 12 min");
 assert.equal(P.queueSummary({ ...job, status: "failed" }), "Failed · 18 min");

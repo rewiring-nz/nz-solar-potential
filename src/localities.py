@@ -24,10 +24,10 @@ Preparing a region writes into data/regions/<id>/:
       WFS is the fallback when the export cannot be used, and the only
       source with SOLAR_OUTLINE_SOURCE=wfs. Both give the same selection.
   locality.json  the LINZ attributes, the outline source and its LINZ layer
-      version, and the region's WGS84 bbox: the
-      buildings' extent plus OUTLINE_PAD_M. The locality polygon is not
-      used for the bbox -- rural localities reach far into empty land, and
-      imagery is fetched for the whole bbox (~0.35 GB/km2 at 0.1 m).
+      version, the region's survey/discovery bbox, and role-specific buffered
+      acquisition footprints. Rural locality boundaries are not used: building
+      outlines are dissolved and buffered in NZTM, then converted to WGS84
+      tile-selection bboxes.
 
 No building-count ceiling is applied to locality regions.
 
@@ -52,7 +52,7 @@ REGIONS_DIR = DATA_DIR / "regions"
 WFS_URL = "https://data.linz.govt.nz/services;key={key}/wfs"
 LOCALITY_FILE = "locality.json"
 NO_TOWN = "no-town"
-OUTLINE_PAD_M = 150.0
+OUTLINE_PAD_M = config.OUTLINE_BBOX_BUFFER_M
 MAX_FEATURES = 200_000
 IMAGERY_GB_PER_KM2 = 0.35   # 0.1 m urban aerial imagery, src/fetch_regions.py
 LOCALITY_FIELDS = ("id", "name", "name_ascii", "additional_name", "type",
@@ -216,6 +216,35 @@ def _feature_collection(feats: list[dict]) -> dict:
             "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:EPSG::2193"}}}
 
 
+def _outlines_from_paths(props: dict, paths: list[Path], sources: list[dict]) -> tuple[dict, dict]:
+    from src import linz_exports
+    tas = territorial_authorities(props)
+    where = linz_exports.outline_where(props["name"], props.get("major_name"), tas)
+    feats = linz_exports.read_outlines(paths, where, layer=config.LINZ_BUILDING_OUTLINES_LAYER)
+    return _feature_collection(feats), {"method": "council-geopackage", "councils": sources}
+
+
+def outlines_from_cached_councils(props: dict) -> tuple[dict, dict] | None:
+    """Read all matching council exports already present, without network access."""
+    from src import linz_exports
+    tas = territorial_authorities(props)
+    if not tas:
+        return None
+    paths, sources = [], []
+    for ta in tas:
+        path = linz_exports.cached_council_geopackage(
+            ta, layer=config.LINZ_BUILDING_OUTLINES_LAYER)
+        if path is None:
+            return None
+        paths.append(path)
+        manifest = linz_exports.read_manifest(ta, config.LINZ_BUILDING_OUTLINES_LAYER) or {}
+        sources.append({k: manifest.get(k) for k in (
+            "territorial_authority", "layer_version", "layer_published_at",
+            "export_id", "downloaded_utc")})
+    result = _outlines_from_paths(props, paths, sources)
+    return result if result[0]["features"] else None
+
+
 def outlines_from_councils(api_key: str, props: dict, refresh: bool = False,
                            log=None) -> tuple[dict, dict]:
     """Outlines selected from the cached per-council GeoPackages
@@ -234,9 +263,7 @@ def outlines_from_councils(api_key: str, props: dict, refresh: bool = False,
         sources.append({k: manifest.get(k) for k in (
             "territorial_authority", "layer_version", "layer_published_at",
             "export_id", "downloaded_utc")})
-    where = linz_exports.outline_where(props["name"], props.get("major_name"), tas)
-    feats = linz_exports.read_outlines(paths, where, layer=config.LINZ_BUILDING_OUTLINES_LAYER)
-    return _feature_collection(feats), {"method": "council-geopackage", "councils": sources}
+    return _outlines_from_paths(props, paths, sources)
 
 
 def outline_source() -> str:
@@ -327,6 +354,8 @@ def prepare(region: str, api_key: str, refresh: bool = False) -> dict:
             raise LookupError(f"LINZ locality {props['name']} (id {props['id']}) has no "
                               "building outlines; choose another area")
         bbox = outlines_bbox_wgs84(outlines)
+        from src.acquisition_geometry import footprints_by_role
+        role_footprints = footprints_by_role(outlines)
         record = {
             "region": region,
             "source": {"layer": config.LINZ_SUBURBS_LOCALITIES_LAYER,
@@ -339,7 +368,12 @@ def prepare(region: str, api_key: str, refresh: bool = False) -> dict:
             "bbox": bbox,
             "bbox_note": f"WGS84 extent of the buildings plus {OUTLINE_PAD_M:g} m",
             "bbox_km2": round(bbox_km2(bbox), 2),
-            "imagery_gb_estimate": round(imagery_gb_estimate(bbox), 1),
+            # Keep the old field as a compatibility alias for pre-role consumers.
+            "acquisition_footprints": role_footprints["dsm"],
+            "acquisition_footprints_by_role": role_footprints,
+            "imagery_gb_estimate": round(
+                sum(bbox_km2(footprint) for footprint in role_footprints["imagery"])
+                * IMAGERY_GB_PER_KM2, 1),
             "prepared_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         }
         out_dir.mkdir(parents=True, exist_ok=True)

@@ -13,6 +13,7 @@ truncated .laz behind for laspy to choke on later.
 Usage: python src/fetch_pointcloud_regions.py [region ...]  (default: all)
 """
 
+import fcntl
 import os
 import sys
 from pathlib import Path
@@ -47,15 +48,9 @@ def area_bbox_wgs84(name):
 
 def area_footprints_wgs84(name):
     """Disjoint buffered building footprints for a selection, else its bbox."""
-    import json
-    from src.region_build import area_paths
     bbox = area_bbox_wgs84(name)
-    locality = area_paths(name)["dir"] / "locality.json"
-    try:
-        footprints = json.loads(locality.read_text()).get("acquisition_footprints")
-    except (OSError, ValueError, AttributeError):
-        footprints = None
-    return footprints or [bbox]
+    from src.fetch_regions import acquisition_footprints
+    return acquisition_footprints(name, bbox, role="pointcloud")
 
 
 def tiles_for_bbox_wgs84(bbox, api_key, layer_id):
@@ -82,7 +77,21 @@ def download_tile(filename, store=None, retries=4):
         forget_packed(filename)
     if dest.exists() or copc_variant.exists():
         return "exists"
-    part = dest.with_suffix(".part")
+    POINTCLOUD_DIR.mkdir(parents=True, exist_ok=True)
+    lock_path = POINTCLOUD_DIR / f".{filename}.lock"
+    lock = lock_path.open("a+b")
+    with lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        if dest.exists() or copc_variant.exists():
+            return "exists"
+        part = POINTCLOUD_DIR / f".{filename}.{os.getpid()}.part"
+        try:
+            return _download_tile(filename, store, retries, dest, part)
+        finally:
+            part.unlink(missing_ok=True)
+
+
+def _download_tile(filename, store, retries, dest, part):
     for attempt in range(retries):
         try:
             from src.dataset_timing import transfer
@@ -108,7 +117,7 @@ def download_tile(filename, store=None, retries=4):
             time.sleep(10 * (attempt + 1))
 
 
-def main(region_names=None):
+def main(region_names=None, *, selections=None):
     """region_names lets fetch_regions call this directly, so setting up a new
     region pulls its point cloud automatically instead of relying on someone
     remembering a second script."""
@@ -127,8 +136,12 @@ def main(region_names=None):
     # properties of the selected LINZ survey, not project-wide defaults.
     all_tiles = {}
     for name in region_names:
-        bbox = area_bbox_wgs84(name)
-        sv = survey_for(bbox, name)
+        selection = selections.get(name) if selections is not None else None
+        if selection is None:
+            bbox = area_bbox_wgs84(name)
+            sv = survey_for(bbox, name)
+        else:
+            sv = selection["survey"]
         store = sv.get("pointcloud_bulk_url")
         if not store:
             print(f"{name}: survey {sv.get('name')} publishes no point cloud "
@@ -141,7 +154,13 @@ def main(region_names=None):
         if not year or not layer_id:
             raise RuntimeError(
                 f"{name}: LINZ metadata lacks a verified point-cloud year or tile index")
-        tiles = sorted({tile for footprint in area_footprints_wgs84(name)
+        if selection is None:
+            footprints = area_footprints_wgs84(name)
+        elif isinstance(selection["footprints"], dict):
+            footprints = selection["footprints"].get("pointcloud", [selection["bbox"]])
+        else:
+            footprints = selection["footprints"]
+        tiles = sorted({tile for footprint in footprints
                         for tile in tiles_for_bbox_wgs84(footprint, api_key, layer_id)})
         print(f"{name}: {len(tiles)} tiles from {store.rsplit('/', 1)[-1]} ({year})")
         names = [tilename_to_filename(t, year) for t in tiles]

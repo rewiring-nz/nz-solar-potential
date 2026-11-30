@@ -1,5 +1,53 @@
 # Backlog
 
+The Build data and rooftop-solar page links now retain the geographic map
+extent in both directions. Root loopback rooftop maps read the latest combined
+local outputs rather than the published bucket; `?data=published` remains
+available, and public/immutable-release data selection is unchanged. Local
+single-area builds still replace the current combined contract with that area.
+
+Local map imagery now has separate pink legend overlays for selected tiles
+awaiting transfer, selected tiles downloaded locally, and all downloaded native
+imagery tiles. Regional imagery footprints also use pink; preserved prior
+photos are excluded. Queue transitions and periodic running-job checks refresh
+local headers automatically. Selection is the latest estimate in the page;
+downloaded extents persist across reloads through the disk catalogue. Header
+presence does not assert integrity, freshness or valid-pixel coverage.
+
+Local web imagery now uses a single-select per-area survey choice, preselecting
+full coverage, finer resolution, then more recent capture. The choice is pinned
+through estimates, jobs and native tile acquisition; it is not an advisory
+preview. LINZ's national survey index (95677) and spatial tile indexes are
+cached indefinitely, with explicit national index refresh. Public RGB S3 tiles
+share the DSM cache, and regional photos use an aligned 0.1 m RGBA grid.
+Reference imagery remains separate; partial coverage warns and keeps uncovered
+pixels invalid. Replaced or legacy indexed imagery is preserved under
+`previous_imagery/`. Offline selection/pinning/acquisition tests and a tiny real
+Christchurch tile download/crop validate this slice of #63; no full solar build
+or performance benchmark is claimed.
+
+The local map shows cached native raster headers by default and automatically
+inspects national DSM tiles by viewport against a refreshable metadata index.
+The overlay is metadata-only, bounded and does not select build sources or
+reserve tiles; it is not proof of valid-pixel coverage.
+
+Local web builds now prefer the experimental national DSM native cache, with
+automatic disk estimates and sequential multi-area queue submissions.
+The queue releases stopped mapped jobs and recovers stopped stale raster locks;
+existing unprovenanced DSM mosaics are preserved and block the new path.
+National DSM web estimates now obtain missing STAC tile sizes from HTTP
+headers before admission, preventing a known-size tile from overrunning the
+default unknown-size transfer allowance.
+
+Completed the opt-in local DSM-cache slice of #63: approved plans select
+verified LINZ national DSM tiles, share validated native payloads across areas,
+and prepare provenance-tracked regional mosaics. Offline tests cover cold and
+warm reuse, grid and mask preservation, admission, corruption, and leased-input
+protection. Operator-bounded jobs remain experimental; process-group checks
+cannot detect detached descendants. Production
+queue lifecycle, source selection, benchmarking and broader UI/eviction work
+continue in #71, #72, #73 and #74; no real-world savings are claimed.
+
 Completed: 3D ground tiles left roofs standing where two regions overlap. Each
 region's ground raster pressed only the buildings its deduplicated outline
 list owns, and the tiles read the first region with a height at each cell,
@@ -1010,6 +1058,134 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     `src/face_regions.py` and the ledger import it; added to
     `requirements.txt`. The lock still lacks it (and torch): freeze both
     from the VM's venv.
+- **Every face where panels fit takes them (29 Nov, ba71b956).** A face
+  under `SUN_SIDE_ABS` (65% of the best sun at the site) took no panels;
+  it is now laid out like the rest of the shady side, ranked after every
+  sunny-side panel, so the density slider reaches it last (owner: "panels
+  should go on any side of the roof where they will fit"). The second pass
+  (sunny side empty: use the next-best side) counts only sunny-side panels.
+  Layout A/B on 200 roofs each in pilot and kelvin_heights (`~/shadyab`):
+  panels 14,744 -> 15,416 and 8,399 -> 8,808, all gains on shady faces; the
+  sunny-side count unchanged on 387 of 395 roofs; 66 roofs gain, 1 loses
+  one panel. Raw layout output ranks a shady panel before a sunny one on
+  30 roofs (19 + 5 before the change); the build's rerank stage is meant to
+  put the shady side last, checked on B4's built layouts.
+  Open: on Auto the map shows every panel on a non-home and a home's best
+  28 (`withinSize`), so shady panels show by default there; the layouts do
+  not ship the `shady_side` flag to the tiles.
+- **Candidate B4 gate result (29 Nov).** B3 plus the change above plus the
+  reading-frame drawing shift, four areas (77 min). Gate PASSED against live
+  v89: zeroed 0, big drops 0, panels 1,324,796 -> 1,332,026 (+0.5%), 10 case
+  roofs changed. Built layouts: on 41 of 3,310 roofs a sunny-side panel
+  ranks after a shady one; on all 41 its array yields less per panel than
+  every shady panel ahead of it, so the order is still sunniest first by
+  output (the rerank bands shady panels with small arrays and orders that
+  band by mean yield). Before/after of six roofs that gained:
+  `docs/review/shady_faces_29nov.jpg` (homes draw them outlined: reached by
+  the slider, not shown on Auto).
+- **v90 live (29 Nov, be2ccd5b on main).** B4 published: 35 regions,
+  1,332,026 panels, 759.4 GWh. v87 pruned; v88 and v89 kept for rollback.
+- **v89 live (29 Nov).** v88 with the reading-frame drawing shift only (pilot
+  re-emitted); gate against v88: no panel changes.
+
+- **Drawing shift of readings traced on the survey-year photo (29 Nov, 435b5341).**
+  Owner's B3 notes (r08, r09, r14, r25, r30): outlines and lines "not
+  aligned with clearly where the rooftop is". #4750959 (pilot) was drawn by
+  its paid reading's slide (-0.75, -0.75) while its measured lean is
+  (1.3, 0.1) at sharpness 6.2: about 2 m west of the roof; at the lean it
+  sits on it. The readers trace on the region photo, which in pilot is the
+  reference photo (both names link to one file), so the slide is tracing
+  error, not lean. Rule: a reading traced on the region photo takes the
+  measured lean where that photo is the reference; the roof-line reader
+  traces on the map's tiles and keeps its slide (`drawing_shifts`,
+  `tests/test_reading_shift_frame.py`). Moves 270 pilot roofs by more than
+  0.5 m, none elsewhere. Measured on the 207 with faces: mean photo
+  gradient under the drawn face edges (map tiles, 0.05 m) higher on 144,
+  lower on 56, median x1.44 (a random 1.5 m offset gives x0.55); own lean
+  126 / 51, borrowed 18 / 5. Not the cause of #5370954 (frankton_arm, lean
+  measured short on a hillside building): open.
+- **B3's drops traced, and the owner's blind picks (29 Nov).** The 56
+  flagged roofs laid out again on the VM with each B switch removed in turn
+  (`~/dropab`): identical panels in every arm, so none of
+  `SOLAR_POINT_MERGE_LOOSE`, `SOLAR_ROOF_EDGE=survey`, `SOLAR_POINT_GAP_SEAMS`
+  makes the drops. With the point roof off they total 2,916 panels against
+  2,361 (v85 4,056); with v85's photo-model readings back, unchanged. So
+  the drops come from the point roof leading and the readings that changed
+  since v85. Owner's picks on 30 roofs, blind
+  (`data/blind_check/owner_B3_28nov.json`): outline B3 12 / v85 8 / same 8;
+  lines 12 / 7 / 9; obstructions 16 / 4 / 7; panels 15 / 4 / 9. On the 18
+  largest drops panels B3 11, v85 2. The 2 zeroed: v85 better on lines on
+  both. Agent's calls on 2 roofs: agreed on #4741658, not #5372656. Faces
+  overlapping in plan by over 1 m2 in the four areas: v85 303 roofs, B3 14
+  (`~/ov_B3.json`). Published as v88 past the gate on these picks.
+  Owner's notes to work on: panels on balconies (r03, r07, r18), panels on
+  the shady side when the sunny side fits (r15, r21, r25), doubled or
+  overlapping lines (r12, r15, r17, r22), missed obstructions (r10, r12,
+  r13). r17 (#4735154) and r18 (#4735276): "a great example of a very
+  terrible roof we should get right".
+
+- **Candidate B3 gate result (28 Nov).** B2's switches plus gap seams
+  (`SOLAR_POINT_MERGE_LOOSE=1 SOLAR_ROOF_EDGE=survey
+  SOLAR_POINT_GAP_SEAMS=1`, acdaabd4), four Queenstown areas, `--force`
+  (81 min). Gate FAILED, not published: zeroed 2 (B2: 4; #4751092 and
+  #4722654 now take panels), big drops 54 (B2: 57), panels 1,325,054 ->
+  1,324,796, vanished 0, newly withheld 2 (#4741658, #5372656, both
+  `low_confidence`), 52 of 72 case roofs changed. Largest drops unchanged
+  from B1/B2 (#4729407 414 -> 183, #4725986 391 -> 210): gap seams do not
+  touch the obstruction and edge stages where B2's drops were.
+  - #5372656: B3 reads hip roof, pergola and deck as one 36 deg face; v85
+    put 5 panels on the pergola. Neither is right; withholding it is the
+    lesser fault.
+  - #4741658: on the VM the selected reading gives 2 faces (45 deg north,
+    44 deg south) with large obstruction marks and no panels; v85 had 9.
+    Laid out on this Mac with the same switches it gives 5 faces and 6
+    panels, with the surveyed and the fitted edge alike, so the Mac and the
+    VM inputs differ for this roof (selected faces or obstructions). Not
+    found yet which.
+  - Blind page for the owner (v85 | B3, 30 roofs: the 2 zeroed, the 18
+    largest drops, 10 changed reported roofs drawn at random, seed 41; one
+    pick per aspect; key `data/preview/cases/review_B3_key.json`, render
+    set `~/droptool3` on the VM):
+    https://claude.ai/artifact/JY85ZXXStNVgcgbhmC4bLA. Agent's calls
+    recorded first on 2 roofs only (#4741658 v85, #5372656 B3).
+    The owner's picks decide whether the B line replaces v85.
+
+- **Gap seams in the point reading (28 Nov, `SOLAR_POINT_GAP_SEAMS`, off).**
+  Traced from B2's zeroed #4751092 (11 panels on v85, 0 on B2): the point
+  reading grows four planes, one a 59 deg strip of 92 returns, but a band of
+  unlabelled returns (gutter, eave) keeps it from being a kNN neighbour of
+  the 3 deg deck beside it (3 pairs), so no seam is made and the deck takes
+  the strip. The build's plane check then finds 21% of that face's returns
+  on one plane, drops it, refills the area as one 39 deg face, and nothing
+  fits. Rule (`src/point_roof.py` `boundary_pairs`): planes of 14 returns or
+  more with under 10 direct pairs also pair each return with the other
+  plane's nearest within `SOLAR_POINT_GAP_SEAM_M` (1.2 m; 0.8 m found no
+  seam on this roof). #4751092: 3 faces -> 4 (the strip 27.5 m2, the mirror
+  of the 26.9 m2 face opposite), 0 -> 9 panels. Blind on the drawn roofs, B
+  switches on, both arms re-read with one code version (174 of 195: the
+  Cromwell, Hawea, Kingston and Wanaka inputs are not on the Mac): line F
+  0.675 -> 0.687, lines right 103 -> 109, face IoU 0.661 -> 0.665, outline
+  0.914 -> 0.915, faces right 51 -> 51; per roof, line F better on 20 and
+  worse on 10 (sign p 0.10), face IoU 12 and 8. Panel drops over 15% on
+  #4726050 (774 -> 694), #4735316 (312 -> 254), #4735249 (184 -> 151, its
+  line F up). Next: renders of the 40 changed roofs, then into the next
+  B candidate on the VM. Editing `point_roof.py` restamps every stored
+  reading. #5372656 (B2's other plain zeroed roof) is a different fault:
+  one 109 m2 reading on the build's 73 m2 footprint; not traced yet.
+- **Roof edge: each side fitted on its own, not kept (28 Nov).** On the 100
+  reference roofs the edge costs most of all: drawn lines in, drawn edge 77
+  right, the build's edge (`best_edge`) 55; real reader, drawn edge 29,
+  build's edge 18. The edge failures are near misses (85-95% of the edge
+  within 0.5 m against the 95% needed): the slid survey outline is rigid.
+  `line_graph.fit_sides` moves each side along its normal onto the edge
+  map's crest (`tools/experiments/edge_probe.py`, edges right of 100):
+  drawn lines 74 -> 84; real reader 54 -> 48, and at every reach (0.3-1 m)
+  and margin (0.05-0.3) tried, as many roofs lost as gained (best: 2 and 1).
+  The reader's edge map has crests at gutters and wall lines a side jumps
+  to. Off (`SOLAR_EDGE_SIDES`, not wired into the build). Untested: the
+  LiDAR height step as the edge to fit, which needs LiDAR channels not
+  aligned to the drawing (`tools/align_lidar_channels.py` slides them onto
+  the label, so a test on those would be flattered).
 
 - **Candidate B2 gate result (25 Nov).** B1's switches plus the strip rule
   (3 m slope limit, quarter-of-roof share; 83e8be5d), four Queenstown areas.

@@ -10,6 +10,21 @@
     if (s < 5400) return Math.round(s / 60) + " min";
     return (s / 3600).toFixed(1) + " h";
   };
+  const fmtGb = (g) => {
+    if (!Number.isFinite(g)) return null;
+    return g < 1 ? Math.round(g * 1000) + " MB" : g.toFixed(1) + " GB";
+  };
+  const estimateSummary = (job) => {
+    const totals = job.approved && job.approved.estimate_totals;
+    if (!totals) return "";
+    const parts = [];
+    if (Number.isFinite(totals.buildings)) parts.push(Number(totals.buildings).toLocaleString() + " buildings");
+    const download = fmtGb(totals.download_gb);
+    const disk = fmtGb(totals.disk_gb);
+    if (download) parts.push(download + " download");
+    if (disk) parts.push(disk + " disk");
+    return parts.join(" · ");
+  };
   function regionTitle(region) {
     const parts = String(region).split("/");
     const grid = /^grid-/.test(parts[parts.length - 1]);
@@ -106,15 +121,21 @@
   function renderQueueCard(job, active, writable, now, open) {
     const done = terminal(job);
     const when = done ? finishedLabel(job) : "";
+    const estimate = estimateSummary(job);
+    const download = job.approved && job.approved.estimate_totals &&
+      fmtGb(job.approved.estimate_totals.download_gb);
+    const summary = done ? (job.elapsed_s != null ? fmtDur(job.elapsed_s) : "") : queueSummary(job);
     const cost = job.approved && job.approved.cloud_cost_nzd && job.approved.cloud_cost_nzd !== "0" ?
       "Approved estimate: up to NZD " + esc(job.approved.cloud_cost_nzd) : "";
     const preview = safeLink(job.preview_url) ||
       (job.status === "succeeded" && (job.target || "local") === "local" ? "/rooftop-solar.html" : null);
     const targetName = job.target || "local";
+    const batchNote = job.batch_size > 1
+      ? `<span class="muted"> · batch ${esc((job.run_index || 0) + 1)} of ${esc(job.batch_size)}</span>` : "";
     return `<details class="qrow ${esc(job.status)}" data-qjob="${esc(job.job_id)}"${open ? " open" : ""}>
       <summary title="${esc(jobTitle(job))}">
         <span class="qname">${esc(jobTitle(job))}</span>
-        <span class="qsum">${esc(done ? (job.elapsed_s != null ? fmtDur(job.elapsed_s) : "") : queueSummary(job))}</span>
+        <span class="qsum">${esc(summary + (download && !done ? " · " + download : ""))}</span>
         ${when ? `<span class="qsum" title="${esc(job.finished || job.created)}">${esc(when)}</span>` : ""}
         ${targetName !== "local" ? `<span class="pill ${esc(targetName)}">${esc(targetName)}</span>` : ""}
         <span class="pill ${esc(job.status)}">${esc(job.status)}</span>
@@ -123,8 +144,10 @@
       </summary>
       <div class="qbody">
       <h3 class="job-area-titles">${renderAreaTitles(job)}</h3>
-      <div class="muted job-id">${esc(targetName)} · ${esc(job.job_id)}</div>
-      ${renderProgress(job, now)}${cost ? `<div class="muted">${cost}</div>` : ""}
+      <div class="muted job-id">${esc(targetName)}${batchNote} · ${esc(job.job_id)}</div>
+      ${renderProgress(job, now)}
+      ${estimate ? `<div class="muted">${esc(estimate)}</div>` : ""}
+      ${cost ? `<div class="muted">${cost}</div>` : ""}
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
       <div class="links">
         <button class="job-title small" data-job="${esc(job.job_id)}">${done && job.status !== "succeeded" ? "View error / log" : "Details / log"}</button>

@@ -56,7 +56,9 @@ if command -v node >/dev/null 2>&1; then
     run "$t (js)"           node tests/test_$t.mjs
   done
   run "map layer legend (js)" node tests/test_map_layers.js
+  run "map page navigation (js)" node tests/test_map_navigation.js
   run "pipeline progress (js)" node tests/test_pipeline_progress.js
+  run "pipeline raster preview (js)" node tests/test_pipeline_raster_preview.js
   run "pipeline area tree (js)" node tests/test_pipeline_tree.js
   run "address search (js)" node tests/test_address_search.js
   run "sun shadows (js)" node tests/test_sun_shadows.js
@@ -67,6 +69,7 @@ run "deprecated APIs"       $PY tests/test_no_deprecations.py
 run "imports and arity"     $PY tests/test_imports_and_arity.py
 run "cloud profiles"        $PY tests/test_cloud_profiles.py
 run "cloud preview publishing" $PY tests/test_publish_preview.py
+run "version pruning keeps milestones" $PY tests/test_publish_prune.py
 run "static documentation"  $PY tests/test_render_docs.py
 run "canonical map links"   $PY tests/test_canonical_map_links.py
 run "ridge snap"            $PY tests/test_ridge_snap.py
@@ -77,6 +80,7 @@ run "roof levels"           $PY tests/test_roof_levels.py
 run "small obstructions"    $PY tests/test_small_obstructions.py
 run "geometry stages"       $PY tests/test_geometry_stage.py
 run "image lean"            $PY tests/test_register_imagery.py
+run "reading drawing frame" $PY tests/test_reading_shift_frame.py
 run "demolished buildings"  $PY tests/test_demolished.py
 run "money groups"          $PY tests/test_money_groups.py
 run "identical roofs, outline fit" $PY tests/test_repeat_roofs.py
@@ -116,6 +120,28 @@ run "national area catalogue" $PY tests/test_list_areas.py
 run "blind review scoring"  $PY tests/test_score_review.py
 run "roof benchmark fetch"  $PY tests/test_roof_benchmark.py
 run "LERC raster dependencies" $PY tests/test_s3_rasters.py
+run "acquisition geometry" $PY -m unittest tests.test_acquisition_geometry
+run "raster acquisition planning" $PY -m unittest tests.test_raster_acquisition_plan
+run "raster metadata freshness" $PY -m unittest tests.test_raster_freshness
+run "raster source selection" $PY -m unittest tests.test_raster_source_selection
+run "imagery survey index" $PY -m unittest tests.test_imagery_survey_index
+run "indexed native imagery" $PY -m unittest tests.test_imagery_tiles
+run "raster job handoff"   $PY -m unittest tests.test_raster_plan_handoff
+run "raster region planning" $PY -m unittest tests.test_raster_region_plan
+run "raster planning CLI" $PY -m unittest tests.test_raster_plan_cli
+run "regional fetch selection" $PY -m unittest tests.test_fetch_region_selection
+run "regional raster merge" $PY -m unittest tests.test_fetch_raster_merge
+run "survey run pinning" $PY -m unittest tests.test_survey_run_pinning
+run "raster cached preparation" $PY -m unittest tests.test_raster_prepare
+run "regional raster execution" $PY -m unittest tests.test_raster_regional_execution
+run "packed raster provenance" $PY -m unittest tests.test_pack_raster_provenance
+run "raster build invalidation" $PY -m unittest tests.test_raster_invalidation
+run "raster cache"          $PY -m unittest tests.test_raster_cache
+run "raster cache configuration" $PY -m unittest tests.test_raster_cache_config
+run "national DSM map preview" $PY -m unittest tests.test_national_dsm_preview
+run "raster disk forecast"  $PY -m unittest tests.test_raster_disk_plan
+run "raster disk reservations" $PY -m unittest tests.test_raster_reservations
+run "raster job supervision" $PY -m unittest tests.test_raster_job_supervisor
 run "quickstart map preview" $PY tests/test_quickstart_map.py
 run "shared build plan"     $PY tests/test_build_plan.py
 run "pipeline web panel data" $PY tests/test_pipeline_web_data.py

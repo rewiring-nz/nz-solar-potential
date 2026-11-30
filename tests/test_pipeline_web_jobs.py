@@ -25,13 +25,23 @@ from pathlib import Path
 data, region = Path(sys.argv[1]), sys.argv[2]
 if os.environ.get("SOLAR_SURVEY_OVERRIDES"):
     print("SURVEY_OVERRIDES=" + os.environ["SOLAR_SURVEY_OVERRIDES"], flush=True)
+if os.environ.get("SOLAR_SURVEY_OVERRIDES_B64"):
+    print("ENCODED_SURVEY_OVERRIDES_PRESENT", flush=True)
+if os.environ.get("SOLAR_RASTER_PLAN_JOB"):
+    job = json.loads(Path(os.environ["SOLAR_RASTER_PLAN_JOB"]).read_text())
+    print("APPROVED_RASTER_PLAN=" + json.dumps(job["raster_plan"]), flush=True)
 run = data / "pipeline_runs" / ("run-" + region.replace("/", "_"))
 run.mkdir(parents=True, exist_ok=True)
+starts = data / "parallel-starts"
+starts.mkdir(exist_ok=True)
+(starts / region.replace("/", "_")).write_text(str(time.monotonic()))
 print("PIPELINE_RUN_DIR=" + str(run), flush=True)
 def status(overall, s):
     (run / "status.json").write_text(json.dumps({"overall": overall, "area": region,
         "steps": [{"key": "a", "status": s, "seconds": 1}, {"key": "b", "status": "PENDING"}]}))
 status("RUNNING", "PASS")
+if region.startswith("parallel"):
+    time.sleep(0.8)
 if region == "slow":
     def stop(*_):
         print("interrupted cleanly", flush=True)
@@ -65,6 +75,10 @@ def _manager(tmp: Path, grace: float = 5.0) -> JobManager:
         data, ROOT, sys.executable,
         command_builder=lambda py, region, paid: [py, str(tmp / "fake.py"), str(data), region],
         combine_builder=lambda py, regions: [py, str(tmp / "combine.py"), *regions],
+        validate_builder=lambda py, region, data: [py, str(tmp / "combine.py"), "validated", region],
+        terrain_builder=lambda py, regions, destination: [py, "-c",
+            "from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)",
+            str(destination)],
         cancel_grace_s=grace, lock_poll_s=0.05)
 
 
@@ -105,14 +119,58 @@ def test_regions_run_in_order_failures_continue_and_combine_runs():
         assert later["status"] == "succeeded" and later["started"] >= job["finished"]
 
 
-def test_single_region_success_needs_no_extra_combine():
+def test_parallel_batch_uses_selected_workers_and_combines_once():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _manager(Path(tmp))
+        commands = []
+        original = m.command_builder
+        m.command_builder = lambda *args: commands.append(original(*args)) or commands[-1]
+        ids = m.start_batch(_estimate("parallel-a", "parallel-b", "parallel-c"), workers=2)
+        assert len(ids) == 1
+        job = _wait(m, ids[0])
+        assert job["workers"] == 2 and job["status"] == "succeeded"
+        assert [run["status"] for run in job["runs"]] == ["succeeded", "succeeded", "succeeded"]
+        assert all("--regional-only" in command for command in commands)
+        assert job["final_combine"]["status"] == "succeeded"
+        starts = sorted(float(path.read_text())
+                        for path in (m.data / "parallel-starts").iterdir())
+        assert starts[1] - starts[0] < 0.5 and starts[2] - starts[0] >= 0.6
+
+        aggregate = m.load(ids[0])
+        aggregate["status"] = "running"
+        for index, run in enumerate(aggregate["runs"]):
+            run["status"] = "running" if index < 2 else "queued"
+        m._save(aggregate)
+        with m.lock:
+            m.lanes["local"].active = ids[0]
+            m.lanes["local"].queue = []
+        items = m.queue()["local"]["work_items"]
+        assert [item["status"] for item in items] == ["running", "running", "queued"]
+        assert len(items) == 3 and all(item["target"] == "local" for item in items)
+
+
+def test_grid_batch_final_job_combines_all_submitted_cells():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        cells = [f"district/town/area/grid-{i:016x}" for i in range(1, 4)]
+        jobs = [_wait(m, job_id) for job_id in m.start_batch(_estimate(*cells))]
+        assert all(job["status"] == "succeeded" for job in jobs)
+        assert jobs[-1]["final_combine"]["regions"] == cells
+
+
+def test_single_region_success_is_combined_by_coordinator():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        commands = []
+        original = m.command_builder
+        m.command_builder = lambda *args: commands.append(original(*args)) or commands[-1]
         est = _estimate("a")
         est["options"]["paid_referee"] = True
         job = _wait(m, m.start(est, paid_referee=True))
         assert job["status"] == "succeeded" and job["progress"] == 1.0 and job["eta_s"] == 0
-        assert job["final_combine"]["status"] == "not needed"
+        assert job["final_combine"]["status"] == "succeeded"
+        assert job["final_combine"]["regions"] == ["a"]
+        assert "--regional-only" in commands[0]
         assert job["paid_referee"] is True and job["approved"]["paid_referee_usd_upper"] == 1.0
 
 
@@ -133,11 +191,62 @@ def test_source_choice_is_pinned_to_job_and_command():
         estimate["regions"][0]["source_layers"] = {
             "dsm_layer": 123194, "imagery_layer": 123118,
         }
-        job = _wait(m, m.start(estimate))
+        with patch.dict(os.environ, {"SOLAR_SURVEY_OVERRIDES_B64": "c3RhbGU="}):
+            job = _wait(m, m.start(estimate))
         assert job["include_imagery"] is False
         assert "--no-imagery" in commands[0]
         assert job["survey_overrides"]["a"] == estimate["regions"][0]["source_layers"]
         assert '"dsm_layer": 123194' in m.log(job["job_id"])["text"]
+        assert "ENCODED_SURVEY_OVERRIDES_PRESENT" not in m.log(job["job_id"])["text"]
+
+
+def test_approved_raster_batch_is_passed_to_each_local_job():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        from src.raster_acquisition_plan import plan_batch
+        from src.raster_plan_handoff import plan_digest
+        from src.raster_source_selection import survey_requests
+
+        m = _manager(Path(tmp))
+        estimate = _estimate("a", "b")
+        footprints = [[168, -45, 168.1, -44.9]]
+        selected = {region: survey_requests(region, footprints,
+                    {"elevation": "lidar", "dsm_layer": layer}, mappings=[])
+                    for region, layer in (("a", 101), ("b", 102))}
+        plan = {"regions": [{"region": region, "footprints_wgs84": footprints,
+                             "inputs": selected[region]["inputs"]} for region in ("a", "b")],
+                "batch": plan_batch([request for selection in selected.values()
+                                     for request in selection["requests"]])}
+        estimate["raster_plan"] = plan
+        with patch.dict(os.environ, {"SOLAR_RASTER_PLAN_JOB": "/inherited/stale"}):
+            ids = m.start_batch(estimate)
+            for job_id, region in zip(ids, ("a", "b")):
+                job = _wait(m, job_id)
+                assert job["status"] == "succeeded"
+                assert [entry["region"] for entry in job["raster_plan"]["regions"]] == [region]
+                assert [entry["region"] for entry in job["raster_plan"]["batch"]["inputs"]] == [region]
+                assert job["raster_plan_sha256"] == plan_digest(job["raster_plan"])
+                assert "APPROVED_RASTER_PLAN=" in m.log(job_id)["text"]
+            assert len(plan["regions"]) == len(plan["batch"]["inputs"]) == 2
+            unplanned = _wait(m, m.start(_estimate("c")))
+            assert unplanned["status"] == "succeeded"
+            assert "APPROVED_RASTER_PLAN=" not in m.log(unplanned["job_id"])["text"]
+
+
+def test_invalid_approved_raster_plan_is_not_silently_discarded():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        estimate = _estimate("a")
+        estimate["regions"][0]["raster_sources"] = []
+        for plan in (None, {"regions": []},
+                     {"regions": [{"region": "a"}, {"region": "a"}]},
+                     {"regions": [None]}):
+            estimate["raster_plan"] = plan
+            try:
+                m.start(estimate)
+            except JobError as exc:
+                assert exc.status == 409
+            else:
+                raise AssertionError("invalid raster plan was accepted")
 
 
 def test_job_environment_overrides_preserve_parent_environment():
@@ -397,8 +506,12 @@ def test_queue_and_detail_share_progress_and_recent_outcomes():
 
 if __name__ == "__main__":
     for test in (test_regions_run_in_order_failures_continue_and_combine_runs,
-                 test_single_region_success_needs_no_extra_combine,
+                 test_parallel_batch_uses_selected_workers_and_combines_once,
+                 test_grid_batch_final_job_combines_all_submitted_cells,
+                 test_single_region_success_is_combined_by_coordinator,
                  test_source_choice_is_pinned_to_job_and_command,
+                 test_approved_raster_batch_is_passed_to_each_local_job,
+                 test_invalid_approved_raster_plan_is_not_silently_discarded,
                  test_job_environment_overrides_preserve_parent_environment,
                  test_cancel_sends_sigint_and_skips_the_rest,
                  test_workspace_lock_makes_local_jobs_wait_and_stale_jobs_recover,

@@ -207,6 +207,16 @@ STEPS = [
 STEP = {step["key"]: step["number"] for step in STEPS}
 
 
+@contextlib.contextmanager
+def _shared_map_output_lock():
+    """Serialise map-wide combine/terrain writes across independently queued regions."""
+    import fcntl
+    DATA.mkdir(parents=True, exist_ok=True)
+    with (DATA / "pipeline-map-output.lock").open("a+b") as lock:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
+        yield
+
+
 def _safe_area(area: str) -> str:
     """Return a path-safe region id, or raise before using it in a path.
 
@@ -330,12 +340,13 @@ class PipelineRun:
 
     def _save(self) -> None:
         failed = [s for s in self.records if s["status"] == "FAIL"]
-        degraded = [s for s in self.records if s["status"] in {"DEGRADED", "SKIPPED", "INTERRUPTED"}]
+        degraded = [s for s in self.records if s["status"] in {"DEGRADED", "SKIPPED", "INTERRUPTED"}
+                    and not s.get("coordinator_owned")]
         if failed:
             self.overall = "FAIL"
         elif degraded:
             self.overall = "DEGRADED"
-        elif all(s["status"] == "PASS" for s in self.records):
+        elif all(s["status"] == "PASS" or s.get("coordinator_owned") for s in self.records):
             self.overall = "PASS"
         self._write_report()
 
@@ -349,12 +360,13 @@ class PipelineRun:
                 outputs=_md(s["outputs"]), status=_md(s["status"]),
                 timing=_md(timing), comment=_md(s.get("comment", ""))))
         failed = [s for s in self.records if s["status"] == "FAIL"]
-        degraded = [s for s in self.records if s["status"] in {"DEGRADED", "SKIPPED", "INTERRUPTED"}]
+        degraded = [s for s in self.records if s["status"] in {"DEGRADED", "SKIPPED", "INTERRUPTED"}
+                    and not s.get("coordinator_owned")]
         if failed:
             self.overall = "FAIL"
         elif degraded:
             self.overall = "DEGRADED"
-        elif all(s["status"] == "PASS" for s in self.records):
+        elif all(s["status"] == "PASS" or s.get("coordinator_owned") for s in self.records):
             self.overall = "PASS"
         content = [
             f"# Pipeline run: {self.area}",
@@ -531,9 +543,19 @@ def _key_available() -> bool:
     return bool(_linz_key_value())
 
 
-def _preflight(area: str, py: Path) -> tuple[bool, str, dict[str, Any]]:
+def _preflight(area: str, py: Path, *,
+               admission_options: dict[str, bool] | None = None) -> tuple[bool, str, dict[str, Any]]:
     if not py.is_file() or not os.access(py, os.X_OK):
         return False, f"Selected Python executable is unavailable: {py}", {"name": area}
+    from src.raster_plan_handoff import RasterPlanError, optional_approved_raster_plan
+    try:
+        if admission_options is None:
+            optional_approved_raster_plan(os.environ, [area])
+        else:
+            from src.raster_job_admission import approved_build_plan
+            approved_build_plan(os.environ, region=area, workspace=ROOT, **admission_options)
+    except (RasterPlanError, ValueError, OSError) as exc:
+        return False, str(exc), {"name": area}
     raster_probe = subprocess.run(
         [str(py), "-c", (
             "import sys\n"
@@ -603,7 +625,7 @@ def _preflight(area: str, py: Path) -> tuple[bool, str, dict[str, Any]]:
         if survey.get("pointcloud_bulk_url") and not survey.get("lidar_tile_index_layer"):
             raise ValueError("a point-cloud bulk store is configured without a tile-index layer")
         survey_meta = {k: survey.get(k) for k in (
-            "name", "dsm_layer", "dem_layer", "imagery_layer",
+            "name", "dsm_layer", "raster_dsm_layer", "dem_layer", "imagery_layer",
             "reference_imagery_layer", "lidar_tile_index_layer",
             "pointcloud_bulk_url", "pointcloud_tile_year")}
     except Exception as exc:
@@ -1821,6 +1843,8 @@ def _argument_parser(default_area: str) -> argparse.ArgumentParser:
                         help="start the local preview server but do not open a browser tab")
     parser.add_argument("--no-preview-server", action="store_true",
                         help="do not start a preview server at the end (tools/pipeline_web.py serves the map)")
+    parser.add_argument("--regional-only", action="store_true",
+                        help="emit only this region; a batch coordinator owns combine, terrain and validation")
     parser.add_argument("--no-imagery", dest="include_imagery", action="store_false",
                         default=True,
                         help="skip aerial imagery acquisition and image-dependent build steps")
@@ -1839,7 +1863,7 @@ def _argument_parser(default_area: str) -> argparse.ArgumentParser:
         help="stop and ask before continuing past a failed review gate; by default a failed "
              "gate on a developer preview logs a warning and continues")
     parser.add_argument("--workers", type=int, default=1,
-                        help="local queue worker processes (default: 1); tasks in one checkout serialize")
+                        help="local queue worker processes (default: 1); different regions can run concurrently")
     parser.add_argument("--queue-dir",
                         help="persistent local queue directory (default: a new data/pipeline_queues/<id>)")
     return parser
@@ -2064,19 +2088,32 @@ def main() -> int:
     return run_local(args, area, ROOT)
 
 
+def _pin_survey_for_run(env: dict[str, str], area: str, survey_layers: dict) -> dict:
+    """Pass the preflight selection to each stage without losing other area pins."""
+    from src.surveys import environment_overrides
+    overrides = environment_overrides(env)
+    overrides[area] = {key: value for key, value in survey_layers.items() if key != "name"}
+    env.pop("SOLAR_SURVEY_OVERRIDES_B64", None)
+    env["SOLAR_SURVEY_OVERRIDES"] = json.dumps(overrides)
+    return overrides
+
+
 def _run_local(args: argparse.Namespace, area: str) -> int:
     py = _python_executable(args.python)
     run_id = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     RUNS.mkdir(parents=True, exist_ok=True)
-    run_dir = RUNS / run_id
-    # Timestamp collisions are rare but should never overwrite evidence.
-    suffix = 1
-    while run_dir.exists():
-        run_dir = RUNS / f"{run_id}-{suffix:02d}"
-        suffix += 1
     if args.step_offset < 0:
         raise ValueError("--step-offset cannot be negative")
-    run = PipelineRun(area, run_dir, step_offset=args.step_offset)
+    # Exclusive mkdir is the collision check. Existence checks race when a
+    # parallel batch launches two regions in the same second.
+    suffix = 0
+    while True:
+        run_dir = RUNS / (run_id if suffix == 0 else f"{run_id}-{suffix:02d}")
+        try:
+            run = PipelineRun(area, run_dir, step_offset=args.step_offset)
+            break
+        except FileExistsError:
+            suffix += 1
     with contextlib.suppress(ValueError):
         print(f"PIPELINE_RUN_DIR={run_dir.relative_to(ROOT)}", flush=True)
     area_dir = DATA / "regions" / area
@@ -2092,7 +2129,19 @@ def _run_local(args: argparse.Namespace, area: str) -> int:
     terrain_stage_dir = region_out_root / f".terrain-{run_id}"
 
     run.begin(1)
-    ok, details, area_meta = _preflight(area, py)
+    if os.environ.get("SOLAR_RASTER_ACTIVE_ADMISSION"):
+        from src.raster_reservations import DiskReservationError
+        try:
+            ok, details, area_meta = _preflight(
+                area, py, admission_options={
+                    "include_imagery": args.include_imagery,
+                    "paid_referee": bool(getattr(args, "paid_referee", False)),
+                    "no_preview_server": bool(getattr(args, "no_preview_server", False)),
+                })
+        except DiskReservationError as exc:
+            ok, details, area_meta = False, str(exc), {"name": area}
+    else:
+        ok, details, area_meta = _preflight(area, py)
     run.metadata.update(area_meta)
     try:
         acquisitions = json.loads(acquisition_path.read_text(encoding="utf-8")).get("acquisitions", [])
@@ -2125,6 +2174,7 @@ def _run_local(args: argparse.Namespace, area: str) -> int:
     env["PYTHONUNBUFFERED"] = "1"
     env["SOLAR_INCLUDE_IMAGERY"] = "1" if args.include_imagery else "0"
     survey_layers = area_meta.get("survey_layers") or {}
+    run.metadata["survey_overrides"] = _pin_survey_for_run(env, area, survey_layers)
     env["SOLAR_DISABLE_POINTCLOUD"] = (
         "0" if survey_layers.get("pointcloud_bulk_url") else "1")
     if not args.include_imagery:
@@ -2175,6 +2225,13 @@ def _run_local(args: argparse.Namespace, area: str) -> int:
     failed_at: int | None = None
     for step in STEPS:
         key, number = step["key"], step["number"]
+        if getattr(args, "regional_only", False) and key in {"combine", "terrain", "validate", "preview"}:
+            run.begin(number)
+            run.finish(number, "SKIPPED",
+                       "Regional-only run; the batch coordinator owns shared map output and validation.", None)
+            run.records[number - 1]["coordinator_owned"] = True
+            run._save()
+            continue
         if key not in commands:
             continue
         command = commands[key]
@@ -2238,7 +2295,10 @@ def _run_local(args: argparse.Namespace, area: str) -> int:
 
         assert command is not None
         try:
-            code, output = run.run_command(number, command, env=env)
+            output_lock = _shared_map_output_lock() if key in {"combine", "terrain"} \
+                else contextlib.nullcontext()
+            with output_lock:
+                code, output = run.run_command(number, command, env=env)
         except KeyboardInterrupt:
             raise
         if key == "fetch" and code == 0:
@@ -2353,16 +2413,17 @@ def _run_local(args: argparse.Namespace, area: str) -> int:
                         json.dumps({"type": "FeatureCollection", "features": []}), encoding="utf-8")
                 run.finish(number, "PASS", f"Combined region into map data at {map_data.relative_to(ROOT)}.", 0)
             elif key == "terrain":
-                terrain_tiles = list(terrain_stage_dir.rglob("*.png"))
-                if terrain_dir.exists():
-                    shutil.rmtree(terrain_dir)
-                os.replace(terrain_stage_dir, terrain_dir)
+                with _shared_map_output_lock():
+                    terrain_tiles = list(terrain_stage_dir.rglob("*.png"))
+                    if terrain_dir.exists():
+                        shutil.rmtree(terrain_dir)
+                    os.replace(terrain_stage_dir, terrain_dir)
                 run.finish(number, "PASS" if terrain_tiles else "DEGRADED",
                            f"Wrote {len(terrain_tiles)} 3D terrain tiles." if terrain_tiles else "Terrain metadata exists but no DSM tiles were emitted; 3D view is unavailable.", 0)
             else:
                 run.finish(number, "PASS", f"Command succeeded; verified non-empty {expected.relative_to(ROOT)}{feature_note}.", 0)
 
-    if failed_at is None:
+    if failed_at is None and not getattr(args, "regional_only", False):
         validator = [str(py), "tools/validate_quickstart_map.py",
                      "--region-out", str(region_out), "--map-data", str(map_data)]
         number = STEP["validate"]
@@ -2377,7 +2438,9 @@ def _run_local(args: argparse.Namespace, area: str) -> int:
         else:
             run.finish(number, "PASS", output.strip() or "Map contract validated.", 0)
 
-    if failed_at is None and getattr(args, "no_preview_server", False):
+    if failed_at is None and getattr(args, "regional_only", False):
+        pass
+    elif failed_at is None and getattr(args, "no_preview_server", False):
         run.begin(STEP["preview"])
         run.finish(STEP["preview"], "PASS",
                    "Preview server not started (--no-preview-server); the map is served by tools/pipeline_web.py.", 0)

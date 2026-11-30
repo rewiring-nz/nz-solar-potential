@@ -773,15 +773,15 @@ def _build_one_at(building_id, nudge_m):
                 _rel_skipped = _rel_skipped or not away_from_sun(model, f["slope_deg"], f["aspect_deg"], 0.0)
                 if not away_from_sun(model, f["slope_deg"], f["aspect_deg"], 0.0):
                     _rel_area += f["geometry"].area
-                    if SHADY_SIDE_PANELS:
-                        # the shady side is laid out too, last in the fill
-                        # order: see SHADY_SIDE_PANELS
-                        panels = fit_panels_on_facet(f, obstructions=obstructions,
-                                                     sibling_facets=siblings,
-                                                     fold_keepouts=_keepouts,
-                                                     frame=_frame)
-                        for pnl in panels:
-                            pnl["shady_side"] = True
+                if SHADY_SIDE_PANELS:
+                    # the shady side is laid out too, last in the fill
+                    # order, however little sun it gets: see SHADY_SIDE_PANELS
+                    panels = fit_panels_on_facet(f, obstructions=obstructions,
+                                                 sibling_facets=siblings,
+                                                 fold_keepouts=_keepouts,
+                                                 frame=_frame)
+                    for pnl in panels:
+                        pnl["shady_side"] = True
             else:
                 panels = fit_panels_on_facet(f, obstructions=obstructions,
                                              sibling_facets=siblings,
@@ -836,8 +836,10 @@ def _build_one_at(building_id, nudge_m):
             # gable is about half and half; a sunny row of 11 on a narrow
             # face (4735330) is an install, and its shady side stays bare.
             # SOLAR_SUN_SIDE_MIN_SHARE=0 reruns only when the roof is empty.
-            _held = sum(pf["facet"]["geometry"].area for pf in per_facet if pf["panels"])
-            _held_n = sum(len(pf["panels"]) for pf in per_facet)
+            # only sunny-side panels count: the shady side always holds some
+            _sunny = [[p for p in pf["panels"] if not p.get("shady_side")] for pf in per_facet]
+            _held = sum(pf["facet"]["geometry"].area for pf, s in zip(per_facet, _sunny) if s)
+            _held_n = sum(len(s) for s in _sunny)
             if _held == 0 or (_held_n < SUN_SIDE_MIN_PANELS
                               and _held < SUN_SIDE_MIN_SHARE * (_held + _rel_area)):
                 _sunniest = 0.0
@@ -941,7 +943,13 @@ SUN_SIDE_SECTOR_DEG = 112.5   # off north: east-south-east through west-south-we
 # onto the shady side only once that is full. On the test street (21 Nov) 9 of
 # the owner's 12 "panels should go here" spots were on bare faces of 19 to 55
 # m2 at 30 to 34 degrees facing south-east or south-west, 950 to 1,120
-# kWh/m2 a year. Below SUN_SIDE_ABS a face still takes none.
+# kWh/m2 a year. A face below SUN_SIDE_ABS is laid out the same way: every
+# face where panels fit takes them, and the density slider decides how far
+# down the fill order the map shows, so a lower density keeps panels on the
+# sunny side and a higher one reaches every side (owner, 29 Nov: "panels
+# should go on any side of the roof where they will fit"). The array rules
+# (enforce_arrays, drop_scraps) apply to these faces as to any other.
+# SUN_SIDE_ABS still decides which faces can be a roof's sunny side.
 # SOLAR_SHADY_SIDE_PANELS=0: the shady side stays bare.
 SHADY_SIDE_PANELS = os.environ.get("SOLAR_SHADY_SIDE_PANELS", "1") != "0"
 SUN_SIDE_MIN_FACE_M2 = 10.0   # a face this small does not make a roof's sunny side
@@ -1146,6 +1154,8 @@ def _yield_inputs(facet, shading_factor):
 
 def main(area="pilot", jobs=None, limit=0, dry_run=False):
     preflight("build_layout_geojson", area)
+    from src.build_keys import raster_inputs
+    raster_identity = raster_inputs(area)
     paths = area_paths(area)
     gdf = gpd.read_file(paths["outlines"])
     ids = [int(b) for b in gdf["building_id"].tolist()]
@@ -1303,6 +1313,8 @@ def main(area="pilot", jobs=None, limit=0, dry_run=False):
     geojson = {"type": "FeatureCollection", "yield_model": yield_code_hash(),
                "features": features}
     out_path = paths["panel_layouts"]
+    from src.build_keys import forget_keys
+    forget_keys(area)
     out_path.write_text(json.dumps(geojson))
     # What every building in this file was built from (src/build_keys.py), so
     # the next incremental build rebuilds exactly the ones whose reading,
@@ -1310,7 +1322,7 @@ def main(area="pilot", jobs=None, limit=0, dry_run=False):
     # did not build the region.
     if not limit:
         from src.build_keys import record_keys
-        record_keys(area, ids, replace=True)
+        record_keys(area, ids, replace=True, raster_identity=raster_identity)
 
     n_facets = sum(1 for f in features if f["properties"]["kind"] == "facet")
     n_panels = sum(1 for f in features if f["properties"]["kind"] == "panel")

@@ -125,32 +125,90 @@
     }
     const ids = new Set();
     for (const layer of catalogue.layers) {
+      const endpointCount = ["data", "url", "urls", "tiles"].filter(key => layer[key] != null).length;
+      const metadata = layer.representation === "metadata";
       if (!layer.id || ids.has(layer.id) || typeof layer.label !== "string" ||
           !["analysis", "source", "derived"].includes(layer.group) ||
-          !["footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation)) {
+          !["metadata", "footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation) ||
+          endpointCount !== (metadata ? 0 : 1) ||
+          (metadata && layer.group !== "source") ||
+          (layer.urls && (!Array.isArray(layer.urls) || !layer.urls.length ||
+            !layer.urls.every(url => typeof url === "string")))) {
         throw new Error("Invalid map-layer catalogue entry");
       }
       ids.add(layer.id);
     }
     return catalogue;
   }
+  class Interaction {
+    constructor(map) {
+      this.map = map;
+      this.active = null;
+      this.escapeHandler = event => {
+        if (event.key !== "Escape" || !this.active) return;
+        const target = event.target;
+        if (target && (target.isContentEditable ||
+            target.tagName === "TEXTAREA" ||
+            (target.tagName === "INPUT" && !["checkbox", "radio", "button"].includes(target.type)))) return;
+        if (this.active.onEscape && this.active.onEscape() !== false) {
+          event.preventDefault();
+          return;
+        }
+        event.preventDefault();
+        this.deactivate();
+      };
+      if (root.document) root.document.addEventListener("keydown", this.escapeHandler);
+    }
+    bind(map) {
+      this.map = this.map || map;
+      return this;
+    }
+    is(id) { return Boolean(this.active && this.active.id === id); }
+    activate(id, options = {}) {
+      if (this.active && this.active.id !== id) {
+        const previous = this.active;
+        this.active = null;
+        this.applyCursor("");
+        if (previous.onDeactivate) previous.onDeactivate();
+      }
+      this.active = { id, ...options };
+      this.applyCursor(options.cursor || "");
+    }
+    deactivate(id) {
+      if (!this.active || (id && this.active.id !== id)) return;
+      const previous = this.active;
+      this.active = null;
+      this.applyCursor("");
+      if (previous.onDeactivate) previous.onDeactivate();
+    }
+    applyCursor(cursor) {
+      if (this.map && typeof this.map.getCanvas === "function") {
+        this.map.getCanvas().style.cursor = cursor;
+      }
+    }
+  }
+
   class Legend {
     constructor(options = {}) {
       this.options = options;
+      this.interaction = options.interaction || new Interaction();
       this.entries = [];
+      this.catalogueMetadata = [];
       this.datasets = new Map();
+      this.visibilityPreferences = new Map();
       this.messages = [];
       this.generation = 0;
       this.queryId = null;
     }
     onAdd(map) {
       this.map = map;
+      this.interaction.bind(map);
       this.container = document.createElement("div");
       this.container.className = "maplibregl-ctrl map-layer-legend";
       const details = document.createElement("details");
       details.open = false;
       const summary = document.createElement("summary");
-      summary.textContent = "Layers & legend";
+      summary.textContent = "Layers";
       details.append(summary);
       this.body = document.createElement("div");
       this.body.className = "map-layer-body";
@@ -187,7 +245,10 @@
         .map(element => [element.dataset.group, element.open]));
       const focus = this.body.contains(document.activeElement) ? document.activeElement.dataset.layer : null;
       this.body.replaceChildren();
-      const entries = sorted([...this.entries, ...[...this.datasets.values()].map(d => d.entry)]);
+      const entries = sorted([
+        ...this.entries, ...this.catalogueMetadata,
+        ...[...this.datasets.values()].map(d => d.entry),
+      ]);
       for (const group of GROUPS) {
         const members = entries.filter(e => e.group === group);
         if (!members.length) continue;
@@ -229,14 +290,17 @@
             const queryLabel = document.createElement("label");
             queryLabel.className = "map-layer-query";
             const query = document.createElement("input");
-            query.type = "radio";
-            query.name = "map-query-layer";
+            query.type = "checkbox";
             query.checked = this.queryId === entry.id;
             query.disabled = Boolean(entry.pending);
             query.setAttribute("aria-label", `Query ${entry.label}`);
             query.addEventListener("change", async () => {
-              try { await this.selectQuery(entry.id); }
-              catch (error) { this.setMessages([...this.messages, `${entry.label}: ${error.message}`]); }
+              try {
+                if (query.checked) await this.selectQuery(entry.id);
+                else this.clearQuery();
+              } catch (error) {
+                this.setMessages([...this.messages, `${entry.label}: ${error.message}`]);
+              }
             });
             queryLabel.append(query, document.createTextNode("Query"));
             row.append(queryLabel);
@@ -279,7 +343,7 @@
         const clear = document.createElement("button");
         clear.type = "button";
         clear.className = "map-layer-clear-query";
-        clear.textContent = "Stop querying features";
+        clear.textContent = `Return to ${this.options.browseLabel || "map browsing"} (Esc)`;
         clear.addEventListener("click", () => this.clearQuery());
         this.body.append(clear);
       }
@@ -292,6 +356,7 @@
     }
     clearDatasets() {
       this.clearQuery();
+      this.catalogueMetadata = [];
       this.generation++;
       for (const dataset of this.datasets.values()) {
         for (const id of [...dataset.layers].reverse()) {
@@ -302,14 +367,22 @@
       this.datasets.clear();
     }
     allEntries() {
-      return [...this.entries, ...[...this.datasets.values()].map(dataset => dataset.entry)];
+      return [
+        ...this.entries, ...this.catalogueMetadata,
+        ...[...this.datasets.values()].map(dataset => dataset.entry),
+      ];
     }
-    clearQuery() {
+    clearQueryState() {
+      const changed = Boolean(this.queryId);
       this.queryId = null;
       if (this.popup) this.popup.remove();
       this.popup = null;
-      if (this.options.onQuery) this.options.onQuery(null);
+      if (changed && this.options.onQuery) this.options.onQuery(null);
       this.render();
+    }
+    clearQuery() {
+      this.clearQueryState();
+      this.interaction.deactivate("query");
     }
     async selectQuery(id) {
       const entry = this.allEntries().find(item => item.id === id);
@@ -320,6 +393,10 @@
       await entry.setVisible(true);
       if (!this.allEntries().includes(entry)) return;
       this.queryId = id;
+      this.interaction.activate("query", {
+        cursor: "crosshair",
+        onDeactivate: () => this.clearQueryState(),
+      });
       if (this.options.onQuery) this.options.onQuery(entry);
       this.render();
     }
@@ -342,9 +419,16 @@
       const visible = new Set([...this.datasets.values()].filter(d => d.visible).map(d => d.entry.id));
       const queryId = this.queryId;
       this.clearDatasets();
+      this.catalogueMetadata = [];
       const generation = this.generation;
       for (const spec of catalogue.layers) {
         if ((skipAnalysis && spec.group === "analysis") || skipKinds.includes(spec.kind)) continue;
+        if (spec.representation === "metadata") {
+          this.catalogueMetadata.push(Object.assign({}, spec, {
+            disabled: true, getVisible: () => false, setVisible: async () => {},
+          }));
+          continue;
+        }
         const source = "dataset-" + spec.id;
         const dataset = { source, layers: [], visible: false };
         dataset.entry = Object.assign({}, spec, {
@@ -355,6 +439,7 @@
             }
             if (generation !== this.generation) return;
             dataset.visible = on;
+            this.visibilityPreferences.set(spec.id, on);
             dataset.layers.forEach(id => this.map.setLayoutProperty(id, "visibility", on ? "visible" : "none"));
           },
         });
@@ -363,13 +448,20 @@
       this.setMessages(catalogue.warnings || []);
       // Refreshes preserve visibility without keeping stale geometry or URLs.
       for (const dataset of this.datasets.values()) {
-        if (visible.has(dataset.entry.id) || dataset.entry.defaultVisible) {
+        const enabled = this.visibilityPreferences.has(dataset.entry.id)
+          ? this.visibilityPreferences.get(dataset.entry.id)
+          : visible.has(dataset.entry.id) || dataset.entry.defaultVisible;
+        if (enabled) {
           dataset.entry.setVisible(true).then(() => this.refresh()).catch(error =>
             this.setMessages([...this.messages, `${dataset.entry.label}: ${error.message}`]));
         }
       }
       if (queryId && this.datasets.has(queryId)) {
         this.queryId = queryId;
+        this.interaction.activate("query", {
+          cursor: "crosshair",
+          onDeactivate: () => this.clearQueryState(),
+        });
         if (this.options.onQuery) this.options.onQuery(this.datasets.get(queryId).entry);
         this.render();
       }
@@ -378,13 +470,27 @@
       let source;
       if (spec.representation === "vector-tiles") {
         source = { type: "vector", url: "pmtiles://" + safeURL(spec.url, base) };
+        if (spec.minzoom != null) source.minzoom = spec.minzoom;
+        if (spec.maxzoom != null) source.maxzoom = spec.maxzoom;
       } else if (spec.representation === "raster-tiles") {
         source = { type: "raster", tiles: [safeURL(spec.tiles, base)], tileSize: spec.tileSize || 256 };
         if (spec.minzoom != null) source.minzoom = spec.minzoom;
         if (spec.maxzoom != null) source.maxzoom = spec.maxzoom;
       } else {
         let data = spec.data;
-        if (!data) {
+        if (!data && spec.urls) {
+          const collections = await Promise.all(spec.urls.map(async url => {
+            const response = await fetch(safeURL(url, base));
+            if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
+            const collection = await response.json();
+            if (!collection || collection.type !== "FeatureCollection" ||
+                !Array.isArray(collection.features)) {
+              throw new Error(`${url}: expected GeoJSON FeatureCollection`);
+            }
+            return collection;
+          }));
+          data = { type: "FeatureCollection", features: collections.flatMap(item => item.features) };
+        } else if (!data) {
           const response = await fetch(safeURL(spec.url, base));
           if (!response.ok) throw new Error(`HTTP ${response.status}`);
           data = await response.json();
@@ -399,6 +505,8 @@
       const colour = spec.colour || "#90caf9";
       const common = { source: dataset.source, layout: { visibility: "none" } };
       if (spec.sourceLayer) common["source-layer"] = spec.sourceLayer;
+      if (spec.minzoom != null) common.minzoom = spec.minzoom;
+      if (spec.maxzoom != null) common.maxzoom = spec.maxzoom;
       if (spec.kind && spec.kind !== "building") common.filter = ["==", ["get", "kind"], spec.kind];
       const facet = spec.kind === "facet";
       const layers = source.type === "raster" ? [
@@ -514,7 +622,7 @@
       },
     }));
   }
-  const api = { Legend, basemaps, aerialStyle, sorted, safeURL, validCatalogue, uniqueFeatures,
+  const api = { Interaction, Legend, basemaps, aerialStyle, sorted, safeURL, validCatalogue, uniqueFeatures,
     attributeContent, facetColorExpression, facetOutlineExpression, facetValidExpression,
     facetLegendElement, facetFillOpacity: FACET_FILL_OPACITY };
   root.MapLayers = api;
