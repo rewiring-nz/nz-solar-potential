@@ -525,8 +525,31 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
-- **Reader-led district rebuild finished; the deploy gate failed; not
-  published (2 Dec).** 35 of 35 regions built, 0 failed stages (30 Nov 11:34
+- **v91 is live (2 Dec): the reader-led district rebuild, published past a
+  failed gate at the owner's request for a live comparison with v90.**
+  `tools/deploy_from_vm.sh --push-reviewed`; the script commits on the
+  current branch and pushes local `main`, so from a work branch the
+  `site-config.js` commit was cherry-picked onto `origin/main` by hand
+  (31af7132). Live site checked: data version 91, layout tiles drawn, the
+  only 404 is `addresses/index.json`, missing in v90 too (the page falls
+  back to `addresses.json`). v88 pruned; v89 and v90 kept for rollback.
+  **Fixed since:** the 5 `failed` houses all raised TopologyException in
+  `face_weld.weld_polygons`; `weld_faces` now retries on a 1 mm grid and
+  otherwise keeps the faces as read (ac98d032, in the next build).
+  **Big drops by cause** (424 roofs, layouts before and after): 260 keep
+  their faces and hold fewer panels, 96 have faces left empty, 68 lost face
+  area. Renders: `data/review/v91/cause_{fewer,bare,lost}.jpg`. On two
+  Millbrook houses the one switch that moves the count is
+  `SOLAR_STUDENT_LEADS` (4736155: 43 panels and 0 obstructions without it,
+  22 and 3 with it, faces within 3 m2 and 2 degrees of each other): read
+  faces skip the seam stages (`SOLAR_KEEP_READINGS`), and
+  `build_layout_geojson.py` records that a seam off the plane crossing makes
+  obstruction detection mark the neighbour's slope. A wrong slide of the
+  reading is ruled out in arrowtown_millbrook (stored position best on 951
+  of 1,045 roofs with a slide of 0.3 m or more) and open in pilot and
+  frankton_flats (half the slide matches the point faces best).
+
+- **Reader-led district rebuild finished; the deploy gate failed (2 Dec).** 35 of 35 regions built, 0 failed stages (30 Nov 11:34
   to 1 Dec 14:59 UTC, one 16-core VM). Gate against live v90: 32,838
   buildings, none vanished; 32 zeroed, 454 big drops, 40 of 74 case roofs
   changed, 0 workings faults. From the summaries: 408 of 415 drops are in
