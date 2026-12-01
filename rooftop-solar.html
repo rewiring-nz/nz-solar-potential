@@ -7351,7 +7351,7 @@ map.on("load", async () => {
     if (bl && bl.buildingId === bid) { load = bl.load; cal = bl.cal; }
     else {
       const lat = (seasonCurves && seasonCurves.lat) || -45;
-      load = btBuildLoad(prof, { lat, roofM2: p.facet_area_m2 || 150 });
+      load = btBuildLoad(prof, { lat, roofM2: p.facet_area_m2 || 150, heightM: p.height_m });
       cal = btCalibration(load, saved.calib || null, btTariffFromEcon(false, p.sr), null);
     }
     // a home's heating and hot water are no longer separate answers (the
