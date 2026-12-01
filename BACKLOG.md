@@ -525,6 +525,31 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Reader-led district rebuild finished; the deploy gate failed; not
+  published (2 Dec).** 35 of 35 regions built, 0 failed stages (30 Nov 11:34
+  to 1 Dec 14:59 UTC, one 16-core VM). Gate against live v90: 32,838
+  buildings, none vanished; 32 zeroed, 454 big drops, 40 of 74 case roofs
+  changed, 0 workings faults. From the summaries: 408 of 415 drops are in
+  regions the reader read, 412 of them on roofs with more than 28 panels
+  live, and 2,938 roofs gained over 30%. Renders
+  (`data/review/v91/zeroed.jpg`, `drops.jpg`, 12 roofs each, from
+  `tools/render_built.py --before ~/v89_layouts`): houses with no face at
+  all where the old build had a full roof (5373715, 4742421, 5371987,
+  4739546, 4726450: reason `failed`), and large commercial roofs with a
+  whole section left without panels or without a face (4734728, 4729243,
+  4743551, 4737355). Two zeroed roofs are right (926940268 is trees).
+  Case sheets: `data/review/v91/sheets/` (snapshots `pre_reader`,
+  `v91_reader` on the VM).
+  **The reader read nothing where there are no point returns:** 0 roofs in
+  cromwell_east, cromwell_west, bannockburn, glenorchy, glenorchy_north,
+  kinloch, kingston and arrowtown_hills, 159 of 390 in arrowtown_east
+  (`MIN_RETURNS_PER_M2` in `tools/line_reader_faces.py`). Those regions were
+  rebuilt by the older method. A national run needs a reader path that does
+  not need returns.
+  Open: why a read house ends `failed`; whether the reader should lead on
+  roofs over the home size, which the blind review (homes only) did not
+  cover.
+
 - **3D view: no-survey roofs drawn from the tiles' faces at a set pitch;
   photo on the roofs by default (1 Dec). On the branch, not on main.**
   Where a building is `pitch_guessed` (Cromwell, Bannockburn) the 3D view
