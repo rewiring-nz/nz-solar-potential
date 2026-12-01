@@ -510,6 +510,27 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **3D view: no-survey roofs drawn from the tiles' faces at a set pitch;
+  photo on the roofs by default (1 Dec). On main from 2 Dec.**
+  Where a building is `pitch_guessed` (Cromwell, Bannockburn) the 3D view
+  fitted each face to the stand-in hip surface and drew that surface where a
+  face disagreed, so a roof looked surveyed (36 Antrim St, #1549074).
+  `buildings3d.js` now gives each such face a 20 degree plane leaving the
+  eave height at its own outer edge, checks nothing against the stand-in
+  surface and welds every shared corner (`?SOLAR_3D_PHOTO_ROOF=0` draws the
+  old way). The aerial photo is draped on 3D roofs unless switched off
+  (`?SOLAR_3D_DRAPE=0`, the camera button). Checked in the preview against
+  published v90 around 36 Antrim St: planes meet at ridges, no lumps. Not
+  checked: a surveyed town side by side before and after (the surveyed path
+  is unchanged in code), Bannockburn, large flat buildings. On #1549074 the
+  six faces carry about 20 degrees and fit the stand-in surface at 0.83 to
+  0.91, so whether Cromwell's faces come from the photo reading or from the
+  stand-in surface is unconfirmed; if the latter, the photo reading is not
+  reaching the build there, which is the larger fault.
+  - Fast tests on the Mac: two failures, both present without this change
+    (`test_mapped_job_handoff...`: no GDAL tools on the Mac;
+    `test_pipeline_web_data.py` line 860, "move it aside" blocker).
+
 - **Every face where panels fit takes them (29 Nov, ba71b956).** A face
   under `SUN_SIDE_ABS` (65% of the best sun at the site) took no panels;
   it is now laid out like the rest of the shady side, ranked after every
