@@ -15,7 +15,8 @@ Tests: `node tests/test_bill_tool.mjs` and `node tests/test_economics.mjs`.
 
 1. **Household use.** A home uses the Electricity Authority's average for
    its regional council (EMI, 2025; Otago 7,829 kWh a year), scaled for how
-   many people live there and for the size of the house (by roof area:
+   many people live there and for the size of the house (by floor area, its roof area × one or two
+   storeys from its LiDAR height:
    under 100 m² 30% less, 100–140 m² 15% less, 140–220 m² typical,
    220–300 m² 15% more, 300–400 m² 30% more, over 400 m² 50% more), plus electric cars. How much each season's day
    uses follows the town's metered half-hourly load (EMI); its spread over

@@ -65,6 +65,20 @@ check("a bigger house uses more, in round steps", () => {
   if (yr(350, 6) / avg < 2) throw new Error(`big ${yr(350, 6) / avg}`);
 });
 
+check("a home is sized by floor area: roof area x one or two storeys from its height", () => {
+  [[null, 1], [0, 1], [4.5, 1], [5.3, 1], [5.5, 2], [7.3, 2], [12, 2], [30, 2]].forEach(([h, n]) => {
+    if (B.btHomeStoreys(h) !== n) throw new Error(`${h} m: ${B.btHomeStoreys(h)} storeys, not ${n}`); });
+  const yr = (m2, heightM) => { const L = B.btBuildLoad(home(), { lat: -45.03, lon: 168.66, roofM2: m2, heightM });
+    return B.BT_SEASONS.reduce((t, s, i) => t + B.btDailyKwh(L, s) * [90, 92, 92, 91][i], 0); };
+  // a 95 m2 roof 7.3 m up is two floors, 190 m2: a typical house, not a small one
+  near(yr(95, 7.3) / yr(170), 1, 0.001, "95 m² roof, 7.3 m");
+  near(yr(95, 4) / yr(170), 0.7, 0.001, "95 m² roof, 4 m");
+  near(yr(95) / yr(170), 0.7, 0.001, "95 m² roof, no height");
+  // never more than two storeys
+  near(yr(95, 12) / yr(170), 1, 0.001, "95 m² roof, 12 m");
+  near(yr(170, 7) / yr(170), 1.3, 0.001, "170 m² roof, 7 m");
+});
+
 check("a winter day uses more than a summer day, as the town's metered load does", () => {
   const L = B.btBuildLoad(home(), { lat: -45.03, lon: 168.66, roofM2: 150 });
   const ratio = L.parts.home.winter / L.parts.home.summer;
