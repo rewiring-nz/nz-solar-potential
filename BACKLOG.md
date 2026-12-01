@@ -525,6 +525,16 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Queenstown basin rebuilding with `SOLAR_READ_FACE_GRID=1` (2 Dec, VM
+  `~/basin_build.out`).** 11 regions (`pilot town_west_fernhill
+  town_gorge_north town_south_lake frankton_arm frankton_arm_lake
+  frankton_flats frankton_quail_rise frankton_east_lake kelvin_heights
+  kelvin_south`), the reader-led recipe of v91 plus the switch and the weld
+  fix (ac98d032), built from the faces read on 1 Dec (no re-read), at
+  bd47a451. v91's layouts of those regions are in `~/v91_layouts/` on the
+  VM. Next: the deploy gate against v91, before/after sheets of every case
+  roof, then the owner's blind page. Not published.
+
 - **Fewer panels under the reader: the loss is inside the panel fitter, and
   a third of it is the shared panel grid (2 Dec). `SOLAR_READ_FACE_GRID`
   added, off.** The 48 homes of the entry below, built both ways and
