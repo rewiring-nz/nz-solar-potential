@@ -42,6 +42,30 @@ def test_drawn_faces_untouched():
     assert f[1]["geometry"].equals(box(0, 4.2, 10, 8))
 
 
+def test_weld_that_geos_cannot_compute_keeps_the_faces():
+    from shapely.errors import GEOSException
+    calls, real = [], fw.weld_polygons
+
+    def fail_once(polys, *a):
+        calls.append(1)
+        if len(calls) == 1:
+            raise GEOSException("TopologyException: found non-noded intersection")
+        return real(polys, *a)
+
+    def fail(polys, *a):
+        raise GEOSException("TopologyException: Ring edge missing")
+    try:
+        fw.weld_polygons = fail_once                       # the 1 mm grid retry welds
+        f = [dict(geometry=box(0, 0, 10, 4)), dict(geometry=box(0, 4.2, 10, 8))]
+        fw.weld_faces(f)
+        assert len(calls) == 2 and unary_union([x["geometry"] for x in f]).geom_type == "Polygon"
+        fw.weld_polygons = fail                            # no weld: the faces stay as read
+        f = [dict(geometry=box(0, 0, 10, 4)), dict(geometry=box(0, 4.2, 10, 8))]
+        assert fw.weld_faces(f)[1]["geometry"].equals(box(0, 4.2, 10, 8))
+    finally:
+        fw.weld_polygons = real
+
+
 if __name__ == "__main__":
     for name, fn in list(globals().items()):
         if name.startswith("test_"):
