@@ -128,7 +128,8 @@ def test_api_end_to_end():
                     break
                 time.sleep(0.05)
             assert est["status"] == "ready" and est["totals"]["buildings"] == 5, est
-            assert est["options"] == {"include_imagery": False, "paid_referee": False}
+            assert est["options"] == {"include_imagery": False, "paid_referee": False,
+                                      "existing_raster_policy": "reuse_valid"}
             preview_body = {"estimate_ids": [est["estimate_id"]]}
             assert c.request("POST", "/api/raster-preview", preview_body, token=None)[0] == 403
             assert c.request("POST", "/api/raster-preview", preview_body,
