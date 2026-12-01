@@ -1392,10 +1392,10 @@ const BT_CSS = `
    own, carry the same tint (dark red type keeps 7:1 contrast on it). */
 .sx-assume-bar { background: #fde2e2; color: #8a1c1c; font-size: 11.5px; font-weight: 650; letter-spacing: .01em;
   padding: 6px 14px; }
-.sx-billrow .sx-field { background: #fde2e2; color: #8a1c1c; }
-.sx-billrow .sx-field input, .sx-billrow .sx-field.est input { color: #5f1212; }
-.sx-billrow .sx-field:focus-within { box-shadow: 0 0 0 2px #e05a5a; }
-.sx-arrow { color: var(--sx-ink-3); }
+.sx-billrow .sx-field, .sx-userow .sx-field { background: #fde2e2; color: #8a1c1c; }
+.sx-billrow .sx-field input, .sx-billrow .sx-field.est input,
+.sx-userow .sx-field input, .sx-userow .sx-field.est input { color: #5f1212; }
+.sx-billrow .sx-field:focus-within, .sx-userow .sx-field:focus-within { box-shadow: 0 0 0 2px #e05a5a; }.sx-arrow { color: var(--sx-ink-3); }
 .sx-billrow .after { cursor: pointer; border-radius: 8px; padding: 4px 6px; margin-right: -6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sx-billrow .after:hover, .sx-billrow .after:focus-visible { background: rgba(255,255,255,.05); outline: none; }
 .sx-billrow .after b { color: var(--sx-good); font-weight: 650; }
@@ -1967,6 +1967,14 @@ function renderBillTool(box, ctx) {
       `<div class="sx-group sx-glance">` +
         // a bar across the top of the group: these are assumptions to check
         (haveGen ? `<div class="sx-assume-bar">Energy use and bill assumptions</div>` : "") +
+        // THE YEAR'S USE LEADS THE GROUP: it is what the bills below are
+        // priced from, so a reader sees at once whether the home assumed is
+        // theirs. The same figure and field as "Use a year" under Details
+        // (N.useYear, data-total): typing it scales the load to it and the
+        // two bills follow; typing a bill moves it.
+        (haveGen ? row("Electricity usage per year", `<button type="button" class="sx-info" data-wk="use" aria-label="How the yearly use is worked out">ⓘ</button>` +
+          field("totalq", Math.round(N.useYear.value), `min="0" step="100" data-total="1" aria-label="Electricity usage per year, kWh"`, "", "kWh", calibBy !== "total"),
+          { cls: "sx-userow", small: calibBy === "total" ? "yours" : calibBy === "bills" ? "from your bills" : "our estimate" }) : "") +
         (haveGen ? billHead + billPair("winter", "Your highest winter bill") + billPair("summer", "Your lowest summer bill") : "") +
         // THE PRICES THIS BUILDING IS PRICED AT, editable in place: five
         // numbers, no prose. A home shows its area's home prices, a business
