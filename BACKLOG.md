@@ -548,6 +548,18 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   reading is ruled out in arrowtown_millbrook (stored position best on 951
   of 1,045 roofs with a slide of 0.3 m or more) and open in pilot and
   frankton_flats (half the slide matches the point faces best).
+  **48 fewer-panel houses built four ways** (millbrook, pilot,
+  frankton_flats, speargrass_hayes; `_build_one_inner` per switch set):
+  old order 2,410 panels and 158 obstructions; reader leading 1,847 and
+  182; reader leading with `SOLAR_KEEP_READINGS=0` 2,005 and 187; reader
+  leading with `SOLAR_OBS_PLANE_CHECK=0` 1,799 and 197. The seam stages
+  recover 158 of the 563 panels. Areas, old against reader: faces 9,268
+  against 9,181 m2, faces holding panels 8,511 against 8,140 m2,
+  obstructions 215 against 464 m2, panels 5,052 against 3,905 m2. So the
+  roof is not smaller; obstruction area more than doubles, and that plus
+  the seams does not account for the whole loss. Next: render the
+  obstructions of both builds on these 48, and compare panel grid direction
+  per face.
 
 - **Reader-led district rebuild finished; the deploy gate failed (2 Dec).** 35 of 35 regions built, 0 failed stages (30 Nov 11:34
   to 1 Dec 14:59 UTC, one 16-core VM). Gate against live v90: 32,838
