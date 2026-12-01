@@ -125,6 +125,11 @@
   // that each lie within it of one surveyed surface meet within the limit, so
   // faces that pass are welded into one skin where the survey shows no step.
   const FIT = { tol: 0.3, min: 0.7 };
+  // Buildings with no survey (pitch_guessed): the roof drawn is the photo's
+  // faces at this pitch, config.PHOTO_ONLY_PITCH_DEG. ?SOLAR_3D_PHOTO_ROOF=0
+  // draws them as before, from the guessed surface.
+  const GUESS_PITCH_DEG = 20;
+  const PHOTO_ROOF = !/[?&]SOLAR_3D_PHOTO_ROOF=0\b/.test(location.search);
   const EARTH = 40075016.686;
   const LAYER_ID = "buildings-3d";
   // 2D layers the meshes replace: drawn on the flat ground under a 3D roof
@@ -164,6 +169,10 @@
   const S = {
     map: null, base: "", ver: "",
     on: false,          // 3D buildings wanted
+    // the aerial photo on the roofs, on unless switched off (the page's
+    // camera button, setDrape, or ?SOLAR_3D_DRAPE=0): the photo on the solid
+    // shows at a glance whether the drawn shape is the roof
+    drape: !/[?&]SOLAR_3D_DRAPE=0\b/.test(location.search),
     k: 0,               // height scale, 0..1 (the rise when switching)
     O: null,            // scene origin { mx, my, s }
     cache: new Map(),   // building_id -> built record
@@ -402,7 +411,7 @@
       if (seen.has(bid + ":" + key)) continue;
       seen.add(bid + ":" + key);
       let o = out.get(bid);
-      if (!o) out.set(bid, o = { geoms: [], osig: "", c0,
+      if (!o) out.set(bid, o = { geoms: [], osig: "", c0, guess: !!+f.properties.pitch_guessed,
         lean: [+f.properties.img_dx || 0, +f.properties.img_dy || 0] });
       o.geoms.push(g);
       o.osig += key + ";";
@@ -417,7 +426,7 @@
     const feat = new Map();
     for (const bid of bids) {
       const o = outl.get(bid);
-      const F = { outl: [], facets: new Map(), obst: [], panels: [], osig: o.osig, lean: o.lean };
+      const F = { outl: [], facets: new Map(), obst: [], panels: [], osig: o.osig, lean: o.lean, guess: o.guess };
       for (const g of o.geoms) for (const rings of ringsOf(g)) if (rings.length) F.outl.push(rings);
       feat.set(bid, F);
     }
@@ -604,7 +613,9 @@
       }
     }
     const top = inside.length ? percentile(inside, 0.98) : ground + 6;
-    const lo = ground + 0.5, hi = Math.max(top + 1, ground + 2);
+    // no survey here (PHOTO_ROOF below): the stand-in surface is no ceiling
+    const guess = !!F.guess && PHOTO_ROOF && ROOF_MODE !== "lidar";
+    const lo = ground + 0.5, hi = guess ? ground + 40 : Math.max(top + 1, ground + 2);
 
     // roof faces: tilt from the tiles, height from the DSM
     const faces = [];
@@ -617,6 +628,54 @@
       fc.polys.forEach(rings => bboxOf(rings, bbf));
       faces.push({ q: fc.q, polys: fc.polys, a: pl.a, b: pl.b, c: pl.c, c0: pl.c, n: pl.n, bb: bbf, pts });
     });
+    // ---- NO SURVEY: THE ROOF IS THE PHOTO'S FACES AT A SET PITCH. Where a
+    // building is flagged pitch_guessed (src/synthesize_dsm.py: Cromwell,
+    // Bannockburn) the "DSM" is a hip roof guessed from the outline. The
+    // faces in the tiles were read from the aerial photo, so they are the
+    // better shape; checked against the guessed hip they failed and the
+    // guess was drawn in their place (36 Antrim St, #1549074: a roof with
+    // valleys and wings drawn as one smooth hip). So here each face is a
+    // plane at GUESS_PITCH_DEG that leaves the eave height at its own eave:
+    // the longest edge no other face lies beyond, favouring one that looks
+    // the way the tile says the face does. A face under 3 degrees in the
+    // tiles stays flat (the guess for a large building). A face with no
+    // outer edge keeps the tile's direction and takes its height from its
+    // neighbours (the ridge closing below). Nothing is checked against the
+    // stand-in surface, and every shared corner is welded: with no survey
+    // there is no evidence of a step between levels.
+    if (guess && faces.length) {
+      const eaveZ = inside.length ? percentile(inside, 0.03) : ground + 2.6;
+      const tanP = Math.tan(GUESS_PITCH_DEG * Math.PI / 180);
+      const beyond = (f, x, y) => faces.some(o => o !== f && o.polys.some(r => inRings(r, x, y) || edgeDist(r, x, y) < 0.3));
+      for (const f of faces) {
+        if (!(+f.q.slope_deg >= 3)) { f.a = 0; f.b = 0; f.c = f.c0 = eaveZ; f.anchored = true; continue; }
+        const A = f.q.aspect_deg * Math.PI / 180, ax = Math.sin(A), ay = Math.cos(A);
+        let best = null;
+        for (const rings of f.polys) {
+          const r = rings[0];
+          for (let i = 0; i < r.length; i++) {
+            const p = r[i], q = r[(i + 1) % r.length];
+            const dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy);
+            if (len < 0.5) continue;
+            let nx = dy / len, ny = -dx / len;
+            const mx = (p[0] + q[0]) / 2, my = (p[1] + q[1]) / 2;
+            if (inRings(rings, mx + nx * 0.05, my + ny * 0.05)) { nx = -nx; ny = -ny; }
+            if (beyond(f, mx + nx * 0.4, my + ny * 0.4)) continue;
+            const dot = nx * ax + ny * ay;
+            const score = len * (dot > 0.5 ? 1 + dot : dot > -0.2 ? 0.6 : 0.2);
+            if (!best || score > best.score) best = { score, nx, ny, mx, my };
+          }
+        }
+        if (best) {
+          f.a = -tanP * best.nx; f.b = -tanP * best.ny;
+          f.c = f.c0 = eaveZ - (f.a * best.mx + f.b * best.my);
+          f.anchored = true;
+        } else if (isFinite(ax)) {
+          f.a = -tanP * ax; f.b = -tanP * ay;
+          f.c = f.c0 = median(f.pts.map(p => p[2] - (f.a * p[0] + f.b * p[1])));
+        }
+      }
+    }
     // ---- A FACE IS DRAWN AS A PLANE ONLY WHERE THE SURVEY AGREES WITH IT.
     // The tiles' faces are the build's reading of the roof, and a reading can
     // be wrong: a sawtooth roof read as one near-flat face, a face laid over
@@ -640,7 +699,7 @@
           if (Math.abs(z - (f.a * p[0] + f.b * p[1] + f.c)) <= FIT.tol) ok++;
         }
         f.fit = n ? ok / n : 1;
-        f.soft = ROOF_MODE === "lidar" || (ROOF_MODE !== "faces" && n >= 3 && f.fit < FIT.min);
+        f.soft = ROOF_MODE === "lidar" || (!guess && ROOF_MODE !== "faces" && n >= 3 && f.fit < FIT.min);
         (f.soft ? soft : kept).push(f);
       }
       faces.length = 0;
@@ -656,13 +715,13 @@
         for (const rings of A.polys) for (const p of rings[0]) {
           if (!B.polys.some(rb => edgeDist(rb, p[0], p[1]) < 0.35)) continue;
           const d = (A.a * p[0] + A.b * p[1] + A.c) - (B.a * p[0] + B.b * p[1] + B.c);
-          if (Math.abs(d) < 0.6) cons[i].push([j, (A.a - B.a) * p[0] + (A.b - B.b) * p[1]]);
+          if (guess || Math.abs(d) < 0.6) cons[i].push([j, (A.a - B.a) * p[0] + (A.b - B.b) * p[1]]);
         }
       }
       for (let it = 0; it < 25; it++) {
         for (let i = 0; i < faces.length; i++) {
-          if (!cons[i].length) continue;
-          const w0 = 2;
+          if (!cons[i].length || faces[i].anchored) continue;
+          const w0 = guess ? 0.2 : 2;
           let s = w0 * faces[i].c0;
           for (const [j, da] of cons[i]) s += faces[j].c - da;
           faces[i].c = s / (w0 + cons[i].length);
@@ -686,7 +745,7 @@
     // ?SOLAR_WELD=0 draws every face on its own plane, as before.
     const weldOn = !/[?&]SOLAR_WELD=0\b/.test(location.search);
     const cornerZ = planeZ;
-    const WELD_ON_M = 0.15, WELD_STEP_M = 0.6;
+    const WELD_ON_M = 0.15, WELD_STEP_M = guess ? Infinity : 0.6;
     const wkey = (x, y) => x.toFixed(3) + "," + y.toFixed(3);
     if (faces.length > 1 && weldOn) {
       const corners = [];

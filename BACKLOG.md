@@ -525,6 +525,30 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **3D view: no-survey roofs drawn from the tiles' faces at a set pitch;
+  photo on the roofs by default (1 Dec). On the branch, not on main.**
+  Where a building is `pitch_guessed` (Cromwell, Bannockburn) the 3D view
+  fitted each face to the stand-in hip surface and drew that surface where a
+  face disagreed, so a roof looked surveyed (36 Antrim St, #1549074).
+  `buildings3d.js` now gives each such face a 20 degree plane leaving the
+  eave height at its own outer edge, checks nothing against the stand-in
+  surface and welds every shared corner (`?SOLAR_3D_PHOTO_ROOF=0` draws the
+  old way). The aerial photo is draped on 3D roofs unless switched off
+  (`?SOLAR_3D_DRAPE=0`, the camera button). Checked in the preview against
+  published v90 around 36 Antrim St: planes meet at ridges, no lumps. Not
+  checked: a surveyed town side by side before and after (the surveyed path
+  is unchanged in code), Bannockburn, large flat buildings. On #1549074 the
+  six faces carry about 20 degrees and fit the stand-in surface at 0.83 to
+  0.91, so whether Cromwell's faces come from the photo reading or from the
+  stand-in surface is unconfirmed; if the latter, the photo reading is not
+  reaching the build there, which is the larger fault.
+  - Fast tests on the Mac: two failures, both present without this change
+    (`test_mapped_job_handoff...`: no GDAL tools on the Mac;
+    `test_pipeline_web_data.py` line 860, "move it aside" blocker).
+  - **Live is v90**, published from main (be2ccd5b); the reader-led district
+    rebuild will be v91. The "v89" side of the 1 Dec blind page was the build
+    VM's layouts before the rebuild, not checked against v90.
+
 - **Blind picks on Frankton Flats homes: the reader on every aspect; a
   split run over clones is written, not yet run (1 Dec).** 21 homes, v89
   against the reader build (`J_all.pt`), sides hidden
