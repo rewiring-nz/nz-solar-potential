@@ -525,6 +525,39 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Fewer panels under the reader: the loss is inside the panel fitter, and
+  a third of it is the shared panel grid (2 Dec). `SOLAR_READ_FACE_GRID`
+  added, off.** The 48 homes of the entry below, built both ways and
+  compared face by face (faces matched at 60% overlap both ways): 132 faces
+  match and hold 1,780 panels before against 1,457 with the reader leading;
+  74 old and 72 new faces match nothing and hold 630 against 390. So over
+  half the loss is on faces that are the same face.
+  - Counting panels after each step of the layout on four homes: the fitter
+    itself returns fewer; the array rules after it take the same few either
+    way. Inside the fitter the cause differs by roof: an 18 m2 edge keep-out
+    that is drawn nowhere (#4727097, a 70 m2 face: 12 panels, 27 without
+    it), the building's shared grid (#4747444, 56 m2 face: 12, 25 without),
+    neighbouring faces and obstructions (#4719643, 75 m2 face: 15, about 20
+    without either).
+  - Levers on the 48, reader leading (1,847): shared grid off
+    (`SOLAR_FRAME=0`) 2,039; edge keep-outs off (`SOLAR_EDGE_DROPS=0`)
+    1,917; both 2,094. Built without the reader (2,410) both off gives
+    2,450: the shared grid costs the reader's faces 192 panels and the
+    faces from the returns almost none.
+  - `SOLAR_READ_FACE_GRID=1` gives a face read from the photo a grid along
+    its own edges and leaves other faces on the shared grid: 2,045 panels;
+    37 homes more, 5 fewer (by 1 to 3), 6 the same. Without the reader it
+    moves 2,410 to 2,437. Drawing of three homes three ways:
+    `data/review/v91/read_face_grid.jpg`. Not judged by the owner, no
+    markup on these homes: unverified, off.
+  - Still open: the edge keep-out that is not drawn, about 300 panels on
+    faces the two builds cut differently, and on #4746076 the reader's
+    ridge runs at a slant across the two long faces (a line fault, not a
+    panel one).
+  - A first run of the face comparison showed the two builds 5 to 28 m
+    apart: the script converted each build to metres at its own latitude.
+    One latitude for both removed it.
+
 - **v91 is live (2 Dec): the reader-led district rebuild, published past a
   failed gate at the owner's request for a live comparison with v90.**
   `tools/deploy_from_vm.sh --push-reviewed`; the script commits on the

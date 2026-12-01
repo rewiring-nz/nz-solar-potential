@@ -758,8 +758,8 @@ def _build_one_at(building_id, nudge_m):
             # it (#4747444: panel rows at 17.4 degrees on the read face
             # against 15.0), and a grid skewed to the face loses rows at both
             # edges. On 48 homes that lost panels in the 1 Dec reader-led
-            # rebuild, the shared grid off for every face gave 2,039 panels
-            # against 1,847 (2,410 before the reader led).
+            # rebuild it gave 2,045 panels against 1,847 (37 homes more, 5
+            # fewer by 1 to 3, 6 the same; 2,410 before the reader led).
             _f_frame = None if (READ_FACE_GRID and f.get("from_reading")) else _frame
             # A low plane-fit big-roof facet used to get NO panels at all. 100%
             # panel density must fill every possible area -- and

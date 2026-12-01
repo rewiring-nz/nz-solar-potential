@@ -730,7 +730,9 @@ figure for the same thing. Code enforces this:
   (`src/roof_skeleton.py`). Ridge snap and the plant-deck rule are off by
   default (`SOLAR_RIDGE_SNAP`, `SOLAR_PLANT_DECKS`), as are a plane per
   section on faces that curve in plan (`SOLAR_CURVED_SPLIT`) and refitting the
-  tilt of an empty face its returns reject (`SOLAR_EMPTY_FACE_REFIT`). A
+  tilt of an empty face its returns reject (`SOLAR_EMPTY_FACE_REFIT`), and a
+  panel grid along a read face's own edges instead of the building's shared
+  grid (`SOLAR_READ_FACE_GRID`). A
   drawn line end within 1 m of another drawn line is joined to it
   (`SOLAR_DANGLE_JOIN_M`, 0 turns it off). The
   3D view takes obstruction box tops from the DSM where `SITE.obstTopFromDsm`
