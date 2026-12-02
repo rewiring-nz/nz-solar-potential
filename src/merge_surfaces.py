@@ -1,0 +1,159 @@
+"""One 3D source per building from two LiDAR surveys.
+
+    python src/merge_surfaces.py <region> [--dry]
+
+THE RULE. A region whose newest LiDAR survey has no public point cloud builds
+from the newest survey that has one, and takes the newer survey's 1 m surface
+only for the buildings that changed between the two. A building changed when
+more than CHANGED_SHARE of its roof pixels sit more than CHANGED_M from the
+older surface, after the region's own offset between the surveys is taken
+out. For a changed building the newer surface replaces the older one in
+dsm_mosaic.tif (outline + PASTE_PAD_M), and the older survey's returns over
+it are withheld from every reader of the point cloud
+(src/pointcloud_source.py reads data/pointcloud_superseded/), so the building
+is fitted from the newer surface, as a building outside point-cloud coverage is.
+
+THE MEASUREMENT (2 Dec 2026, buildings of 20 m2 or more). Island Bay,
+Wellington 2019-2020 against 2025: 101 of 3,035 changed (3.3%), the surveys
+0.02 m apart. Somerfield, Christchurch 2020-2021 against 2024-2025: 264 of
+3,865 (6.8%), the surveys 0.21 m apart, which is why the offset is removed
+before the comparison.
+
+THE REASON. The point cloud carries many returns per square metre and the
+roof reader needs them; the 1 m surface is one sample per square metre. So
+the older returns are the better source for a roof that has not changed, and
+the wrong source for one built or rebuilt since: they describe bare ground or
+another roof.
+
+INPUTS. data/regions/<region>/survey_pins.json names the newer surface as
+`newer_dsm_s3` (an open LINZ S3 collection folder). The older surface is kept
+once as dsm_points_survey.tif, so a re-run compares against the original and
+gives the same answer.
+"""
+import json
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+DATA = ROOT / "data"
+SUPERSEDED_DIR = DATA / "pointcloud_superseded"
+
+CHANGED_M = 1.0        # a roof pixel this far from the older surface has changed
+CHANGED_SHARE = 0.30   # this share of changed pixels makes the building changed
+MIN_AREA_M2 = 20.0     # smaller outlines hold too few 1 m pixels to compare
+PASTE_PAD_M = 2.0      # newer surface pasted this far past the outline (eaves, walls)
+WITHHOLD_PAD_M = 1.0   # older returns withheld this far past the outline
+
+
+def building_changes(outlines, older, newer):
+    """[(building id, geometry, median offset, share changed)] and the survey offset.
+
+    `outlines` is a GeoDataFrame in EPSG:2193; `older` and `newer` are open
+    rasterio datasets on the same 1 m NZTM grid family.
+    """
+    from rasterio.mask import mask
+
+    rows = []
+    for _, f in outlines.iterrows():
+        inner = f.geometry.buffer(-0.5)
+        if inner.is_empty or f.geometry.area < MIN_AREA_M2:
+            continue
+        try:
+            a, _ = mask(older, [inner], crop=True, filled=False)
+            b, _ = mask(newer, [inner], crop=True, filled=False)
+        except ValueError:
+            continue
+        if a.shape != b.shape:
+            continue
+        ok = ~(np.ma.getmaskarray(a) | np.ma.getmaskarray(b)) & np.isfinite(a.data) & np.isfinite(b.data)
+        if ok.sum() < 10:
+            continue
+        rows.append((f["building_id"], f.geometry, (b.data - a.data)[ok]))
+    if not rows:
+        return [], 0.0
+    offset = float(np.median([np.median(d) for _, _, d in rows]))
+    return [(bid, geom, float(np.median(d)) - offset, float(np.mean(np.abs(d - offset) > CHANGED_M)))
+            for bid, geom, d in rows], offset
+
+
+def merge(region, dry=False):
+    import geopandas as gpd
+    import rasterio
+    from rasterio.features import geometry_mask
+    from rasterio.windows import from_bounds
+    from shapely.geometry import mapping
+    from src import s3_rasters
+    from src.region_build import area_paths, write_json_atomic
+    from src.region_ids import file_slug
+    from src.surveys import region_pins
+
+    paths = area_paths(region)
+    d = paths["dir"]
+    source = (region_pins(region) or {}).get("newer_dsm_s3")
+    if not source:
+        print(f"[{region}] no newer_dsm_s3 in survey_pins.json: one survey, nothing to merge")
+        return None
+    bbox = json.loads((d / "locality.json").read_text())["bbox"]
+    newer_path = s3_rasters.fetch(source, bbox, d / "dsm_newer_mosaic.tif")
+    kept = d / "dsm_points_survey.tif"
+    if not kept.exists() and not dry:
+        shutil.copy2(paths["dsm"], kept)
+    older_path = kept if kept.exists() else paths["dsm"]
+    outlines_path = d / "building_outlines_dedup.geojson"
+    if not outlines_path.exists():
+        outlines_path = d / "building_outlines.geojson"
+    outlines = gpd.read_file(outlines_path).to_crs(2193)
+    if "building_id" not in outlines:
+        outlines["building_id"] = outlines["id"]
+
+    with rasterio.open(older_path) as older, rasterio.open(newer_path) as newer:
+        rows, offset = building_changes(outlines, older, newer)
+    changed = [(bid, geom, med, share) for bid, geom, med, share in rows if share > CHANGED_SHARE]
+    print(f"[{region}] {len(rows)} buildings compared, surveys {offset:+.2f} m apart, "
+          f"{len(changed)} changed ({100 * len(changed) / max(1, len(rows)):.1f}%): "
+          f"{sum(1 for r in changed if r[2] > CHANGED_M)} higher, "
+          f"{sum(1 for r in changed if r[2] < -CHANGED_M)} lower")
+    if dry:
+        return {"compared": len(rows), "changed": len(changed), "offset_m": offset}
+
+    # The newer surface, brought to the older survey's level, over each changed building.
+    shutil.copy2(older_path, paths["dsm"])
+    with rasterio.open(paths["dsm"], "r+") as out, rasterio.open(newer_path) as newer:
+        for _, geom, _, _ in changed:
+            pad = geom.buffer(PASTE_PAD_M)
+            win = from_bounds(*pad.bounds, transform=out.transform).round_offsets().round_lengths()
+            win = win.intersection(rasterio.windows.Window(0, 0, out.width, out.height))
+            if win.width < 1 or win.height < 1:
+                continue
+            tr = out.window_transform(win)
+            new = newer.read(1, window=from_bounds(*rasterio.windows.bounds(win, out.transform),
+                                                   transform=newer.transform),
+                             out_shape=(int(win.height), int(win.width)), masked=True)
+            cur = out.read(1, window=win)
+            inside = geometry_mask([mapping(pad)], out_shape=cur.shape, transform=tr, invert=True)
+            take = inside & ~np.ma.getmaskarray(new) & np.isfinite(new.data)
+            cur[take] = new.data[take] - offset
+            out.write(cur, 1, window=win)
+
+    SUPERSEDED_DIR.mkdir(parents=True, exist_ok=True)
+    zones = {"type": "FeatureCollection", "region": region, "crs_epsg": 2193, "features": [
+        {"type": "Feature", "properties": {"building_id": int(bid)},
+         "geometry": mapping(geom.buffer(WITHHOLD_PAD_M))} for bid, geom, _, _ in changed]}
+    write_json_atomic(SUPERSEDED_DIR / f"{file_slug(region)}.geojson", zones)
+    record = {"region": region, "newer_dsm_s3": source, "offset_m": round(offset, 3),
+              "rule": f"more than {CHANGED_SHARE:.0%} of roof pixels over {CHANGED_M} m from the older surface",
+              "compared": len(rows), "changed": sorted(int(r[0]) for r in changed)}
+    write_json_atomic(d / "surface_merge.json", record)
+    return record
+
+
+if __name__ == "__main__":
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if not args:
+        sys.exit(__doc__)
+    for name in args:
+        merge(name, dry="--dry" in sys.argv)

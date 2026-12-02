@@ -91,6 +91,7 @@ class PointCloudSource:
         # buildings are processed in roughly spatial order.
         self._cache = OrderedDict()
         self._max_cached = max_cached_tiles or MAX_CACHED_TILES
+        self._superseded = _superseded_zones(Path(directory).parent / "pointcloud_superseded")
 
     def _tiles_overlapping(self, minx, miny, maxx, maxy):
         return [
@@ -150,11 +151,56 @@ class PointCloudSource:
         if not xs:
             return np.empty((0, 3))
         x, y, z, c = np.concatenate(xs), np.concatenate(ys), np.concatenate(zs), np.concatenate(classes)
+        stale = _in_zones(getattr(self, "_superseded", None), x, y, (minx, miny, maxx, maxy))
+        if stale is not None:
+            x, y, z, c = x[~stale], y[~stale], z[~stale], c[~stale]
+            if not len(x):
+                return np.empty((0, 3))
         if building_only:
             building_mask = c == BUILDING_CLASSIFICATION
             if building_mask.sum() >= MIN_BUILDING_POINTS:
                 return np.column_stack([x[building_mask], y[building_mask], z[building_mask]])
         return np.column_stack([x, y, z])
+
+
+def _superseded_zones(directory):
+    """Polygons (EPSG:2193) over buildings a newer survey shows changed.
+
+    src/merge_surfaces.py writes one file a region. Returns over these
+    buildings describe what stood there at the older survey, so
+    points_in_bbox withholds them and each reader falls back to the surface,
+    which holds the newer survey there. Ground returns are kept: the ground
+    under a rebuilt house is the same ground.
+    """
+    import json
+    zones = []
+    for f in sorted(Path(directory).glob("*.geojson")) if Path(directory).is_dir() else []:
+        try:
+            features = json.loads(f.read_text()).get("features", [])
+        except (OSError, ValueError):
+            continue
+        from shapely.geometry import shape
+        zones.extend(shape(feature["geometry"]) for feature in features)
+    if not zones:
+        return None
+    from shapely.strtree import STRtree
+    return zones, STRtree(zones)
+
+
+def _in_zones(superseded, x, y, bbox):
+    """Boolean mask of the points inside a superseded zone, or None when none is near."""
+    if superseded is None or not len(x):
+        return None
+    from shapely import contains_xy
+    from shapely.geometry import box
+    zones, tree = superseded
+    near = tree.query(box(*bbox))
+    if not len(near):
+        return None
+    inside = np.zeros(len(x), dtype=bool)
+    for i in near:
+        inside |= contains_xy(zones[int(i)], x, y)
+    return inside if inside.any() else None
 
 
 # Bytes one decoded return costs in the tile cache: x, y, z as float64 and the
