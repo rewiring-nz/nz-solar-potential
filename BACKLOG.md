@@ -525,6 +525,42 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **v92 live: Island Bay and Hillcrest on the Queenstown map (2 Dec 2026).**
+  37 regions, 40,318 buildings. Gate against v91: Queenstown identical
+  (1,430,253 panels both, nothing flagged), after the basin regions were
+  rebuilt without `SOLAR_READ_FACE_GRID`. Island Bay: 3,607 buildings, 3,506
+  with a layout, 2,993 read by the reader (49 too few returns). Hillcrest:
+  3,873, 3,687, 3,503 (48). Both were built with `SOLAR_READ_FACE_GRID=1`,
+  on the owner's request for every upgrade; that switch is still unreviewed
+  on Queenstown (basin test: 10 big drops, 41 of 74 reported roofs changed,
+  sheets in `data/review/basin_grid/`). Fifteen random homes of each suburb
+  are rendered in `data/review/v92/`; nothing in either city is measured
+  against markup, because none exists there. Per clone: read 2 h 35 min
+  (Island Bay) and 3 h (Hillcrest), build 1.5 h, against Queenstown's two
+  regions an hour. Checked live: both suburbs draw, the search finds the
+  area and its addresses, a building opens with its network's prices.
+  Site settings: `towns` and `priceRegionByArea` keyed by locality id
+  (Hillcrest as Waitemata, inferred).
+  - *Address search was empty* for both: the address step failed on the
+    clones (non-fatal, and the clone's build log is not uploaded, so the
+    cause is unknown). Re-run on the VM (`run_stage.py add_addresses`, then
+    `emit_region`): 36,673 to 50,758 addresses. **Open:** upload each
+    clone's build logs with its tar, and have `reader_build.sh` report a
+    failed non-fatal step.
+  - *Somerfield* lost two clones to preemption (20 minutes in, then about
+    five hours in, mid-build) and is on its third. **Open:** a clone should
+    upload the reader's faces when the read ends, so a preempted build
+    costs the build and not the read.
+  - *`?b=<id>` alone does not fly to a building outside Queenstown*; with
+    `lat`/`lng` it opens. **Open.**
+  - *The merge of two surveys is applied to Island Bay* (131 changed
+    buildings: none read by the reader, 101 too few returns, as intended)
+    and the region is rebuilding on the VM; the published v92 state is in
+    the clone's tar in the bucket and its layouts in `~/v89_layouts`.
+  - *`tools/keep_regions.sh save` refused on an idle VM*: its busy check
+    matched the ssh command that called it. Anchored to the build scripts,
+    as is `split_reader.sh collect`.
+
 - **Three cities on clones, and what the first run taught (2 Dec 2026).**
   Island Bay (Wellington, 3,607 buildings), Hillcrest (Auckland, 3,873) and
   Somerfield (Christchurch, 4,398) were fetched from LINZ's open S3 stores
