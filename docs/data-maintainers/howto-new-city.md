@@ -112,6 +112,16 @@ tools/split_reader.sh collect <tag>
 .venv/bin/python src/combine_regions.py
 ```
 
+`collect` unpacks each region once; running it again after a relaunch
+unpacks only the new ones. Before the combine, check each new region's
+address search is not empty, and run the step again where it is (it failed
+on every clone of the 2 Dec 2026 run, cause not yet known):
+
+```sh
+python3 -c "import json,sys; print(len(json.load(open('data/out/<region id>/addresses.json'))))"
+.venv/bin/python src/run_stage.py add_addresses <region id> && .venv/bin/python src/run_stage.py emit_region <region id>
+```
+
 ## 5. Merge a newer survey for changed buildings
 
 Where step 2 named `newer_dsm_s3`:

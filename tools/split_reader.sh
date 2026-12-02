@@ -137,10 +137,18 @@ case "$cmd" in
     # runs this is not itself taken for a build (tools/keep_regions.sh)
     pgrep -f '^(/usr)?(/bin/)?(ba)?sh ([^ ]*/)?(run_district_build|reader_build)\.sh' > /dev/null && { echo "a build is running here: collect afterwards"; exit 1; }
     mkdir -p "$HOME/split_$TAG" && gcloud storage cp -q -r "$DEST/*" "$HOME/split_$TAG/" || exit 1
+    # A tar is unpacked once. A second collect under the same tag (after a
+    # relaunch finished the regions a preempted clone owed) must not unpack
+    # the first ones again: what was done to them on this VM since, such as
+    # the address step run again, would be overwritten (2 Dec 2026).
+    # SPLIT_COLLECT_ALL=1 unpacks every tar regardless.
+    SEEN="$HOME/split_$TAG/.collected"; touch "$SEEN"
     n=0
     for t in "$HOME/split_$TAG"/*/*.tar; do
       case "$t" in */faces/*|*/logs/*) continue ;; esac   # a clone's faces and logs are not region outputs
-      tar -xf "$t" -C "$REPO_ROOT" && n=$((n + 1)) && echo "unpacked $(basename "$(dirname "$t")")/$(basename "$t" .tar | sed 's|__|/|g')"
+      key="$(basename "$(dirname "$t")")/$(basename "$t")"
+      if [ "${SPLIT_COLLECT_ALL:-0}" != 1 ] && grep -qxF "$key" "$SEEN"; then echo "already unpacked: $key"; continue; fi
+      tar -xf "$t" -C "$REPO_ROOT" && echo "$key" >> "$SEEN" && n=$((n + 1)) && echo "unpacked $(basename "$(dirname "$t")")/$(basename "$t" .tar | sed 's|__|/|g')"
     done
     echo "$n region(s) unpacked; next: src/combine_regions.py, then the deploy gate"
     ;;
