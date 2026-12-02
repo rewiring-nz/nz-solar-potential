@@ -13,11 +13,12 @@ it are withheld from every reader of the point cloud
 (src/pointcloud_source.py reads data/pointcloud_superseded/), so the building
 is fitted from the newer surface, as a building outside point-cloud coverage is.
 
-THE MEASUREMENT (2 Dec 2026, buildings of 20 m2 or more). Island Bay,
-Wellington 2019-2020 against 2025: 101 of 3,035 changed (3.3%), the surveys
-0.02 m apart. Somerfield, Christchurch 2020-2021 against 2024-2025: 264 of
-3,865 (6.8%), the surveys 0.21 m apart, which is why the offset is removed
-before the comparison.
+THE MEASUREMENT (2 Dec 2026, outlines of 20 m2 or more). Island Bay,
+Wellington 2019-2020 against 2025: 131 of 3,306 changed (4.0%; 54 higher,
+27 lower), the surveys 0.02 m apart. Somerfield, Christchurch 2020-2021
+against 2024-2025: 324 of 4,213 (7.7%; 65 higher, 130 lower), the surveys
+0.20 m apart, which is why the offset is removed before the comparison. The
+thresholds are first values, not yet checked against renders.
 
 THE REASON. The point cloud carries many returns per square metre and the
 roof reader needs them; the 1 m surface is one sample per square metre. So
