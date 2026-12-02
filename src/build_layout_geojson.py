@@ -673,7 +673,8 @@ def _build_one_at(building_id, nudge_m):
                                       model.horizon_profile, _bld_far)
             _fs = facet_sun(dsm_band, dsm_ds.transform, dsm_ds.nodata,
                             facet_centroid.x, facet_centroid.y, model.hourly, _sctx,
-                            own_geom=f["geometry"], terrain_horizon_profile=model.horizon_profile)
+                            own_geom=f["geometry"], terrain_horizon_profile=model.horizon_profile,
+                            plane=(f.get("plane_a"), f.get("plane_b"), f.get("plane_c")))
             shading_factor = model.kept_sun(f["slope_deg"], f["aspect_deg"], _fs["beam"], _fs["sky"])
             facet_poa = model.annual_poa_kwh_per_m2(f["slope_deg"], f["aspect_deg"])
             if not modelled:
@@ -812,7 +813,8 @@ def _build_one_at(building_id, nudge_m):
                 cpt = pnl["geometry"].centroid
                 _ps = facet_sun(dsm_band, dsm_ds.transform, dsm_ds.nodata,
                                 cpt.x, cpt.y, model.hourly, _sctx, own_geom=f["geometry"],
-                                terrain_horizon_profile=model.horizon_profile)
+                                terrain_horizon_profile=model.horizon_profile,
+                                plane=(f.get("plane_a"), f.get("plane_b"), f.get("plane_c")))
                 # deep-shade veto stays a NEAR-FIELD direct-sun test: the far
                 # terrain lowers yield but must not delete panels a valley
                 # still deserves

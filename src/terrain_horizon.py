@@ -53,7 +53,8 @@ SAMPLE_STEP_M = 100.0  # coarser than the 8m DEM grid -- horizon angle changes s
 def compute_horizon_profile_from_array(band, transform, nodata, observer_x, observer_y,
                                         azimuth_step_deg=AZIMUTH_STEP_DEG, max_distance_km=MAX_DISTANCE_KM,
                                         sample_step_m=SAMPLE_STEP_M, exclude_geom=None,
-                                        exclude_max_z=None, observer_z=None):
+                                        exclude_max_z=None, observer_z=None,
+                                        near_step_m=None, near_reach_m=0.0):
     """Same ray-marching as compute_horizon_profile, but against an
     already-loaded (band, transform, nodata) instead of opening a file --
     the shared entry point both the wide-area terrain profile and
@@ -94,6 +95,12 @@ def compute_horizon_profile_from_array(band, transform, nodata, observer_x, obse
         observer_z = float(np.median(win[ok]))
 
     distances = np.arange(sample_step_m, max_distance_km * 1000, sample_step_m)
+    if near_step_m and near_reach_m > 0:
+        # finer steps close in: at sample_step_m a wall nearer than the
+        # first sample is read where the ray next lands, further off and so
+        # lower in the sky (building_shading.NEAR_SHADE_FINE)
+        distances = np.concatenate([np.arange(near_step_m, near_reach_m, near_step_m),
+                                    np.arange(near_reach_m, max_distance_km * 1000, sample_step_m)])
     azimuths = np.arange(0, 360, azimuth_step_deg)
 
     # Fully vectorized over (azimuth x distance) rather than looping azimuths in Python --
@@ -116,7 +123,11 @@ def compute_horizon_profile_from_array(band, transform, nodata, observer_x, obse
     valid = in_bounds & ~np.isnan(zs)
     if exclude_geom is not None:
         in_excl = shapely.contains_xy(exclude_geom, xs, ys).reshape(xs.shape)
-        if exclude_max_z is not None:
+        if callable(exclude_max_z):
+            # a height limit for each sample: the observer's own roof plane
+            # there, so its upslope part is masked and a wall above it is not
+            in_excl = in_excl & (zs <= np.asarray(exclude_max_z(xs, ys)).reshape(xs.shape))
+        elif exclude_max_z is not None:
             # Only mask what is plausibly the observer's OWN ROOF. Anything
             # inside the footprint standing well above it -- overhanging tree
             # canopy, a neighbour's crown reaching over -- is a real blocker

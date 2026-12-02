@@ -51,6 +51,7 @@ same "cost a bit of headline kWh, not overstate a shaded roof" direction
 this project's obstruction/shading logic already leans.
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -81,6 +82,48 @@ OWN_ROOF_MARGIN_M = 1.0  # buffer added around the building's own footprint befo
 # inputs are never mutated after SolarModel builds them.
 _OWN_BUFFER = [None, None]
 _SUN = [None, None, None]
+
+
+# SHADE FROM THE HIGHER ROOF NEXT DOOR, COUNTED. SOLAR_NEAR_SHADE_FINE=1 (off)
+# reads the near horizon as it stands at the panel:
+#   - the observer is on the face's own plane, not on the 1 m surface cell
+#     under it (a cell at a wall is partly the wall);
+#   - the first NEAR_FINE_REACH_M are sampled every NEAR_FINE_STEP_M, where
+#     the default 2 m step reads a wall 0.6 m away where the ray next lands,
+#     2 m off and so far lower in the sky; and every 2 degrees, not 4;
+#   - the face's own roof is masked by its plane (anything up to
+#     NEAR_FINE_OWN_M above the plane, within NEAR_FINE_MARGIN_M of the
+#     face), not by everything within 1 m of it up to 2.5 m above the
+#     observer, which masked the foot of a 2 m wall as the face's own roof.
+# MEASURED on 31 Trent Street, Island Bay (#5129652): a near-flat lean-to at
+# 6.8 m under the gable of the main roof (9.0 m) to its north. Sun kept by
+# its 12 panels: 0.961 by the default, 0.910 this way; the two beside the
+# wall 0.894 and 0.897 against 0.711 and 0.791. At 0.961 the lean-to
+# out-yielded the main roof's east face and filled before it; at 0.910 it
+# does not. A change to every building's shade: off until a region is
+# rebuilt both ways and the roofs that move are rendered.
+NEAR_SHADE_FINE = os.environ.get("SOLAR_NEAR_SHADE_FINE", "0") == "1"
+NEAR_FINE_STEP_M, NEAR_FINE_REACH_M, NEAR_FINE_AZIMUTH_DEG = 0.5, 12.0, 2.0
+NEAR_FINE_OWN_M, NEAR_FINE_MARGIN_M = 0.5, 0.3
+NEAR_FINE_OBSERVER_M = 0.1   # the panel's own height over the plane
+
+
+def _fine_profile(dsm_band, dsm_transform, dsm_nodata, x, y, own_geom, plane):
+    """The near horizon at (x, y) on the face with plane (a, b, c): z = ax + by + c."""
+    a, b, c = plane
+    try:
+        return compute_horizon_profile_from_array(
+            dsm_band, dsm_transform, dsm_nodata, x, y,
+            azimuth_step_deg=NEAR_FINE_AZIMUTH_DEG,
+            max_distance_km=BUILDING_MAX_DISTANCE_KM,
+            sample_step_m=BUILDING_SAMPLE_STEP_M,
+            exclude_geom=own_geom.buffer(NEAR_FINE_MARGIN_M) if own_geom is not None else None,
+            exclude_max_z=lambda xs, ys: a * xs + b * ys + c + NEAR_FINE_OWN_M,
+            observer_z=a * x + b * y + c + NEAR_FINE_OBSERVER_M,
+            near_step_m=NEAR_FINE_STEP_M, near_reach_m=NEAR_FINE_REACH_M,
+        )
+    except ValueError:
+        return None
 
 
 def _own_buffer(own_geom):
@@ -188,7 +231,7 @@ def facet_sun_context(hourly, slope_deg, aspect_deg, terrain_horizon_profile=Non
 
 
 def facet_sun(dsm_band, dsm_transform, dsm_nodata, x, y, hourly, ctx, own_geom=None,
-              terrain_horizon_profile=None):
+              terrain_horizon_profile=None, plane=None):
     """What a point on a facet keeps, as {near, beam, sky}:
 
       near  the old near-field DNI factor (building_shading_factor), kept for
@@ -204,7 +247,10 @@ def facet_sun(dsm_band, dsm_transform, dsm_nodata, x, y, hourly, ctx, own_geom=N
     all of it, which overstated shade 2-3x and multiplied the near and far
     terrain together."""
     import numpy as np
-    profile = _near_profile(dsm_band, dsm_transform, dsm_nodata, x, y, own_geom)
+    if NEAR_SHADE_FINE and plane is not None and all(v is not None for v in plane):
+        profile = _fine_profile(dsm_band, dsm_transform, dsm_nodata, x, y, own_geom, plane)
+    else:
+        profile = _near_profile(dsm_band, dsm_transform, dsm_nodata, x, y, own_geom)
     sun_az, sun_el = _sun_baseline(hourly, terrain_horizon_profile)[:2]
     if profile is None:
         near, near_h, sky = 1.0, np.full(sun_el.shape, -90.0), 1.0

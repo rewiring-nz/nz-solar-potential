@@ -768,7 +768,7 @@ figure for the same thing. Code enforces this:
   section on faces that curve in plan (`SOLAR_CURVED_SPLIT`) and refitting the
   tilt of an empty face its returns reject (`SOLAR_EMPTY_FACE_REFIT`), and a
   panel grid along a read face's own edges instead of the building's shared
-  grid (`SOLAR_READ_FACE_GRID`). Arrays within `SOLAR_ARRAY_SUN_BAND` (off at 0; a share such as 0.03) of each other's yield fill largest first (`src/panel_fitting.py` `_larger_first_among_equals`). A
+  grid (`SOLAR_READ_FACE_GRID`). Arrays within `SOLAR_ARRAY_SUN_BAND` (off at 0; a share such as 0.03) of each other's yield fill largest first (`src/panel_fitting.py` `_larger_first_among_equals`). `SOLAR_NEAR_SHADE_FINE=1` (off) reads the near horizon from the face's own plane in 0.5 m steps, so a higher roof beside a low one shades it (`src/building_shading.py`). A
   drawn line end within 1 m of another drawn line is joined to it
   (`SOLAR_DANGLE_JOIN_M`, 0 turns it off). The
   3D view takes obstruction box tops from the DSM where `SITE.obstTopFromDsm`
