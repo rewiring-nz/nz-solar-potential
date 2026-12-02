@@ -890,7 +890,7 @@ function btEvaluate(ctx, prof, calib, tariff, sys) {
     // seasons, and a fifth child made its own check read it as double
     // ("Doesn't add up" on every open roof)
     N.genYear.note = `The same figure as the roof's generation in the yellow box ` +
-      `(${Math.round(ctx.genNode.value).toLocaleString()} kWh a year).`;
+      `(${(Math.round(ctx.genNode.value / 1000) * 1000).toLocaleString()} kWh a year).`;
   }
   // PAYING FOR IT WITH A LOAN: one fixed-repayment loan (econ.loan_rate_pct
   // over econ.loan_years) for what is bought on day one -- the solar system,
@@ -1715,7 +1715,7 @@ function btMethodHtml(r, prof, isBiz) {
     : "No battery: spare solar is exported.";
   return `<div class="sx-method">` +
     `<p><b>Electricity use.</b> ${useParts.trim()} ${heatText} ${evText} Together: ${go("use", Math.round(N.useYear.value).toLocaleString() + " kWh a year")}. ${calText}</p>` +
-    `<p><b>Solar.</b> The roof's own average day in each season, from its tilt, direction and shading (the curve on the building card): ${go("gen", Math.round(N.genYear.value).toLocaleString() + " kWh a year")}.</p>` +
+    `<p><b>Solar.</b> The roof's own average day in each season, from its tilt, direction and shading (the curve on the building card): ${go("gen", (Math.round(N.genYear.value / 1000) * 1000).toLocaleString() + " kWh a year")}.</p>` +
     `<p><b>Hour by hour.</b> For an average day in each season (${BT_SEASONS.map((s, i) => `${s} ${days[i]} days`).join(", ")}), each hour the solar powers the ${isBiz ? "building" : "home"} first. ${battText} The rest comes from the grid.</p>` +
     `<p><b>Bills.</b> Power from the grid at ${c(P.peak.value)} a kWh in peak hours (${btPeakText()}) and ${c(P.off.value)} off-peak; exports earn ${c(P.peakSell.value)} at peak and ${c(P.offSell.value)} off-peak; plus $${P.daily.value.toFixed(2)} a day. A month is ${P.month.value.toFixed(1)} days. A year: ${go("nowbill", btMoney(N.nowBill.value) + " today")}, ${go("solarbill", btMoney((prof.battery > 0 ? N.battBill : N.solarBill).value) + (prof.battery > 0 ? " with solar and the battery" : " with solar"))}.</p>` +
     `<p><b>Over the years.</b> ${BT_CAP(btChangeWords(btPriceChanges(E, P.peak === P.off)).join(", "))} and panels lose ${E.degradation_pct}% of their output a year, over a ${E.life_years}-year life. The inverter is replaced in year ${(E.inverter_replace_year || 0) + 1} at ${E.inverter_cost_pct}% of the solar cost${prof.battery > 0 ? `, the battery in year ${(E.battery_replace_year != null ? E.battery_replace_year : 14) + 1}` : ""}. Money is shown ${E.real_prices ? `in today's dollars (general inflation ${E.cpi_pct}% a year taken out)` : "in each year's own dollars"}.</p>` +
