@@ -123,4 +123,10 @@ before any test build with `save`).
 
 Then the [deploy gate and publish](dataset-operations.md#7-publish) as for
 any build, and add the new places to `site-config.js`: `towns` for the search
-box, and `priceRegionByArea` for the network's price region.
+box, and `priceRegionByArea` for the network's price region. Then run
+`python src/methodology.py` and commit `methodology.json` with it: the page's
+methodology text names every price region, and the tests fail on a stale one
+(main, 2 Dec 2026).
+
+After the site switches, check it live: open each new place by `lat`/`lng`,
+search for the area and for one street address, and open one building.
