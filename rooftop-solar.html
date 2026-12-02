@@ -2986,12 +2986,17 @@ function fmtPower(kwp) {
 function escHtml(s) {
   return String(s == null ? "" : s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
+// A yearly energy estimate to the nearest 1,000 kWh: the inputs (weather
+// years, shading, panel losses) carry ~10% uncertainty, so the hundreds and
+// units would be false precision. Below 1,000 kWh (one or two panels) the
+// nearest 100, so a small selection does not read as 0.
+function roundKwh(kwh) {
+  return kwh >= 1000 ? Math.round(kwh / 1000) * 1000 : Math.round(kwh / 100) * 100;
+}
 function fmtEnergy(kwhYear) {
   if (kwhYear >= 1e6) return (kwhYear / 1e6).toFixed(1) + " GWh/yr";
-  // a decimal below 100 MWh: one building's 8.5 MWh must not read as 9
   if (kwhYear >= 1e5) return Math.round(kwhYear / 1000).toLocaleString() + " MWh/yr";
-  if (kwhYear >= 1000) return (kwhYear / 1000).toFixed(1) + " MWh/yr";
-  return Math.round(kwhYear).toLocaleString() + " kWh/yr";
+  return roundKwh(kwhYear).toLocaleString() + " kWh/yr";
 }
 function coverageSelectHtml(id) {
   return `<select class="coverage-select" id="${id}">` + COVERAGE_OPTIONS.map(p =>
@@ -6452,7 +6457,7 @@ map.on("load", async () => {
     if (isLayout && el("fitted-count")) {
       el("fitted-count").textContent = count;
       el("fitted-kwp").textContent = kwp.toFixed(2);
-      el("fitted-kwh").textContent = Math.round(kwhYear).toLocaleString();
+      el("fitted-kwh").textContent = roundKwh(kwhYear).toLocaleString();
     }
     if (!isLayout && el("bldg-power")) {
       el("bldg-power").textContent = fmtPower(kwp);
