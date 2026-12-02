@@ -525,6 +525,22 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **v94 live: Island Bay with the two-survey merge (3 Dec 2026).** The 39
+  buildings that changed between the 2019-2020 and 2025 surveys take the
+  2025 surface (`src/merge_surfaces.py`); the owner approved the before and
+  after sheet (`data/review/v92/island_merge2.jpg`). Gate against v93: 16
+  roofs listed (1 zeroed and withheld, #5122295, 7 panels to none; 15 of 18
+  with less roof-face area), every one among the 39; published by hand past
+  the gate on that review. Every other building is unchanged. Checked live:
+  17 Valley Street (#5119620), no layout in v93, opens with one. The build
+  VM's Island Bay inputs carry the merge, so a rebuild gives the same.
+  - *The first gate run compared nothing:* the pull from the VM dropped
+    partway ("could not pull building_detail") and the script stopped; run
+    again, it passed through. **Open:** `tools/deploy_from_vm.sh` pushes
+    `origin main` from whatever branch is checked out, so from a branch the
+    site switch is still made by hand in a checkout of main.
+  - **Open:** Somerfield has 71 buildings under the same rule, not merged.
+
 - **v93 live: Somerfield joins (3 Dec 2026).** 38 regions, 44,716
   buildings. Gate against v92: the 40,318 existing buildings identical
   (1,664,573 panels both, nothing flagged). Somerfield: 4,398 buildings,
