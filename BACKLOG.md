@@ -553,10 +553,17 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     costs the build and not the read.
   - *`?b=<id>` alone does not fly to a building outside Queenstown*; with
     `lat`/`lng` it opens. **Open.**
-  - *The merge of two surveys is applied to Island Bay* (131 changed
-    buildings: none read by the reader, 101 too few returns, as intended)
-    and the region is rebuilding on the VM; the published v92 state is in
-    the clone's tar in the bucket and its layouts in `~/v89_layouts`.
+  - *The merge of two surveys, first rule, made Island Bay worse on roofs
+    that had not changed.* Rebuilt with the 131 buildings of the 30% rule:
+    68 lost panels, 49 gained. New buildings gained a layout (0 to 37-68
+    panels on several); roofs with a tree grown over them or a rough newer
+    surface swapped a good fit from the returns for the 1 m surface. The
+    rule is now 60% of pixels, a newer surface within 0.8 m of one plane,
+    and 40 m2 (`src/merge_surfaces.py`, measurement in its header): 39
+    buildings in Island Bay, 71 in Somerfield. Island Bay is rebuilding
+    with it; the first merged build is kept on the VM as
+    `~/kept_regions/island_merged_v1`, the published one as `island_v92`.
+    Not published: the 39 are to be rendered before and after first.
   - *`tools/keep_regions.sh save` refused on an idle VM*: its busy check
     matched the ssh command that called it. Anchored to the build scripts,
     as is `split_reader.sh collect`.
