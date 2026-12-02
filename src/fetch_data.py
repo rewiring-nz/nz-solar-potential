@@ -103,7 +103,11 @@ def fetch_raster(bbox_wgs84, api_key, layer_id, name, out_dir=DATA_DIR, format_k
             "services but not create exports. Permissions cannot be added to an "
             "existing key -- create a NEW one (data.linz.govt.nz -> your account "
             "-> API keys -> Create API key) with every permission ticked, "
-            "including export/download, and put it in .env as LINZ_API_KEY."
+            "including export/download, and put it in .env as LINZ_API_KEY. "
+            "Or fetch without a key from LINZ's open S3 stores: name the "
+            "region's collections as dsm_s3 and imagery_s3 in "
+            "data/regions/<region>/survey_pins.json "
+            "(docs/data-maintainers/howto-new-city.md)."
         )
     if resp.status_code >= 400:
         # LINZ returns a JSON body naming the exact problem (bad extent, wrong

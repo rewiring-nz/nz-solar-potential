@@ -47,6 +47,26 @@ Before a full build, also run the build's own code on a sample with the
 change off and on (`tools/layout_ab.py`, each change behind a `SOLAR_*`
 switch) and score both with `tools/layout_health.py`.
 
+## Building a district with the method
+
+- **One recipe, one place.** The switches of the reader-led build live in
+  `tools/reader_build.sh` and nowhere else: it reads then builds each
+  region, on the build VM or on each clone of a split run
+  (`tools/split_reader.sh`). A switch that is not yet reviewed is passed in
+  from the launch, never added to the recipe.
+- **A test on live regions is saved first.**
+  `tools/keep_regions.sh save <label> "<regions>"` before the build,
+  `restore <label>` before any combine that is to be published. The combine
+  publishes what is on disk, reviewed or not.
+- **A new city is a new test.** The reader was trained on Queenstown roofs.
+  Before a region in another city goes to a clone, read 16 of its roofs
+  (`tools/line_reader_faces.py <region> --ids ...`) and check its sources
+  ([howto-new-city.md](../../../docs/data-maintainers/howto-new-city.md)):
+  a survey with no public point cloud reads nothing.
+- The gate's lists name roofs to render. A changed reported roof is sent to
+  the owner as a before/after sheet (`tools/cases_sheet.py`) whatever the
+  counts say.
+
 ## Without cloud access: the public benchmark
 
 `tools/roof_benchmark.py fetch` downloads the 168 hand-drawn roofs as

@@ -308,7 +308,26 @@ figure for the same thing. Code enforces this:
 - **Never change code on the VM while it is building.** Each stage is a new
   process, so a mid-build change mixes code across regions without trace.
   The VM's `~/solar-map` is a git checkout: push, then `tools/sync_vm.sh` (or
-  `--ref <branch>`) pulls it; it refuses while the VM is busy.
+  `--ref <branch>`) pulls it; it refuses while the VM is busy. With no
+  `--ref` it checks out `main`: when the work is on a branch, pass the branch
+  every time, or the VM silently goes back to `main` (2 Dec 2026).
+- **A test build of live regions saves them first.** A build overwrites
+  `data/regions/<r>` and `data/out/<r>`, and the combine publishes whatever
+  is on disk. `tools/keep_regions.sh save <label> "<regions>"` before the
+  test, `restore <label>` before the next combine that is to be published.
+  Without it the 2 Dec 2026 basin test had to be undone by rebuilding 11
+  regions.
+- **Regions build in parallel on clones of the build VM**
+  (`tools/split_reader.sh`, limits in `tools/vm_start.sh --clone`). The
+  runbook for a region in a new city, from choosing its surveys to
+  publishing, is
+  [docs/data-maintainers/howto-new-city.md](docs/data-maintainers/howto-new-city.md).
+  The unit is one region on one machine. `status` lists launched regions
+  with no upload: with no clone alive, those were lost to a preemption and
+  are launched again. A script that writes a file named after a region uses
+  the id's flat form (`region_ids.file_slug`, `/` to `__`): a locality id
+  holds slashes, and a path built from it names folders that do not exist
+  (`tests/test_split_scripts.py`).
 - **Publish through the deploy gate.** `tools/deploy_from_vm.sh` pulls the
   VM's served set and runs `tools/predeploy_check.py` against the live
   build. `--push` publishes a new version folder to
@@ -544,6 +563,23 @@ figure for the same thing. Code enforces this:
   the covering DSM and disable cached point-cloud tiles for that run.
 - Missing aerial imagery does not stop a build: the fetcher warns and the
   build skips photo-based obstruction detection.
+- **A region's sources can be pinned** in
+  `data/regions/<region>/survey_pins.json` (`src/surveys.py` `region_pins`;
+  same keys as `SOLAR_SURVEY_OVERRIDES` for one region, which wins when
+  set). The file is read by every process that resolves the survey, on the
+  VM and on clones. `dsm_s3` and `imagery_s3` name LINZ's open S3
+  collections, fetched with no key: the route while the LINZ key cannot
+  create exports (it cannot, 2 Dec 2026; `session-check.sh` reports it).
+  Pin when the automatic choice is wrong for the build: the newest survey
+  with no public point cloud (the roof reader reads nothing without point
+  returns), or rural photos chosen over urban ones.
+- **Two surveys merge per building** (`src/merge_surfaces.py`, run by hand
+  on a region whose pins name `newer_dsm_s3`). A building that changed
+  between the surveys takes the newer 1 m surface in `dsm_mosaic.tif`, and
+  the older returns over it are withheld from every reader of the point
+  cloud (`data/pointcloud_superseded/`, read by `src/pointcloud_source.py`).
+  The thresholds (30% of roof pixels over 1 m off, after removing the
+  offset between the surveys) are first values, not yet checked on renders.
 - `src/s3_rasters.py` probes LERC decoding with system GDAL and Rasterio;
   preflight runs the probe before fetching and falls back from `GTiff` to
   `LIBERTIFF`. `SOLAR_TIFF_READER` overrides it. Native GDAL tools are in

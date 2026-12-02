@@ -39,16 +39,21 @@ export SOLAR_POINT_MERGE_LOOSE=1 SOLAR_ROOF_EDGE=survey SOLAR_POINT_GAP_SEAMS=1 
   SOLAR_READ_MAIN_PLANE=1 SOLAR_KEEP_READ_FACES=1 SOLAR_STUDENT_LEADS=1 SOLAR_KEEP_UNREAD_FACE=1
 left=0
 for r in $REGIONS; do
-  [ -f "$DONE/$r" ] && continue
+  # A locality id holds slashes (<council>/<town>/<suburb>): markers and logs
+  # take its flat form, as src/region_ids.file_slug does. With the id itself
+  # the log's folder did not exist, so the redirect failed and the build
+  # never ran (caught on the 2 Dec 2026 clones before their read ended).
+  s=$(printf '%s' "$r" | sed 's|/|__|g')
+  [ -f "$DONE/$s" ] && continue
   echo "=== $r reading $(date -u +%FT%TZ) ==="
   .venv/bin/python tools/line_reader_faces.py "$r" --out data/student_faces --jobs "$JOBS" 2>&1 \
     | grep -v "xFormers\|warn" | tail -2
   echo "=== $r building $(date -u +%FT%TZ) ==="
-  ./src/run_district_build.sh --force --regions "$r" > "$LOGS/dr_build_$r.out" 2>&1
-  f=$(grep -c FAILED "$LOGS/dr_build_$r.out")
+  ./src/run_district_build.sh --force --regions "$r" > "$LOGS/dr_build_$s.out" 2>&1
+  f=$(grep -c FAILED "$LOGS/dr_build_$s.out")
   echo "=== $r built: $f failed $(date -u +%FT%TZ) ==="
-  if [ "$f" = 0 ] && grep -q "=== complete" "$LOGS/dr_build_$r.out"; then
-    touch "$DONE/$r"
+  if [ "$f" = 0 ] && grep -q "=== complete" "$LOGS/dr_build_$s.out"; then
+    touch "$DONE/$s"
     [ -n "${READER_AFTER_REGION:-}" ] && "$READER_AFTER_REGION" "$r"
   else
     left=$((left + 1))

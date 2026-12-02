@@ -1,0 +1,126 @@
+# How to add a region in a new city
+
+Use this when the region is outside the surveys the map already uses, and
+when several regions build at once on clones of the build VM. It is the path
+Island Bay (Wellington), Hillcrest (Auckland) and Somerfield (Christchurch)
+took on 2 December 2026. For one more locality inside a city already on the
+map, [How to build a region](howto-build-a-region.md) is enough.
+
+Every step runs from a local checkout with Google Cloud access, on a pushed
+commit. Each step names the check that must pass before the next.
+
+## 1. Find the region and its sources
+
+```sh
+.venv/bin/python tools/find_area.py "island bay" --council wellington --details
+```
+
+Note the region id, the building count and the survey it names. Then check
+three things about that survey, because the automatic choice is the newest
+covering survey and that is not always the one to build from:
+
+| Check | Why | Where to look |
+| --- | --- | --- |
+| Does the LiDAR survey have a public point cloud? | The roof reader reads nothing on a roof without point returns | `https://opentopography.s3.sdsc.edu/pc-bulk?delimiter=/&prefix=NZ` lists the stores; file names carry the map sheet and year |
+| Are the photos the urban survey? | For Island Bay the automatic choice was the 0.2 m rural survey, not the 0.075 m urban one | `nz-imagery` on S3, `<region>/<survey>_<year>_<resolution>/rgb/2193/` |
+| Can the LINZ key create exports? | `session-check.sh` says. The key in use on 2 Dec 2026 cannot | Without it, rasters come from the open S3 stores (step 2) |
+
+Where the newest survey has no point cloud, build from the newest one that
+has, and name the newer surface for the merge in step 5.
+
+## 2. Pin the sources
+
+Write `data/regions/<region id>/survey_pins.json` on the build VM. Every
+process that resolves the survey reads it (`src/surveys.py`, `region_pins`).
+
+```json
+{
+ "dsm_layer": 105024,
+ "pointcloud_bulk_url": "https://opentopography.s3.sdsc.edu/pc-bulk/NZ19_Wellington",
+ "pointcloud_tile_year": "2019",
+ "imagery_layer": 124698,
+ "reference_imagery_layer": 124698,
+ "dsm_s3": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/wellington/wellington-city_2019-2020/dsm_1m/2193/",
+ "imagery_s3": "https://nz-imagery.s3-ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/",
+ "newer_dsm_s3": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dsm_1m/2193/"
+}
+```
+
+| Key | Meaning |
+| --- | --- |
+| `dsm_layer` | LINZ layer id of the LiDAR survey to build from. Its tile index and year follow from it |
+| `pointcloud_bulk_url`, `pointcloud_tile_year` | The point-cloud store and the year in its file names (`CL2_<sheet>_<year>_<tile>.laz`). The year in the names can differ from the survey's last year: Wellington 2019-2020 is `2019` |
+| `imagery_layer`, `reference_imagery_layer` | LINZ layer id of the photos. The same id for both means the photo is not shifted against a second one |
+| `dsm_s3`, `imagery_s3` | The same surface and photos as open S3 collection folders, read with no key |
+| `newer_dsm_s3` | Optional. A newer survey's surface, for buildings that changed (step 5) |
+
+Check the pins resolve before fetching:
+
+```sh
+.venv/bin/python -c "from src.surveys import survey_for; from src.region_build import area_bbox_wgs84 as b; r='<region id>'; s=survey_for(b(r), r); print(s['name'], s['lidar_tile_index_layer'], s['pointcloud_tile_year'], s['imagery_title'])"
+```
+
+## 3. Fetch, audit, and read a few roofs
+
+On the build VM, with no build running:
+
+```sh
+.venv/bin/python src/fetch_regions.py <region id> <region id> ...
+.venv/bin/python tools/audit_region_inputs.py | grep -E "<suburb>|PROBLEM"
+```
+
+The fetch must end with every point-cloud tile present, and the audit must
+say `ok` for each new region. Then read a handful of roofs with the reader
+switches of `tools/reader_build.sh` and `tools/line_reader_faces.py <region
+id> --ids <16 ids> --out ~/smoke`: most must be read, none with "too few
+returns". A region that fails this is not ready for a clone.
+
+## 4. Build on clones
+
+```sh
+tools/fleet.sh image                       # the VM's disk, inputs included, as the clone image
+tools/split_reader.sh launch <tag> "<regions for clone 1>" "<regions for clone 2>" ...
+tools/split_reader.sh status <tag>         # clones alive, regions uploaded, regions still owed
+```
+
+- Take the image after the fetch: a clone holds only what the image holds.
+- A clone builds the commit the launch ran from. `SPLIT_COMMIT=<sha>` names
+  another pushed commit.
+- Clones are spot machines. A stockout moves the start to the next machine
+  type and zone (`tools/vm_start.sh`). A clone Google takes back is deleted:
+  `status` lists its regions under "launched, no upload yet" with no clone
+  alive, and a second `launch` under the same tag finishes them.
+- One region builds on one machine. A region larger than a clone can build
+  in its 12 hours needs splitting first; there is no tool for that yet.
+
+When `status` shows every region uploaded, on the build VM:
+
+```sh
+tools/split_reader.sh collect <tag>
+.venv/bin/python src/combine_regions.py
+```
+
+## 5. Merge a newer survey for changed buildings
+
+Where step 2 named `newer_dsm_s3`:
+
+```sh
+.venv/bin/python src/merge_surfaces.py <region id> --dry    # counts only
+.venv/bin/python src/merge_surfaces.py <region id>
+```
+
+A building that changed between the two surveys takes the newer surface, and
+the older point cloud over it is withheld from every reader. The region is
+then read and built again. The rule, its thresholds and the measured counts
+are in the header of `src/merge_surfaces.py`.
+
+## 6. Gate and publish
+
+Before the combine that is to be published, every region on disk must be in
+the state that is meant to ship. If a test build changed regions that are
+live, put them back first (`tools/keep_regions.sh restore <label>`; save them
+before any test build with `save`).
+
+Then the [deploy gate and publish](dataset-operations.md#7-publish) as for
+any build, and add the new places to `site-config.js`: `towns` for the search
+box, and `priceRegionByArea` for the network's price region.

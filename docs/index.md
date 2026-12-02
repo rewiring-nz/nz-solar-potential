@@ -20,6 +20,7 @@ Start here. Each how-to is a short set of steps ending in "Next steps".
 | [Run the cloud quickstart](data-maintainers/howto-cloud-quickstart.md) | Build the default area on the shared VM and open a developer preview. |
 | [Build a region](data-maintainers/howto-build-a-region.md) | Find, check and build another area, locally or on the shared VM. |
 | [Build several regions](data-maintainers/howto-scale.md) | Build multiple regions and view them on one map: locally, on the shared VM or on a fleet. |
+| [Add a region in a new city](data-maintainers/howto-new-city.md) | Choose and pin the surveys, fetch without a LINZ export key, build on clones of the VM, merge a newer survey, publish. |
 | [Build data in the web interface](data-maintainers/web-pipeline.md) | Check area data, choose work on a map, see an estimate (with cloud cost), and follow local, developer-preview or published builds. |
 | [Pipeline run options](data-maintainers/reference-pipeline.md) | Reference: every way to run the pipeline, its options, environment variables and cost prompts. |
 

@@ -1,0 +1,62 @@
+#!/bin/bash
+# Keep, and put back, what a build wrote for named regions.
+#
+#   tools/keep_regions.sh save    <label> "<region> <region> ..."
+#   tools/keep_regions.sh restore <label>
+#   tools/keep_regions.sh list
+#
+# THE RULE. A test build of regions that are on the live map saves them first
+# and restores them before the next combine that is to be published.
+#
+# THE REASON. A build overwrites data/regions/<r> and data/out/<r>, and the
+# combine publishes whatever is on disk. On 2 Dec 2026 the Queenstown basin
+# was rebuilt with an unreviewed switch; only the layouts had been kept, so
+# putting the 11 regions back for a release meant rebuilding them (1.9 VM
+# hours) instead of copying them.
+#
+# WHAT IS KEPT. Per region: everything under data/out/<r> (what the combine
+# reads), and from data/regions/<r> every file the build writes, which is
+# everything except the fetched inputs (rasters, outlines, tile lists). The
+# reader's faces under data/student_faces are inputs to a build, not outputs,
+# and are left alone. Copies go to ~/kept_regions/<label>/.
+set -u
+cd "$(dirname "$0")/.."
+KEPT=${KEEP_DIR:-$HOME/kept_regions}
+INPUTS='--exclude=*_mosaic.tif --exclude=*_footprints --exclude=building_outlines*.geojson --exclude=pointcloud_tiles.txt --exclude=locality.json --exclude=survey_pins.json --exclude=display_tiles --exclude=previous_imagery --exclude=dsm_points_survey.tif'
+cmd=${1:-}; LABEL=${2:-}
+case "$cmd" in
+  save)
+    REGIONS=${3:?regions, space separated}
+    [ -n "$LABEL" ] || { sed -n '2,6p' "$0"; exit 2; }
+    [ -e "$KEPT/$LABEL" ] && { echo "$KEPT/$LABEL exists: a kept copy is never overwritten"; exit 1; }
+    pgrep -f "run_district_build|reader_build" > /dev/null && { echo "a build is running: its regions are half written"; exit 1; }
+    for r in $REGIONS; do
+      [ -d "data/out/$r" ] || { echo "no data/out/$r: nothing built to keep"; exit 1; }
+    done
+    for r in $REGIONS; do
+      mkdir -p "$KEPT/$LABEL/out/$r" "$KEPT/$LABEL/regions/$r"
+      rsync -a "data/out/$r/" "$KEPT/$LABEL/out/$r/" || exit 1
+      # shellcheck disable=SC2086
+      rsync -a $INPUTS "data/regions/$r/" "$KEPT/$LABEL/regions/$r/" || exit 1
+      echo "$r" >> "$KEPT/$LABEL/regions.txt"
+    done
+    git rev-parse HEAD > "$KEPT/$LABEL/commit.txt" 2>/dev/null
+    echo "kept $(wc -l < "$KEPT/$LABEL/regions.txt" | tr -d ' ') region(s) as $LABEL ($(du -sh "$KEPT/$LABEL" | cut -f1))"
+    ;;
+  restore)
+    [ -f "$KEPT/$LABEL/regions.txt" ] || { echo "no kept copy $LABEL in $KEPT"; exit 1; }
+    pgrep -f "run_district_build|reader_build" > /dev/null && { echo "a build is running: restore afterwards"; exit 1; }
+    while read -r r; do
+      rsync -a --delete "$KEPT/$LABEL/out/$r/" "data/out/$r/" || exit 1
+      rsync -a "$KEPT/$LABEL/regions/$r/" "data/regions/$r/" || exit 1
+      echo "restored $r"
+    done < "$KEPT/$LABEL/regions.txt"
+    echo "next: src/combine_regions.py, then the deploy gate"
+    ;;
+  list)
+    for d in "$KEPT"/*/; do
+      [ -f "$d/regions.txt" ] && echo "$(basename "$d"): $(wc -l < "$d/regions.txt" | tr -d ' ') region(s), commit $(cut -c1-8 "$d/commit.txt" 2>/dev/null)"
+    done
+    ;;
+  *) sed -n '2,6p' "$0"; exit 2 ;;
+esac

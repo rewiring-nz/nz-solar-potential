@@ -52,10 +52,12 @@ git fetch -q origin && git checkout -q --detach $COMMIT || echo "COULD NOT CHECK
 rm -rf ~/dr_done                      # the image's markers belong to the VM it was taken from
 cat > ~/after_region.sh <<'EOA'
 #!/bin/bash
-# every file under data/ written since this region started, as one tar
+# every file under data/ written since this region started, as one tar,
+# named by the region id's flat form (a locality id holds slashes)
 cd ~/solar-map
+s=\$(printf '%s' "\$1" | sed 's|/|__|g')
 find data -type f -newer ~/region_start -not -path 'data/build_logs/*' -print0 \\
-  | tar -cf ~/\$1.tar --null -T - && gcloud storage cp -q ~/\$1.tar "\$SPLIT_DEST/\$1.tar" && rm ~/\$1.tar
+  | tar -cf ~/\$s.tar --null -T - && gcloud storage cp -q ~/\$s.tar "\$SPLIT_DEST/\$s.tar" && rm ~/\$s.tar
 touch ~/region_start
 EOA
 chmod +x ~/after_region.sh
@@ -74,14 +76,25 @@ case "$cmd" in
     shift 2
     [ $# -ge 1 ] || { echo "give one region list per clone"; exit 2; }
     [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes: a clone builds a pushed commit"; exit 1; }
-    COMMIT=$(git rev-parse HEAD)
+    # SPLIT_COMMIT builds a pushed commit other than HEAD (a relaunch after
+    # the branch moved on) without touching this checkout.
+    COMMIT=$(git rev-parse "${SPLIT_COMMIT:-HEAD}") || exit 1
     git fetch -q origin && [ -n "$(git branch -r --contains "$COMMIT")" ] || { echo "$COMMIT is not pushed: a clone could not check it out"; exit 1; }
+    # The launch is recorded in the bucket: status compares these regions
+    # with the tars that arrived. A clone Google takes back is deleted and
+    # leaves no other trace (Somerfield's, 2 Dec 2026, 20 minutes in).
+    STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+    REC=$(mktemp); { echo "commit $COMMIT"; for regions in "$@"; do for r in $regions; do echo "region $r"; done; done; } > "$REC"
+    gcloud storage cp -q "$REC" "$DEST/launch_$STAMP.txt" || { echo "could not record the launch in $DEST"; exit 1; }
+    rm -f "$REC"
     JOB=$(mktemp); make_job > "$JOB"
     [ "${SPLIT_PRINT_JOB:-0}" = 1 ] && cat "$JOB"
     i=0
     for regions in "$@"; do
       i=$((i + 1))
-      bash tools/vm_start.sh --clone "split-$(echo "$TAG" | tr _ -)-$i" "$regions" tools/clone_startup.sh "$JOB" || { echo "clone $i not started"; exit 2; }
+      # the time in the name: a second launch under one tag does not collide
+      # with clones of the first that are still alive
+      bash tools/vm_start.sh --clone "split-$(echo "$TAG" | tr _ -)-$i-$(date -u +%H%M%S)" "$regions" tools/clone_startup.sh "$JOB" || { echo "clone $i not started"; exit 2; }
     done
     rm -f "$JOB"
     ;;
@@ -89,13 +102,20 @@ case "$cmd" in
     echo "clones alive:"; gcloud compute instances list --project="$PROJECT" --filter="labels.role=solar-split" \
       --format="table(name,zone.basename(),status,creationTimestamp.date('%H:%M'),metadata.items.regions)"
     echo "regions uploaded:"; gcloud storage ls "$DEST/**.tar" 2>/dev/null | sed "s|$DEST/||"
+    # launched and not uploaded: still building if its clone is alive above,
+    # lost with its clone if not (launch those again)
+    DONE=$(gcloud storage ls "$DEST/**.tar" 2>/dev/null | sed 's|.*/||; s|\.tar$||')
+    echo "launched, no upload yet:"
+    gcloud storage cat "$DEST/launch_*.txt" 2>/dev/null | sed -n 's/^region //p' | sort -u | while read -r r; do
+      printf '%s\n' "$DONE" | grep -qxF "$(printf '%s' "$r" | sed 's|/|__|g')" || echo "  $r"
+    done
     ;;
   collect)
     pgrep -f "run_district_build|reader_build|line_reader_faces" > /dev/null && { echo "a build is running here: collect afterwards"; exit 1; }
     mkdir -p "$HOME/split_$TAG" && gcloud storage cp -q -r "$DEST/*" "$HOME/split_$TAG/" || exit 1
     n=0
     for t in "$HOME/split_$TAG"/*/*.tar; do
-      tar -xf "$t" -C "$REPO_ROOT" && n=$((n + 1)) && echo "unpacked $(basename "$(dirname "$t")")/$(basename "$t" .tar)"
+      tar -xf "$t" -C "$REPO_ROOT" && n=$((n + 1)) && echo "unpacked $(basename "$(dirname "$t")")/$(basename "$t" .tar | sed 's|__|/|g')"
     done
     echo "$n region(s) unpacked; next: src/combine_regions.py, then the deploy gate"
     ;;

@@ -525,6 +525,57 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Three cities on clones, and what the first run taught (2 Dec 2026).**
+  Island Bay (Wellington, 3,607 buildings), Hillcrest (Auckland, 3,873) and
+  Somerfield (Christchurch, 4,398) were fetched from LINZ's open S3 stores
+  and launched on three spot clones, reader-led recipe plus
+  `SOLAR_READ_FACE_GRID=1`; results and the published version are recorded
+  in the entry above this one when the run ends. The runbook is
+  `docs/data-maintainers/howto-new-city.md`. Faults found and what changed:
+  - *The LINZ key cannot create exports*, so the raster fetch stopped at the
+    first surface. Sources are now pinned per region
+    (`data/regions/<r>/survey_pins.json`, `src/surveys.py`), with `dsm_s3`
+    and `imagery_s3` read from the open stores with no key.
+  - *The newest survey is not always the one to build from.* Wellington 2025
+    and Christchurch 2024-2025 have no public point cloud, and the reader
+    reads nothing without returns: both build from the survey before
+    (2019-2020, 2020-2021). For Island Bay the automatic photo choice was
+    the 0.2 m rural survey over the 0.075 m urban one. Both are pinned by
+    hand. **Open:** choose these automatically (point-cloud store, year in
+    the file names, S3 collection and urban photos from the survey's own
+    metadata), so a national run needs no hand-written pins; and rank photo
+    surveys by resolution before recency in `src/surveys.py`
+    `_select_imagery` (not changed here: it would move Queenstown's choice).
+  - *Buildings that changed between two surveys.* `src/merge_surfaces.py`
+    gives a changed building the newer 1 m surface and withholds the older
+    returns over it. Dry run: 131 of 3,306 in Island Bay (4.0%), 324 of
+    4,213 in Somerfield (7.7%). **Open:** apply it, rebuild both regions,
+    and check the thresholds on renders of changed buildings.
+  - *Locality ids hold slashes.* `tools/reader_build.sh` wrote its build log
+    and done-marker, and the clone's upload its tar, to paths holding the
+    id; the folders did not exist, so the build would not have run and the
+    upload would have failed, after which a clone deletes itself. Caught
+    while the clones were reading (folders made by hand on the three);
+    the scripts now use the flat id (`tests/test_split_scripts.py`).
+  - *Spot capacity.* Zone -a had no c2d-standard-16; one clone was taken
+    back 20 minutes in. `tools/vm_start.sh --clone` now moves to the next
+    machine type and zone on a stockout only, `split_reader.sh` records each
+    launch in the bucket and `status` lists launched regions with no upload,
+    and clone names carry the time so a relaunch under one tag does not
+    collide. `SPLIT_COMMIT` builds a pushed commit other than HEAD.
+  - *A test build overwrote live regions.* The basin test of
+    `SOLAR_READ_FACE_GRID` kept only layouts, so restoring the 11 regions
+    for a release meant rebuilding them. `tools/keep_regions.sh` saves and
+    restores a region's built state.
+  - *`tools/sync_vm.sh` with no `--ref` checks out main*, which moved the VM
+    off the branch between two builds; documented in AGENTS.md.
+  - **Open, for scale:** one region is one machine, so a locality larger
+    than a clone builds in 12 hours cannot be split yet (grid selections
+    exist for the web panel but are not combined into the served set);
+    every clone also runs a full 35-region combine it throws away; and the
+    clone image is the whole 600 GB build disk, where a region needs only
+    its own inputs and the model.
+
 - **Queenstown basin rebuilding with `SOLAR_READ_FACE_GRID=1` (2 Dec, VM
   `~/basin_build.out`).** 11 regions (`pilot town_west_fernhill
   town_gorge_north town_south_lake frankton_arm frankton_arm_lake

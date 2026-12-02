@@ -188,6 +188,10 @@ def _rasterio_crop(vrt, output, bounds, res, resampling):
 
 def tile_index(collection_url):
     """{item id: (lon/lat bbox, tiff url)}, cached per collection."""
+    # The folder or its collection.json: both name the same collection, and a
+    # pin written with the file's URL asked for collection.json/collection.json
+    # (404, 2 Dec 2026).
+    collection_url = collection_url.removesuffix("collection.json")
     if not collection_url.endswith("/"):
         collection_url += "/"
     INDEX_DIR.mkdir(parents=True, exist_ok=True)

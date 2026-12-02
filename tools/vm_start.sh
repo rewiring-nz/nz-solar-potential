@@ -100,16 +100,38 @@ if [ "${1:-}" = "--clone" ]; then
   python3 -c "import sys;sys.exit(0 if $HOURS + ($ALIVE + 1) * $MAXH <= $CAP else 1)" \
     || { echo "REFUSED: $ALIVE clone(s) alive plus this one, at $MAXH h each, would pass the month's cap of $CAP h. The owner raises it in $BUDGET."; exit 2; }
   [ "${CLONE_DRY_RUN:-0}" = "1" ] && { echo "dry run: would create $NAME"; exit 0; }
-  gcloud compute instances create "$NAME" --project="$PROJECT" --zone "${CLONE_ZONE:-australia-southeast1-a}" \
-    --machine-type "${CLONE_MACHINE:-c2d-standard-16}" --image solar-worker --image-project "$PROJECT" \
-    --boot-disk-size 600GB --boot-disk-type pd-standard \
-    --provisioning-model SPOT --instance-termination-action DELETE \
-    --max-run-duration "${MAXH}h" \
-    --scopes storage-rw,compute-rw --labels role=solar-split \
-    --metadata "regions=$REGIONS" \
-    --metadata-from-file "startup-script=$STARTUP,clone-job=$JOB" \
-    --quiet --format="value(name,status)"
-  exit $?
+  # WHERE. Spot capacity runs out by machine type and zone: on 2 Dec 2026
+  # zone -a had no c2d-standard-16 (stockout) while n2-standard-16 started
+  # in -b at once. Each candidate is tried in turn and only a stockout moves
+  # on to the next; any other failure stops. Quotas measured that day in
+  # australia-southeast1: C2D 100 cores, N2 200, T2D 24 (the build VM holds
+  # 16), N2D 16. CLONE_MACHINE and CLONE_ZONE together name one candidate.
+  if [ -n "${CLONE_MACHINE:-}" ] || [ -n "${CLONE_ZONE:-}" ]; then
+    CANDIDATES="${CLONE_MACHINE:-c2d-standard-16}@${CLONE_ZONE:-australia-southeast1-a}"
+  else
+    CANDIDATES=${CLONE_CANDIDATES:-"c2d-standard-16@australia-southeast1-a n2-standard-16@australia-southeast1-b n2-standard-16@australia-southeast1-a n2-standard-16@australia-southeast1-c"}
+  fi
+  ERR=$(mktemp)
+  for cand in $CANDIDATES; do
+    if gcloud compute instances create "$NAME" --project="$PROJECT" --zone "${cand#*@}" \
+      --machine-type "${cand%@*}" --image solar-worker --image-project "$PROJECT" \
+      --boot-disk-size 600GB --boot-disk-type pd-standard \
+      --provisioning-model SPOT --instance-termination-action DELETE \
+      --max-run-duration "${MAXH}h" \
+      --scopes storage-rw,compute-rw --labels role=solar-split \
+      --metadata "regions=$REGIONS" \
+      --metadata-from-file "startup-script=$STARTUP,clone-job=$JOB" \
+      --quiet --format="value(name,status)" 2>"$ERR"; then
+      echo "  $NAME is a ${cand%@*} in ${cand#*@}"; rm -f "$ERR"; exit 0
+    fi
+    if grep -qiE "stockout|does not have enough resources|ZONE_RESOURCE_POOL_EXHAUSTED" "$ERR"; then
+      echo "  no spot ${cand%@*} in ${cand#*@} (stockout): trying the next"
+      continue
+    fi
+    cat "$ERR"; rm -f "$ERR"; exit 1
+  done
+  echo "no candidate had capacity: $CANDIDATES"; rm -f "$ERR"
+  exit 1
 fi
 if python3 -c "import sys;sys.exit(0 if $HOURS < $CAP else 1)"; then
   gcloud compute instances start "$VM" --zone "$ZONE" --project "$PROJECT"

@@ -155,6 +155,9 @@ run "local releases"         $PY tests/test_local_releases.py
 run "local release HTTP"     $PY tests/test_local_release_web.py
 run "pipeline web panel cloud" $PY tests/test_pipeline_web_cloud.py
 run "dynamic LINZ source discovery" $PY tests/test_surveys.py
+run "per-region pinned sources"   $PY tests/test_region_pins.py
+run "two-survey surface merge"     $PY tests/test_merge_surfaces.py
+run "clone scripts, locality ids"  $PY tests/test_split_scripts.py
 run "diagram vs code"       $PY tools/check_diagram.py
 run "methodology vs code"   $PY tests/test_methodology.py
 run "roadmap vs code"       $PY tests/test_roadmap.py
