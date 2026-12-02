@@ -23,13 +23,18 @@ set -u -o pipefail
 cd "$(dirname "$0")/.."
 KEPT=${KEEP_DIR:-$HOME/kept_regions}
 INPUTS='--exclude=*_mosaic.tif --exclude=*_footprints --exclude=building_outlines*.geojson --exclude=pointcloud_tiles.txt --exclude=locality.json --exclude=survey_pins.json --exclude=display_tiles --exclude=previous_imagery --exclude=dsm_points_survey.tif'
+# A build is running when a shell is running one of the build scripts. The
+# pattern is anchored to the start of the command line: an unanchored one
+# also matched the ssh command that called this script with "reader_build"
+# somewhere in its text, and refused a save on an idle VM (2 Dec 2026).
+building() { pgrep -f '^(/usr)?(/bin/)?(ba)?sh ([^ ]*/)?(run_district_build|reader_build)\.sh' > /dev/null; }
 cmd=${1:-}; LABEL=${2:-}
 case "$cmd" in
   save)
     REGIONS=${3:?regions, space separated}
     [ -n "$LABEL" ] || { sed -n '2,6p' "$0"; exit 2; }
     [ -e "$KEPT/$LABEL" ] && { echo "$KEPT/$LABEL exists: a kept copy is never overwritten"; exit 1; }
-    pgrep -f "run_district_build|reader_build" > /dev/null && { echo "a build is running: its regions are half written"; exit 1; }
+    building && { echo "a build is running: its regions are half written"; exit 1; }
     for r in $REGIONS; do
       [ -d "data/out/$r" ] || { echo "no data/out/$r: nothing built to keep"; exit 1; }
     done
@@ -46,7 +51,7 @@ case "$cmd" in
     ;;
   restore)
     [ -f "$KEPT/$LABEL/regions.txt" ] || { echo "no kept copy $LABEL in $KEPT"; exit 1; }
-    pgrep -f "run_district_build|reader_build" > /dev/null && { echo "a build is running: restore afterwards"; exit 1; }
+    building && { echo "a build is running: restore afterwards"; exit 1; }
     while read -r r; do
       # data/out/<r> is replaced whole, so a file the later build added does
       # not survive; data/regions/<r> is overlaid, its inputs untouched

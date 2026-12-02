@@ -111,7 +111,9 @@ case "$cmd" in
     done
     ;;
   collect)
-    pgrep -f "run_district_build|reader_build|line_reader_faces" > /dev/null && { echo "a build is running here: collect afterwards"; exit 1; }
+    # anchored to the start of the command line, so the ssh command that
+    # runs this is not itself taken for a build (tools/keep_regions.sh)
+    pgrep -f '^(/usr)?(/bin/)?(ba)?sh ([^ ]*/)?(run_district_build|reader_build)\.sh' > /dev/null && { echo "a build is running here: collect afterwards"; exit 1; }
     mkdir -p "$HOME/split_$TAG" && gcloud storage cp -q -r "$DEST/*" "$HOME/split_$TAG/" || exit 1
     n=0
     for t in "$HOME/split_$TAG"/*/*.tar; do
