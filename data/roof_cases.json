@@ -1565,6 +1565,17 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 5129652,
+   "region": "wellington-city/wellington/island-bay",
+   "first_flagged": "2026-12-03",
+   "defect": "This house is clearly not working in Island Bay, 3D is not showing, and panels are being p",
+   "quotes": [
+    "This house is clearly not working in Island Bay, 3D is not showing, and panels are being placed on the shady south facing roof face before the right hand roof face. Also panels are disappearing when using the edit panels and add panels option"
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }
