@@ -1,6 +1,7 @@
 """One 3D source per building from two LiDAR surveys.
 
     python src/merge_surfaces.py <region> [--dry]
+    python src/merge_surfaces.py <region> --undo     # inputs back to the older survey alone
 
 THE RULE. A region whose newest LiDAR survey has no public point cloud builds
 from the newest survey that has one, and takes the newer survey's 1 m surface
@@ -179,9 +180,40 @@ def merge(region, dry=False):
     return record
 
 
+def undo(region):
+    """Put a region's inputs back to the older survey alone.
+
+    The older surface returns to dsm_mosaic.tif and no returns are withheld.
+    What was built from the merge stays as built: restore a kept copy
+    (tools/keep_regions.sh) or rebuild. The changed buildings' readings were
+    removed for the merged build (tools/reader_build.sh, READER_IDS_FILE);
+    the ids are printed so they can be read again.
+    """
+    from src.region_build import area_paths
+    from src.region_ids import file_slug
+    paths = area_paths(region)
+    kept = paths["dir"] / "dsm_points_survey.tif"
+    record_path = paths["dir"] / "surface_merge.json"
+    if not kept.exists():
+        print(f"[{region}] no dsm_points_survey.tif: nothing was merged")
+        return []
+    shutil.copy2(kept, paths["dsm"])
+    (SUPERSEDED_DIR / f"{file_slug(region)}.geojson").unlink(missing_ok=True)
+    try:
+        changed = json.loads(record_path.read_text()).get("changed", [])
+    except (OSError, ValueError):
+        changed = []
+    record_path.unlink(missing_ok=True)
+    print(f"[{region}] older surface restored, no returns withheld; read again: {' '.join(map(str, changed))}")
+    return changed
+
+
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not args:
         sys.exit(__doc__)
     for name in args:
-        merge(name, dry="--dry" in sys.argv)
+        if "--undo" in sys.argv:
+            undo(name)
+        else:
+            merge(name, dry="--dry" in sys.argv)
