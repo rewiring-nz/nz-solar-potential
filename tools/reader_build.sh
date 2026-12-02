@@ -48,6 +48,8 @@ for r in $REGIONS; do
   # never ran (caught on the 2 Dec 2026 clones before their read ended).
   s=$(printf '%s' "$r" | sed 's|/|__|g')
   [ -f "$DONE/$s" ] && continue
+  # the moment this region starts, for a caller that packs what it wrote
+  [ -n "${READER_REGION_START:-}" ] && touch "$READER_REGION_START"
   if [ -f "${READER_FACES_DIR:-/nonexistent}/$s" ]; then
     # the read was done before and its faces put back (a clone relaunched
     # after a preemption: tools/split_reader.sh): build only

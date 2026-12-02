@@ -270,8 +270,11 @@ def environment_overrides(environ=None) -> dict:
     return configured
 
 
+PINS_DIR = Path(__file__).resolve().parent.parent / "pins"
+
+
 def region_pins(name, data_dir: Path = DATA_DIR) -> dict | None:
-    """A region's pinned sources, from data/regions/<region>/survey_pins.json.
+    """A region's pinned sources, from pins/<flat region id>.json.
 
     Same keys as SOLAR_SURVEY_OVERRIDES for one region. The environment form
     reaches only the process it is set for; the fetch, the image registration
@@ -281,7 +284,14 @@ def region_pins(name, data_dir: Path = DATA_DIR) -> dict | None:
     """
     if not name:
         return None
-    path = Path(data_dir) / "regions" / str(name) / "survey_pins.json"
+    # The tracked copy, pins/<flat id>.json in the repository, is what every
+    # machine has: data/ is not in Git, so a pin kept only there was lost on
+    # a laptop, a fresh VM or a clone image taken before it was written, and
+    # the region then built from the automatic choice with no word said. A
+    # file under data/regions/<region>/ still wins, for a trial on one machine.
+    local = Path(data_dir) / "regions" / str(name) / "survey_pins.json"
+    tracked = PINS_DIR / (str(name).replace("/", "__") + ".json")
+    path = local if local.is_file() else tracked
     try:
         pins = json.loads(path.read_text(encoding="utf-8"))
     except OSError:

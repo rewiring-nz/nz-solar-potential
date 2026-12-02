@@ -456,6 +456,10 @@ def combine(regions=None, out_root=OUT_ROOT, dest=DATA_DIR,
             shutil.move(str(work / "addresses.json"), str(dest / "addresses.json"))
             if (dest / "addresses").exists():
                 shutil.rmtree(dest / "addresses")
+        elif (work / "addresses").exists() and (dest / "addresses.json").exists():
+            # this build sharded the index: the flat file is the build
+            # before's, and the page and the deploy pull would prefer it
+            (dest / "addresses.json").unlink()
         for folder in ("building_detail", "heatmap_tiles", "addresses", "seasonal_curves", "summaries", "sun"):
             if (work / folder).exists():
                 if (dest / folder).exists():

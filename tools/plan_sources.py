@@ -2,7 +2,7 @@
 """Choose a region's LiDAR survey, point cloud and photos, and write its pins.
 
     python tools/plan_sources.py <region id>            # print the choice
-    python tools/plan_sources.py <region id> --write    # ...and write survey_pins.json
+    python tools/plan_sources.py <region id> --write    # ...and write pins/<flat region id>.json
 
 THE RULE. A region builds from the newest LiDAR survey that has a public
 point cloud, with the newest urban photos at 0.1 m or finer; where a newer
@@ -251,7 +251,7 @@ def plan(region):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("region")
-    ap.add_argument("--write", action="store_true", help="write data/regions/<region>/survey_pins.json")
+    ap.add_argument("--write", action="store_true", help="write pins/<flat region id>.json (commit it)")
     ap.add_argument("--force", action="store_true", help="replace an existing survey_pins.json")
     a = ap.parse_args(argv)
     result = plan(a.region)
@@ -267,7 +267,8 @@ def main(argv=None):
         return 1
     print(json.dumps(result["pins"], indent=1))
     if a.write:
-        dst = DATA / "regions" / a.region / "survey_pins.json"
+        dst = ROOT / "pins" / (a.region.replace("/", "__") + ".json")   # tracked: every machine builds from the same sources
+        dst.parent.mkdir(exist_ok=True)
         if dst.exists() and not a.force:
             print(f"  {dst} exists: not replaced (--force)")
             return 1

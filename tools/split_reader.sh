@@ -48,17 +48,34 @@ MD=http://metadata.google.internal/computeMetadata/v1/instance
 ME=\$(curl -sf -H "Metadata-Flavor: Google" "\$MD/name")
 ZONE=\$(curl -sf -H "Metadata-Flavor: Google" "\$MD/zone" | sed 's|.*/||')
 REGIONS=\$(curl -sf -H "Metadata-Flavor: Google" "\$MD/attributes/regions")
-git fetch -q origin && git checkout -q --detach $COMMIT || echo "COULD NOT CHECK OUT $COMMIT: building \$(git rev-parse --short HEAD)"
+# A clone that cannot check out the commit builds nothing: it used to go on
+# with the image's own code, and said so only in a log that died with it.
+if ! { git fetch -q origin && git checkout -q --detach $COMMIT; } > ~/checkout.out 2>&1; then
+  { echo "COULD NOT CHECK OUT $COMMIT on \$ME (image is at \$(git rev-parse --short HEAD)); nothing built"; cat ~/checkout.out; git status --short | head -20; } > ~/reader_build.out
+  gcloud storage cp -q ~/reader_build.out "$DEST/\$ME/reader_build.out"
+  gcloud compute instances delete "\$ME" --zone "\$ZONE" --quiet
+  exit 1
+fi
 rm -rf ~/dr_done                      # the image's markers belong to the VM it was taken from
 cat > ~/after_region.sh <<'EOA'
 #!/bin/bash
-# every file under data/ written since this region started, as one tar,
-# named by the region id's flat form (a locality id holds slashes)
+# THIS REGION'S OWN FILES, as one tar named by the region id's flat form (a
+# locality id holds slashes): what the build wrote under data/regions/<r>
+# (not the fetched inputs, which the build VM holds), all of data/out/<r>,
+# and the reader's faces written or restored since this region started.
+# It used to be every file under data/ newer than the clone's first region:
+# that carried a failed earlier region's half-built files inside the next
+# region's tar, and the clone's own combined map (its image's regions plus
+# one), which then replaced the build VM's pmtiles, summaries and snapshot
+# on collect.
 cd ~/solar-map
 s=\$(printf '%s' "\$1" | sed 's|/|__|g')
-find data -type f -newer ~/region_start -not -path 'data/build_logs/*' -print0 \\
-  | tar -cf ~/\$s.tar --null -T - && gcloud storage cp -q ~/\$s.tar "\$SPLIT_DEST/\$s.tar" && rm ~/\$s.tar
-touch ~/region_start
+{ find "data/regions/\$1" -type f -newer ~/region_start \\
+    -not -name '*_mosaic.tif' -not -path '*_footprints/*' -not -name 'building_outlines.geojson' \\
+    -not -name 'pointcloud_tiles.txt' -not -name 'locality.json' -not -name 'survey_pins.json' -print0
+  find "data/out/\$1" -type f -print0
+  find data/student_faces -type f -newer ~/region_start -print0
+} | tar -cf ~/\$s.tar --null -T - && gcloud storage cp -q ~/\$s.tar "\$SPLIT_DEST/\$s.tar" && rm ~/\$s.tar
 EOA
 chmod +x ~/after_region.sh
 cat > ~/after_read.sh <<'EOA'
@@ -78,10 +95,11 @@ mkdir -p ~/faces_done
 for r in \$REGIONS; do
   s=\$(printf '%s' "\$r" | sed 's|/|__|g')
   gcloud storage cp -q "$DEST/faces/\$s.tar" ~/\$s.faces.tar 2>/dev/null \\
-    && tar -xf ~/\$s.faces.tar -C ~/solar-map && touch ~/faces_done/\$s && rm ~/\$s.faces.tar
+    && tar -xmf ~/\$s.faces.tar -C ~/solar-map && touch ~/faces_done/\$s && rm ~/\$s.faces.tar   # -m: restored faces are new files here, so the region's tar takes them
 done
 export SPLIT_DEST="$DEST/\$ME" READER_AFTER_REGION=\$HOME/after_region.sh \\
-  READER_AFTER_READ=\$HOME/after_read.sh READER_FACES_DIR=\$HOME/faces_done
+  READER_AFTER_READ=\$HOME/after_read.sh READER_FACES_DIR=\$HOME/faces_done \\
+  READER_REGION_START=\$HOME/region_start
 # build switches outside the reader-led recipe, as set where launch ran
 export SOLAR_READ_FACE_GRID=${SOLAR_READ_FACE_GRID:-0}
 bash tools/reader_build.sh "\$REGIONS" > ~/reader_build.out 2>&1

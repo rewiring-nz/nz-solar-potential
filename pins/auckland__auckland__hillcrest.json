@@ -1,0 +1,9 @@
+{
+ "dsm_layer": 121992,
+ "pointcloud_bulk_url": "https://opentopography.s3.sdsc.edu/pc-bulk/NZ24_Auckland",
+ "pointcloud_tile_year": "2024",
+ "dsm_s3": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/auckland/auckland-part-1_2024/dsm_1m/2193/",
+ "imagery_s3": "https://nz-imagery.s3-ap-southeast-2.amazonaws.com/auckland/auckland_2024_0.075m/rgb/2193/",
+ "imagery_layer": 121752,
+ "reference_imagery_layer": 121752
+}

@@ -29,5 +29,18 @@ class RegionPinsTests(unittest.TestCase):
                 surveys.region_pins("a/b/c", Path(d))
 
 
+    def test_tracked_pins_are_read_and_a_local_file_wins(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            pins = Path(d) / "pins"; pins.mkdir()
+            (pins / "a__b__c.json").write_text(json.dumps({"dsm_layer": 7}))
+            with mock.patch.object(surveys, "PINS_DIR", pins):
+                self.assertEqual(surveys.region_pins("a/b/c", Path(d) / "data")["dsm_layer"], 7)
+                local = Path(d) / "data" / "regions" / "a/b/c" / "survey_pins.json"
+                local.parent.mkdir(parents=True)
+                local.write_text(json.dumps({"dsm_layer": 9}))
+                self.assertEqual(surveys.region_pins("a/b/c", Path(d) / "data")["dsm_layer"], 9)
+
+
 if __name__ == "__main__":
     unittest.main()
