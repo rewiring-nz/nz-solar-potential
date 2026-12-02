@@ -131,7 +131,9 @@ def check(region, version=None, site_config=None):
     tiles = [t for t in listing.read_text().split() if t] if listing.is_file() else []
     pc = DATA / "pointcloud"
     missing = [t for t in tiles if not (pc / t).exists() and not (pc / t.replace(".laz", ".copc.laz")).exists()]
-    if not tiles:
+    if not tiles and not locality:
+        R.warn("point cloud", "an old district region with no tile list: its tiles are not checked")
+    elif not tiles:
         R.fail("point cloud", "the region lists no point-cloud tiles")
     elif missing:
         R.fail("point cloud", f"{len(missing)} of {len(tiles)} tiles not on disk, e.g. {missing[0]}")
