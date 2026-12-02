@@ -585,7 +585,19 @@
         sun: p.props.sb != null ? { sb: p.props.sb, ab: p.props.ab, sh: p.props.sh } : null,
       }));
       S.originalCount = S.panels.length;
-      S.parked = [];
+      // The panels the build placed and the map is not showing (past the
+      // system-size slider) stay within the slider's reach: parked, the
+      // next one to show last, as setSize returns them. Dropped here, a
+      // roof of 48 placed panels showing 28 became a roof of 28 the moment
+      // it was edited, and the slider could no longer fill its other face
+      // (31 Trent Street, Island Bay, 3 Dec 2026).
+      const seen = new Set(shown);
+      S.parked = t.panels.filter(p => !seen.has(p))
+        .sort((a, b) => (b.props.fill_order != null ? b.props.fill_order : 0) - (a.props.fill_order != null ? a.props.fill_order : 0))
+        .map(p => ({
+          ring: p.ring.slice(0, -1).map(([lng, lat]) => toLocal(lng, lat)),
+          sun: p.props.sb != null ? { sb: p.props.sb, ab: p.props.ab, sh: p.props.sh } : null,
+        }));
       S.undo = [];
     }
     S.selected = new Set();
