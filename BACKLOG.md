@@ -577,9 +577,11 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     reads nothing without returns: both build from the survey before
     (2019-2020, 2020-2021). For Island Bay the automatic photo choice was
     the 0.2 m rural survey over the 0.075 m urban one. Both are pinned by
-    hand. **Open:** choose these automatically (point-cloud store, year in
-    the file names, S3 collection and urban photos from the survey's own
-    metadata), so a national run needs no hand-written pins; and rank photo
+    hand. `tools/plan_sources.py <region> --write` now chooses them
+    from the sources' own metadata (point-cloud store and the year in its
+    file names, S3 collections, urban photos, a newer surface) and gives the
+    same pins as the hand-written ones for all three regions. **Open:** run
+    it inside the fetch for a region with no pins; and rank photo
     surveys by resolution before recency in `src/surveys.py`
     `_select_imagery` (not changed here: it would move Queenstown's choice).
   - *Buildings that changed between two surveys.* `src/merge_surfaces.py`

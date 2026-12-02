@@ -30,7 +30,19 @@ has, and name the newer surface for the merge in step 5.
 
 ## 2. Pin the sources
 
-Write `data/regions/<region id>/survey_pins.json` on the build VM. Every
+```sh
+.venv/bin/python src/localities.py prepare <region id>
+.venv/bin/python tools/plan_sources.py <region id>            # prints the choice and why
+.venv/bin/python tools/plan_sources.py <region id> --write
+```
+
+`plan_sources.py` makes the three checks of step 1 from the sources' own
+metadata and writes `data/regions/<region id>/survey_pins.json`: the newest
+survey with a public point cloud, the newest urban photos at 0.1 m or finer,
+their open S3 collections, and a newer survey's surface where there is one.
+It reproduced the hand-written pins of Island Bay, Hillcrest and Somerfield.
+Read its printed list before `--write`: every survey it considered is there
+with what it found. Run it on the build VM, or copy the file there: every
 process that resolves the survey reads it (`src/surveys.py`, `region_pins`).
 
 ```json
