@@ -270,6 +270,29 @@ def environment_overrides(environ=None) -> dict:
     return configured
 
 
+def region_pins(name, data_dir: Path = DATA_DIR) -> dict | None:
+    """A region's pinned sources, from data/regions/<region>/survey_pins.json.
+
+    Same keys as SOLAR_SURVEY_OVERRIDES for one region. The environment form
+    reaches only the process it is set for; the fetch, the image registration
+    and the demolished check each resolve the survey in their own process, on
+    the build VM or on a clone of it, and a file beside the region's inputs
+    gives all of them the same sources. The environment form wins when set.
+    """
+    if not name:
+        return None
+    path = Path(data_dir) / "regions" / str(name) / "survey_pins.json"
+    try:
+        pins = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    except ValueError as exc:
+        raise LookupError(f"{path} is not valid JSON") from exc
+    if not isinstance(pins, dict):
+        raise LookupError(f"{path} must hold one object of pinned sources")
+    return pins
+
+
 def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
                get_json=None, now: float | None = None,
                overrides: dict | None = None, prefer_national: bool | None = None) -> dict:
@@ -284,6 +307,8 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
     path = _catalog_path(Path(data_dir))
     if overrides is None:
         overrides = environment_overrides().get(str(name))
+    if overrides is None:
+        overrides = region_pins(name, Path(data_dir))
     if overrides is None:
         overrides = {}
     if not isinstance(overrides, dict):
@@ -365,6 +390,12 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
         "imagery_layer": imagery["id"] if imagery else None,
         "reference_imagery_layer": reference["id"] if reference else None,
         "imagery_index_layer": overrides.get("imagery_index_layer"),
+        # LINZ's open S3 collections (STAC collection.json URLs), read with no
+        # key: the route when the key cannot create exports, and the way to
+        # take a named photo survey instead of the newest covering one.
+        "dsm_s3": overrides.get("dsm_s3"),
+        "imagery_s3": overrides.get("imagery_s3"),
+        "reference_imagery_s3": overrides.get("reference_imagery_s3"),
         "imagery_partial": partial,
     })
     if dsm and not out["pointcloud_bulk_url"]:
