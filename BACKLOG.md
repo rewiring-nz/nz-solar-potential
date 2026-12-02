@@ -525,6 +525,33 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **v93 live: Somerfield joins (3 Dec 2026).** 38 regions, 44,716
+  buildings. Gate against v92: the 40,318 existing buildings identical
+  (1,664,573 panels both, nothing flagged). Somerfield: 4,398 buildings,
+  4,295 with a layout, 3,831 read (45 too few returns, 1 error), 8,942
+  addresses; on its third clone (read 3 h 15 min, build 1 h 50 min).
+  Fifteen random homes in `data/review/v92/somerfield.jpg`. Checked live:
+  the search finds a Somerfield address and its building opens with Orion's
+  prices (Central Canterbury, 30).
+  - *The address step failed on this clone too* (three of three); run again
+    on the VM. The clone predates the log upload, so the cause is still
+    unknown. **Open:** read the next clone's uploaded build log.
+  - *One roof (1989849) was not read:* a display tile of the photo could not
+    be opened (`display_tiles/20_1027081_665543.webp`). **Open:** find how a
+    corrupt tile is written and have the reader skip to the mosaic.
+  - *Thin vertical lines in three render tiles* of Somerfield: a seam in the
+    photo mosaic stitched from S3 footprints
+    (`src/fetch_regions.py` `fetch_s3_footprints`). **Open:** not traced.
+  - *Survey merge, second rule, built on Island Bay:* 39 buildings, 30
+    gained panels and 6 lost (287 to 1,019), 4 of 3,484 other buildings
+    moved. Sheet of all 39 in `data/review/v92/island_merge2.jpg`, sent to
+    the owner; kept on the VM as `~/kept_regions/island_merged_v2`, not
+    published. Roofs fitted from the 1 m surface carry fewer lines than
+    read ones. `src/merge_surfaces.py --undo` puts a region's inputs back.
+  - `tools/split_reader.sh collect` unpacks each region once: a second
+    collect would have overwritten Island Bay and Hillcrest as repaired on
+    the VM.
+
 - **v92 live: Island Bay and Hillcrest on the Queenstown map (2 Dec 2026).**
   37 regions, 40,318 buildings. Gate against v91: Queenstown identical
   (1,430,253 panels both, nothing flagged), after the basin regions were
