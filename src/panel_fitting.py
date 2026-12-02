@@ -1328,9 +1328,38 @@ def _order_by_array(panels, poa_key):
     # would actually build them.
     ordered = sorted(groups.values(),
                      key=lambda g: (-sum(q[poa_key] for q in g) / len(g), -len(g)))
+    ordered = _larger_first_among_equals(ordered, poa_key)
     out = []
     for g in ordered:
         out.extend(_block_order(g, poa_key) if BLOCK_ORDER else _erosion_order(g, poa_key))
+    return out
+
+
+# ARRAYS AS SUNNY AS EACH OTHER: THE LARGER FILLS FIRST. SOLAR_ARRAY_SUN_BAND
+# (off at 0) is the share of yield within which two arrays count as equally
+# sunny; among those the one with more panels fills first. Ordered by mean
+# yield alone, 31 Trent Street, Island Bay (#5129652) filled a 12-panel
+# lean-to at 3 degrees (1,253 kWh/m2 after shade) before the 18-panel east
+# face of the main roof (1,240): 1% apart, which is inside what the sun model
+# and a 1 m surface can tell apart, and no installer starts on the lean-to.
+# The band is taken from the sunniest array still to place, so a chain of
+# small steps cannot carry a much shadier array forward.
+ARRAY_SUN_BAND = float(os.environ.get("SOLAR_ARRAY_SUN_BAND", "0"))
+
+
+def _larger_first_among_equals(arrays, poa_key, band=None):
+    """`arrays` (sunniest first) with each run of equally sunny ones largest first."""
+    band = ARRAY_SUN_BAND if band is None else band
+    if band <= 0 or len(arrays) < 2:
+        return arrays
+    mean = lambda g: sum(q[poa_key] for q in g) / len(g)
+    left, out = list(arrays), []
+    while left:
+        top = max(mean(g) for g in left)
+        equal = [g for g in left if mean(g) >= top * (1.0 - band)]
+        pick = max(equal, key=lambda g: (len(g), mean(g)))
+        out.append(pick)
+        left = [g for g in left if g is not pick]
     return out
 
 
