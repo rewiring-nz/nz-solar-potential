@@ -5,20 +5,32 @@
 THE RULE. A region whose newest LiDAR survey has no public point cloud builds
 from the newest survey that has one, and takes the newer survey's 1 m surface
 only for the buildings that changed between the two. A building changed when
-more than CHANGED_SHARE of its roof pixels sit more than CHANGED_M from the
-older surface, after the region's own offset between the surveys is taken
-out. For a changed building the newer surface replaces the older one in
-dsm_mosaic.tif (outline + PASTE_PAD_M), and the older survey's returns over
-it are withheld from every reader of the point cloud
-(src/pointcloud_source.py reads data/pointcloud_superseded/), so the building
-is fitted from the newer surface, as a building outside point-cloud coverage is.
+its outline is at least MIN_AREA_M2, more than CHANGED_SHARE of its roof
+pixels sit more than CHANGED_M from the older surface (after the region's own
+offset between the surveys is taken out), and the newer surface over it is
+smooth: its median distance from one fitted plane is at most ROUGH_MAX_M. For
+a changed building the newer surface replaces the older one in dsm_mosaic.tif
+(outline + PASTE_PAD_M), and the older survey's returns over it are withheld
+from every reader of the point cloud (src/pointcloud_source.py reads
+data/pointcloud_superseded/), so the building is fitted from the newer
+surface, as a building outside point-cloud coverage is.
 
-THE MEASUREMENT (2 Dec 2026, outlines of 20 m2 or more). Island Bay,
-Wellington 2019-2020 against 2025: 131 of 3,306 changed (4.0%; 54 higher,
-27 lower), the surveys 0.02 m apart. Somerfield, Christchurch 2020-2021
-against 2024-2025: 324 of 4,213 (7.7%; 65 higher, 130 lower), the surveys
-0.20 m apart, which is why the offset is removed before the comparison. The
-thresholds are first values, not yet checked against renders.
+THE MEASUREMENT (2 Dec 2026). The surveys: Island Bay, Wellington 2019-2020
+against 2025, 0.02 m apart; Somerfield, Christchurch 2020-2021 against
+2024-2025, 0.20 m apart, which is why the offset is removed first.
+  First rule (share over 30%, any roughness, 20 m2): 131 of 3,306 Island Bay
+buildings (4.0%), 324 of 4,213 in Somerfield (7.7%). Island Bay was rebuilt
+with it and each changed building compared with its build from the older
+returns: 68 lost panels and 49 gained. The losers were roofs that had not
+changed: half their pixels moved (a tree grown over a garage, a rough newer
+surface), and the 1 m surface then replaced a good fit from the returns.
+  By group, panels before -> after: share under 60%, 722 -> 490 (41 lost, 8
+gained); newer surface rougher than 0.6 m, 716 -> 407; outlines under 60 m2,
+415 -> 195; share of 60% or more, 616 -> 1,228.
+  This rule (60%, smooth to 0.8 m, 40 m2) keeps 39 of the 131: 30 gained, 6
+lost, 287 -> 1,010 panels; it leaves out 19 that gained. Panel counts are a
+proxy here: the check that counts is the before and after render of each
+changed building.
 
 THE REASON. The point cloud carries many returns per square metre and the
 roof reader needs them; the 1 m surface is one sample per square metre. So
@@ -44,14 +56,15 @@ DATA = ROOT / "data"
 SUPERSEDED_DIR = DATA / "pointcloud_superseded"
 
 CHANGED_M = 1.0        # a roof pixel this far from the older surface has changed
-CHANGED_SHARE = 0.30   # this share of changed pixels makes the building changed
-MIN_AREA_M2 = 20.0     # smaller outlines hold too few 1 m pixels to compare
+CHANGED_SHARE = 0.60   # this share of changed pixels makes the building changed
+ROUGH_MAX_M = 0.8      # newer surface this close to one plane: a roof, not tree canopy
+MIN_AREA_M2 = 40.0     # smaller outlines (sheds, garages) lose more than they gain
 PASTE_PAD_M = 2.0      # newer surface pasted this far past the outline (eaves, walls)
 WITHHOLD_PAD_M = 1.0   # older returns withheld this far past the outline
 
 
 def building_changes(outlines, older, newer):
-    """[(building id, geometry, median offset, share changed)] and the survey offset.
+    """[(building id, geometry, median offset, share changed, newer roughness)] and the survey offset.
 
     `outlines` is a GeoDataFrame in EPSG:2193; `older` and `newer` are open
     rasterio datasets on the same 1 m NZTM grid family.
@@ -73,12 +86,25 @@ def building_changes(outlines, older, newer):
         ok = ~(np.ma.getmaskarray(a) | np.ma.getmaskarray(b)) & np.isfinite(a.data) & np.isfinite(b.data)
         if ok.sum() < 10:
             continue
-        rows.append((f["building_id"], f.geometry, (b.data - a.data)[ok]))
+        rows.append((f["building_id"], f.geometry, (b.data - a.data)[ok], _roughness(b[0], ok[0])))
     if not rows:
         return [], 0.0
-    offset = float(np.median([np.median(d) for _, _, d in rows]))
-    return [(bid, geom, float(np.median(d)) - offset, float(np.mean(np.abs(d - offset) > CHANGED_M)))
-            for bid, geom, d in rows], offset
+    offset = float(np.median([np.median(d) for _, _, d, _ in rows]))
+    return [(bid, geom, float(np.median(d)) - offset, float(np.mean(np.abs(d - offset) > CHANGED_M)), rough)
+            for bid, geom, d, rough in rows], offset
+
+
+def _roughness(surface, ok):
+    """Median distance (m) of a surface's pixels from the one plane fitted to them."""
+    yy, xx = np.nonzero(ok)
+    z = np.asarray(surface.data if hasattr(surface, "data") else surface, dtype=float)[yy, xx]
+    A = np.c_[xx, yy, np.ones(len(z))]
+    coef, *_ = np.linalg.lstsq(A, z, rcond=None)
+    return float(np.median(np.abs(z - A @ coef)))
+
+
+def is_changed(share, rough):
+    return share > CHANGED_SHARE and rough <= ROUGH_MAX_M
 
 
 def merge(region, dry=False):
@@ -113,7 +139,7 @@ def merge(region, dry=False):
 
     with rasterio.open(older_path) as older, rasterio.open(newer_path) as newer:
         rows, offset = building_changes(outlines, older, newer)
-    changed = [(bid, geom, med, share) for bid, geom, med, share in rows if share > CHANGED_SHARE]
+    changed = [(bid, geom, med, share) for bid, geom, med, share, rough in rows if is_changed(share, rough)]
     print(f"[{region}] {len(rows)} buildings compared, surveys {offset:+.2f} m apart, "
           f"{len(changed)} changed ({100 * len(changed) / max(1, len(rows)):.1f}%): "
           f"{sum(1 for r in changed if r[2] > CHANGED_M)} higher, "
@@ -146,7 +172,8 @@ def merge(region, dry=False):
          "geometry": mapping(geom.buffer(WITHHOLD_PAD_M))} for bid, geom, _, _ in changed]}
     write_json_atomic(SUPERSEDED_DIR / f"{file_slug(region)}.geojson", zones)
     record = {"region": region, "newer_dsm_s3": source, "offset_m": round(offset, 3),
-              "rule": f"more than {CHANGED_SHARE:.0%} of roof pixels over {CHANGED_M} m from the older surface",
+              "rule": (f"outline of {MIN_AREA_M2:.0f} m2 or more, more than {CHANGED_SHARE:.0%} of roof pixels over "
+                       f"{CHANGED_M} m from the older surface, newer surface within {ROUGH_MAX_M} m of a plane"),
               "compared": len(rows), "changed": sorted(int(r[0]) for r in changed)}
     write_json_atomic(d / "surface_merge.json", record)
     return record

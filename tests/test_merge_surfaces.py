@@ -37,8 +37,14 @@ class MergeSurfacesTests(unittest.TestCase):
             with rasterio.open(Path(d) / "a.tif") as a, rasterio.open(Path(d) / "b.tif") as b:
                 rows, offset = merge_surfaces.building_changes(outlines, a, b)
         self.assertAlmostEqual(offset, 0.3, places=3)
-        changed = {bid for bid, _, _, share in rows if share > merge_surfaces.CHANGED_SHARE}
+        changed = {bid for bid, _, _, share, rough in rows if merge_surfaces.is_changed(share, rough)}
         self.assertEqual(changed, {3})
+
+    def test_a_rough_newer_surface_is_not_a_changed_roof(self):
+        # most pixels moved, but the newer surface is canopy, not a plane
+        self.assertFalse(merge_surfaces.is_changed(0.9, 1.5))
+        self.assertTrue(merge_surfaces.is_changed(0.9, 0.2))
+        self.assertFalse(merge_surfaces.is_changed(0.4, 0.2))
 
     def test_returns_over_a_superseded_zone_are_withheld(self):
         from shapely.geometry import box, mapping
