@@ -116,6 +116,36 @@ def mosaic_covers(mosaic_path, bbox):
             and have[2] >= bbox[2] and have[3] >= bbox[3])
 
 
+def mosaic_has_terrain(mosaic_path, areas=None, data_dir=DATA_DIR):
+    """Does the mosaic hold terrain at every area, not only bounds round them?
+
+    THE RULE. The wide DEM covers an area when it has a height at the centre
+    of the area's box. THE REASON. Since the mosaic became a VRT over tiles
+    near each region, its bounds are one rectangle round all of them: with
+    Queenstown and Auckland in it, that rectangle contains Wellington and
+    Christchurch, which have no tile. mosaic_covers said yes, the fetch was
+    skipped, and Island Bay and Somerfield were built with an open far
+    horizon (v92 to v95, Dec 2026; the build log said "outside
+    dem_wide_mosaic.tif" and went on). None if it cannot be read.
+    """
+    try:
+        import numpy as np
+        import rasterio
+        from rasterio.warp import transform as warp_transform
+    except ImportError:
+        return None
+    try:
+        with rasterio.open(mosaic_path) as r:
+            for b in _wide_dem_boxes(areas, data_dir):
+                xs, ys = warp_transform("EPSG:4326", r.crs, [(b[0] + b[2]) / 2], [(b[1] + b[3]) / 2])
+                value = next(r.sample([(xs[0], ys[0])], masked=True))[0]
+                if np.ma.is_masked(value) or not np.isfinite(float(value)):
+                    return False
+    except Exception:
+        return None
+    return True
+
+
 DEM_8M_S3 = ("https://nz-elevation.s3.ap-southeast-2.amazonaws.com/"
              "new-zealand/new-zealand-contour/dem_8m/2193/")
 
@@ -167,6 +197,8 @@ def _ensure_dem_wide_unlocked(api_key, out_dir, areas):
     bbox = wide_dem_bbox_wgs84(areas, out_dir)
     exists = mosaic_path.exists() and mosaic_path.stat().st_size > 0
     covers = mosaic_covers(mosaic_path, bbox) if exists else False
+    if covers and mosaic_has_terrain(mosaic_path, areas, out_dir) is False:
+        covers = False
     outcome = "reused_from_cache" if covers is not False else "downloaded"
     if outcome == "downloaded" and any((out_dir / "dem8m_tiles").glob("*.tif")):
         outcome = "partially_resumed"
@@ -182,6 +214,12 @@ def _ensure_dem_wide_unlocked(api_key, out_dir, areas):
 
         if os.environ.get("SOLAR_DEM_WIDE_SOURCE", "s3") == "s3":
             print("Wide 8 m DEM from LINZ's open tiles, around every region...")
+            # every region on disk as well as the ones asked for: the VRT is
+            # rewritten whole, and one written for the new regions alone would
+            # take the terrain away from every region built before
+            if areas is not None:
+                from src.region_build import all_areas
+                areas = sorted(set(all_areas()) | set(areas))
             return ensure_dem_wide_s3(out_dir, areas)
         print(f"Fetching 8m DEM layer {DEM_WIDE_LAYER} for bbox {bbox}...")
         return fetch_raster(bbox, api_key, DEM_WIDE_LAYER, "dem_wide", out_dir=out_dir)
