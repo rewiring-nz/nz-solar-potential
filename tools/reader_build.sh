@@ -16,6 +16,9 @@
 # layout is copied to ~/v89_layouts/<region>/ before anything is rebuilt, for
 # before/after renders.
 #
+# READER_IDS_FILE=<file of building ids> reads only those buildings again
+# (one region at a time) and builds the whole region.
+#
 # The same script runs on the build VM and on each clone of a split run
 # (tools/split_reader.sh), so one machine and many build the same thing.
 set -u
@@ -46,8 +49,20 @@ for r in $REGIONS; do
   s=$(printf '%s' "$r" | sed 's|/|__|g')
   [ -f "$DONE/$s" ] && continue
   echo "=== $r reading $(date -u +%FT%TZ) ==="
+  if [ -n "${READER_IDS_FILE:-}" ]; then
+    # Only the listed buildings are read again (one id a line), and their
+    # old faces go first: a building whose inputs changed (a newer surface
+    # from src/merge_surfaces.py) must not keep the reading of what stood
+    # there before. Every other building keeps the reading it has.
+    IDS=$(tr -s ' \n' ' ' < "$READER_IDS_FILE")
+    for i in $IDS; do rm -f "data/student_faces/$i.json"; done
+    # shellcheck disable=SC2086
+    .venv/bin/python tools/line_reader_faces.py "$r" --ids $IDS --out data/student_faces --jobs "$JOBS" 2>&1 \
+      | grep -v "xFormers\|warn" | tail -2
+  else
   .venv/bin/python tools/line_reader_faces.py "$r" --out data/student_faces --jobs "$JOBS" 2>&1 \
     | grep -v "xFormers\|warn" | tail -2
+  fi
   echo "=== $r building $(date -u +%FT%TZ) ==="
   ./src/run_district_build.sh --force --regions "$r" > "$LOGS/dr_build_$s.out" 2>&1
   f=$(grep -c FAILED "$LOGS/dr_build_$s.out")
