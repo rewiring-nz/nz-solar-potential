@@ -19,7 +19,7 @@
 # everything except the fetched inputs (rasters, outlines, tile lists). The
 # reader's faces under data/student_faces are inputs to a build, not outputs,
 # and are left alone. Copies go to ~/kept_regions/<label>/.
-set -u
+set -u -o pipefail
 cd "$(dirname "$0")/.."
 KEPT=${KEEP_DIR:-$HOME/kept_regions}
 INPUTS='--exclude=*_mosaic.tif --exclude=*_footprints --exclude=building_outlines*.geojson --exclude=pointcloud_tiles.txt --exclude=locality.json --exclude=survey_pins.json --exclude=display_tiles --exclude=previous_imagery --exclude=dsm_points_survey.tif'
@@ -35,9 +35,10 @@ case "$cmd" in
     done
     for r in $REGIONS; do
       mkdir -p "$KEPT/$LABEL/out/$r" "$KEPT/$LABEL/regions/$r"
-      rsync -a "data/out/$r/" "$KEPT/$LABEL/out/$r/" || exit 1
+      # tar, not rsync: the build VM has no rsync (2 Dec 2026)
+      tar -C "data/out/$r" -cf - . | tar -C "$KEPT/$LABEL/out/$r" -xf - || exit 1
       # shellcheck disable=SC2086
-      rsync -a $INPUTS "data/regions/$r/" "$KEPT/$LABEL/regions/$r/" || exit 1
+      tar -C "data/regions/$r" $INPUTS -cf - . | tar -C "$KEPT/$LABEL/regions/$r" -xf - || exit 1
       echo "$r" >> "$KEPT/$LABEL/regions.txt"
     done
     git rev-parse HEAD > "$KEPT/$LABEL/commit.txt" 2>/dev/null
@@ -47,8 +48,12 @@ case "$cmd" in
     [ -f "$KEPT/$LABEL/regions.txt" ] || { echo "no kept copy $LABEL in $KEPT"; exit 1; }
     pgrep -f "run_district_build|reader_build" > /dev/null && { echo "a build is running: restore afterwards"; exit 1; }
     while read -r r; do
-      rsync -a --delete "$KEPT/$LABEL/out/$r/" "data/out/$r/" || exit 1
-      rsync -a "$KEPT/$LABEL/regions/$r/" "data/regions/$r/" || exit 1
+      # data/out/<r> is replaced whole, so a file the later build added does
+      # not survive; data/regions/<r> is overlaid, its inputs untouched
+      rm -rf "data/out/$r.restoring" && mkdir -p "data/out/$r.restoring" \
+        && tar -C "$KEPT/$LABEL/out/$r" -cf - . | tar -C "data/out/$r.restoring" -xf - \
+        && rm -rf "data/out/$r" && mv "data/out/$r.restoring" "data/out/$r" || exit 1
+      tar -C "$KEPT/$LABEL/regions/$r" -cf - . | tar -C "data/regions/$r" -xf - || exit 1
       echo "restored $r"
     done < "$KEPT/$LABEL/regions.txt"
     echo "next: src/combine_regions.py, then the deploy gate"
