@@ -212,6 +212,13 @@ function btHdd(lat) {
 // step with them. The plain values (parts, scale, seasons, year) are read
 // off the nodes for the code that only needs numbers.
 const BT_CAP = s => s[0].toUpperCase() + s.slice(1);
+// Shown precision of yearly energy. A home or building's use is an estimate
+// from averages (people, floor area, heating), good to roughly +-20%, so it
+// reads to the nearest 1,000 kWh; a figure the reader typed is shown as typed.
+// Generation comes from the roof's own sunlight and shading, so it reads to
+// the nearest 100 kWh. The workings keep the exact values.
+const btUseKwh = v => Math.round(v / 1000) * 1000;
+const btGenKwh = v => Math.round(v / 100) * 100;
 const btIn = (label, value, unit, o) => Wk.input(label, value, unit, o);
 // Fixed yearly repayment on a loan of `cost` at yearly `rate` (a share) over
 // `years`; at a zero rate, the cost spread evenly.
@@ -890,7 +897,7 @@ function btEvaluate(ctx, prof, calib, tariff, sys) {
     // seasons, and a fifth child made its own check read it as double
     // ("Doesn't add up" on every open roof)
     N.genYear.note = `The same figure as the roof's generation in the yellow box ` +
-      `(${(Math.round(ctx.genNode.value / 1000) * 1000).toLocaleString()} kWh a year).`;
+      `(${btGenKwh(ctx.genNode.value).toLocaleString()} kWh a year).`;
   }
   // PAYING FOR IT WITH A LOAN: one fixed-repayment loan (econ.loan_rate_pct
   // over econ.loan_years) for what is bought on day one -- the solar system,
@@ -1701,7 +1708,7 @@ function btMethodHtml(r, prof, isBiz) {
   const reg = r.load.region;
   const useParts = isBiz
     ? `${({ business: "A business", industrial: "A workshop or store", school: "A school", hospital: "A medical centre or rest home", community: "A hall, church or club" })[r.load.bizKind || "business"]} uses ${BT_BIZ_KWH_M2[r.load.bizKind || "business"].kwh} kWh per m² of floor a year before heating (at least ${D.biz_min_kwh.toLocaleString()} kWh), spread across the working day. Its floor is its roof area × ${r.load.storeys} storey${r.load.storeys === 1 ? "" : "s"}${r.load.storeys > 1 || r.load.heightKnown ? ", counted from its height in the laser scan" : ""}.`
-    : `A home's use is the Electricity Authority's figure for the average home in ${btCouncilKwh(reg).label} (${Math.round(btCouncilKwh(reg).kwh).toLocaleString()} kWh a year, 2025), scaled for ${prof.people} ${prof.people === 1 ? "person" : "people"} against an average of ${BT_AVG_PEOPLE}, and for the size of the house by floor area (its roof area × ${r.load.storeys} ${r.load.storeys === 1 ? "storey" : "storeys"}${r.load.heightKnown ? ", from its height" : ""}): a floor under 100 m² uses 30% less than a typical one, 100–140 m² 15% less, 220–300 m² 15% more, 300–400 m² 30% more, over 400 m² 50% more. ` +
+    : `A home's use is the Electricity Authority's figure for the average home in ${btCouncilKwh(reg).label} (${btUseKwh(btCouncilKwh(reg).kwh).toLocaleString()} kWh a year, 2025), scaled for ${prof.people} ${prof.people === 1 ? "person" : "people"} against an average of ${BT_AVG_PEOPLE}, and for the size of the house by floor area (its roof area × ${r.load.storeys} ${r.load.storeys === 1 ? "storey" : "storeys"}${r.load.heightKnown ? ", from its height" : ""}): a floor under 100 m² uses 30% less than a typical one, 100–140 m² 15% less, 220–300 m² 15% more, 300–400 m² 30% more, over 400 m² 50% more. ` +
       `How much a day in each season uses follows the metered load of ${reg.label} over the last year (EMI). How it is spread over the hours follows metered homes (GREEN Grid study): low overnight, a morning peak, a dip in the middle of the day and a larger evening peak.`;
   const heatText = !isBiz ? ""
     : prof.heating === "gas" || prof.heating === "none"
@@ -1714,8 +1721,8 @@ function btMethodHtml(r, prof, isBiz) {
     ? `A ${prof.battery} kWh battery takes spare solar and gives it back when the ${isBiz ? "building" : "home"} needs it: ${BD.round_trip_pct}% of what goes in comes out, it keeps ${BD.reserve_pct}% in reserve and moves at most ${BD.kw} kW.`
     : "No battery: spare solar is exported.";
   return `<div class="sx-method">` +
-    `<p><b>Electricity use.</b> ${useParts.trim()} ${heatText} ${evText} Together: ${go("use", Math.round(N.useYear.value).toLocaleString() + " kWh a year")}. ${calText}</p>` +
-    `<p><b>Solar.</b> The roof's own average day in each season, from its tilt, direction and shading (the curve on the building card): ${go("gen", (Math.round(N.genYear.value / 1000) * 1000).toLocaleString() + " kWh a year")}.</p>` +
+    `<p><b>Electricity use.</b> ${useParts.trim()} ${heatText} ${evText} Together: ${go("use", (r.cal.by === "total" ? Math.round(N.useYear.value) : btUseKwh(N.useYear.value)).toLocaleString() + " kWh a year")}. ${calText}</p>` +
+    `<p><b>Solar.</b> The roof's own average day in each season, from its tilt, direction and shading (the curve on the building card): ${go("gen", btGenKwh(N.genYear.value).toLocaleString() + " kWh a year")}.</p>` +
     `<p><b>Hour by hour.</b> For an average day in each season (${BT_SEASONS.map((s, i) => `${s} ${days[i]} days`).join(", ")}), each hour the solar powers the ${isBiz ? "building" : "home"} first. ${battText} The rest comes from the grid.</p>` +
     `<p><b>Bills.</b> Power from the grid at ${c(P.peak.value)} a kWh in peak hours (${btPeakText()}) and ${c(P.off.value)} off-peak; exports earn ${c(P.peakSell.value)} at peak and ${c(P.offSell.value)} off-peak; plus $${P.daily.value.toFixed(2)} a day. A month is ${P.month.value.toFixed(1)} days. A year: ${go("nowbill", btMoney(N.nowBill.value) + " today")}, ${go("solarbill", btMoney((prof.battery > 0 ? N.battBill : N.solarBill).value) + (prof.battery > 0 ? " with solar and the battery" : " with solar"))}.</p>` +
     `<p><b>Over the years.</b> ${BT_CAP(btChangeWords(btPriceChanges(E, P.peak === P.off)).join(", "))} and panels lose ${E.degradation_pct}% of their output a year, over a ${E.life_years}-year life. The inverter is replaced in year ${(E.inverter_replace_year || 0) + 1} at ${E.inverter_cost_pct}% of the solar cost${prof.battery > 0 ? `, the battery in year ${(E.battery_replace_year != null ? E.battery_replace_year : 14) + 1}` : ""}. Money is shown ${E.real_prices ? `in today's dollars (general inflation ${E.cpi_pct}% a year taken out)` : "in each year's own dollars"}.</p>` +
@@ -1993,7 +2000,7 @@ function renderBillTool(box, ctx) {
         // (N.useYear, data-total): typing it scales the load to it and the
         // two bills follow; typing a bill moves it.
         (haveGen ? row("Electricity usage per year", `<button type="button" class="sx-info" data-wk="use" aria-label="How the yearly use is worked out">ⓘ</button>` +
-          field("totalq", Math.round(N.useYear.value), `min="0" step="100" data-total="1" aria-label="Electricity usage per year, kWh"`, "", "kWh", calibBy !== "total"),
+          field("totalq", (calibBy === "total" ? Math.round(N.useYear.value) : btUseKwh(N.useYear.value)), `min="0" step="100" data-total="1" aria-label="Electricity usage per year, kWh"`, "", "kWh", calibBy !== "total"),
           { cls: "sx-userow", small: calibBy === "total" ? "yours" : calibBy === "bills" ? "from your bills" : "our estimate" }) : "") +
         (haveGen ? billHead + billPair("winter", "Your highest winter bill") + billPair("summer", "Your lowest summer bill") : "") +
         // THE PRICES THIS BUILDING IS PRICED AT, editable in place: five
@@ -2050,7 +2057,7 @@ function renderBillTool(box, ctx) {
       `<div class="sx-sub">Electricity use</div>` +
       `<div class="sx-group">` +
         row("Use a year", `<button type="button" class="sx-info" data-wk="use" aria-label="How the yearly use is worked out">ⓘ</button>` +
-          field("total", Math.round(N.useYear.value), `min="0" step="100" data-total="1"`, "", "kWh", calibBy !== "total"),
+          field("total", (calibBy === "total" ? Math.round(N.useYear.value) : btUseKwh(N.useYear.value)), `min="0" step="100" data-total="1"`, "", "kWh", calibBy !== "total"),
           { small: calibBy === "total" ? "yours" : calibBy === "bills" ? "from your bills" : "our estimate" }) +
         row("Daytime use", val(Wk.show(N.dayKw)), { go: "daykw", small: "average, 9am–5pm" }) +
         row("Used in the daytime", val(Wk.show(N.dayShare), "of the day"), { go: "dayshare" }) +
@@ -2429,8 +2436,8 @@ function renderBillTool(box, ctx) {
       // The year is built from the same days as the bills; a mismatch is a
       // bug in the model, reported to the console rather than to the reader.
       if (!Y.check.ok) console.warn("year chart does not match the bills:", Y.check.off, Y.check.daysOff);
-      const kwh = v => Math.round(v).toLocaleString() + " kWh";
-      sumEl.innerHTML = `A year: use ${kwh(T.use)}, solar ${kwh(T.solar)}. ` +
+      const kwh = v => btGenKwh(v).toLocaleString() + " kWh";
+      sumEl.innerHTML = `A year: use ${btUseKwh(T.use).toLocaleString()} kWh, solar ${kwh(T.solar)}. ` +
         `From the grid ${kwh(T.imp)}, exported ${kwh(T.exp)}. ` +
         `Bills ${btMoney(T.billNow)} today, ${btMoney(T.bill)} ${withBatt ? "with solar and battery" : "with solar"}.`;
     };
