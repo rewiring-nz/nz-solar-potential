@@ -9,11 +9,11 @@ window.SITE = {
   // Bumped on every DEPLOY of this site's data: the ?v= param is the only
   // thing that makes a browser re-fetch the data files and pmtiles, whose
   // URLs are otherwise identical across builds.
-  dataVersion: "93",
+  dataVersion: "94",
   // Where the data lives: one folder per release in the tiles bucket
   // (tools/publish_served.py). Rolling back is pointing this at an older
   // version folder that is still there (the newest three are kept).
-  dataBase: "https://storage.googleapis.com/solar-potential-map-tiles/v93/",
+  dataBase: "https://storage.googleapis.com/solar-potential-map-tiles/v94/",
   // The Electricity Authority network region whose home prices the bill
   // model uses (regional_prices.js): 34 = Queenstown (Aurora Energy).
   priceRegion: 34,
