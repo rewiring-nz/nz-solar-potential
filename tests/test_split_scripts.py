@@ -67,5 +67,41 @@ class SplitScriptTests(unittest.TestCase):
                           (home / "gcloud_args").read_text())
 
 
+    def test_generated_clone_job_is_valid_shell(self):
+        text = (ROOT / "tools" / "split_reader.sh").read_text()
+        start = text.index("make_job() {")
+        func = text[start:text.index("\n}\n", start) + 3]
+        run = subprocess.run(["bash", "-c", func + '\nTAG=t DEST=gs://b/split_t COMMIT=abc make_job'],
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        job = run.stdout
+        for needed in ("after_region.sh", "after_read.sh", "gs://b/split_t/faces/", "READER_FACES_DIR", "logs/"):
+            self.assertIn(needed, job)
+        check = subprocess.run(["bash", "-n"], input=job, capture_output=True, text=True)
+        self.assertEqual(check.returncode, 0, check.stderr)
+
+    def test_reader_build_skips_a_read_whose_faces_were_restored(self):
+        with tempfile.TemporaryDirectory() as d:
+            repo, home = Path(d) / "repo", Path(d) / "home"
+            (repo / "tools").mkdir(parents=True); home.mkdir()
+            (repo / "tools" / "reader_build.sh").write_text((ROOT / "tools" / "reader_build.sh").read_text())
+            _script(repo / ".venv" / "bin" / "python", 'echo "$@" >> "$HOME/python_calls"\n')
+            _script(repo / "src" / "run_district_build.sh",
+                    'echo "  WARN: add_addresses failed for x -- patch later"; echo "=== complete ==="\n')
+            (repo / "data" / "models").mkdir(parents=True)
+            (repo / "data" / "models" / "L_all.pt").write_text("")
+            flat = REGION.replace("/", "__")
+            (home / "faces").mkdir(); (home / "faces" / flat).write_text("")
+            env = dict(os.environ, HOME=str(home), READER_FACES_DIR=str(home / "faces"))
+            run = subprocess.run(["bash", str(repo / "tools" / "reader_build.sh"), REGION],
+                                 env=env, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stdout + run.stderr)
+            calls = (home / "python_calls").read_text()
+            self.assertNotIn("line_reader_faces", calls)          # the read was skipped
+            self.assertIn("add_addresses", calls)                 # the failed step was tried again
+            self.assertIn("emit_region", calls)
+            self.assertIn("WARN: add_addresses failed", run.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

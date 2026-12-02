@@ -61,12 +61,34 @@ find data -type f -newer ~/region_start -not -path 'data/build_logs/*' -print0 \
 touch ~/region_start
 EOA
 chmod +x ~/after_region.sh
+cat > ~/after_read.sh <<'EOA'
+#!/bin/bash
+# the reader's faces for this region, uploaded when the read ends: the read
+# is most of a clone's hours, and a clone taken back during the build would
+# otherwise lose it (Somerfield, 2 Dec 2026: five hours, twice)
+cd ~/solar-map
+s=\$(printf '%s' "\$1" | sed 's|/|__|g')
+find data/student_faces -type f -newer ~/region_start -print0 \\
+  | tar -cf ~/\$s.faces.tar --null -T - && gcloud storage cp -q ~/\$s.faces.tar "$DEST/faces/\$s.tar" && rm ~/\$s.faces.tar
+EOA
+chmod +x ~/after_read.sh
 touch ~/region_start
-export SPLIT_DEST="$DEST/\$ME" READER_AFTER_REGION=\$HOME/after_region.sh
+# faces a clone before this one read: put back, and the read is skipped
+mkdir -p ~/faces_done
+for r in \$REGIONS; do
+  s=\$(printf '%s' "\$r" | sed 's|/|__|g')
+  gcloud storage cp -q "$DEST/faces/\$s.tar" ~/\$s.faces.tar 2>/dev/null \\
+    && tar -xf ~/\$s.faces.tar -C ~/solar-map && touch ~/faces_done/\$s && rm ~/\$s.faces.tar
+done
+export SPLIT_DEST="$DEST/\$ME" READER_AFTER_REGION=\$HOME/after_region.sh \\
+  READER_AFTER_READ=\$HOME/after_read.sh READER_FACES_DIR=\$HOME/faces_done
 # build switches outside the reader-led recipe, as set where launch ran
 export SOLAR_READ_FACE_GRID=${SOLAR_READ_FACE_GRID:-0}
 bash tools/reader_build.sh "\$REGIONS" > ~/reader_build.out 2>&1
 gcloud storage cp -q ~/reader_build.out "\$SPLIT_DEST/reader_build.out"
+# each region's build log: the only record of a step that failed on a clone
+for f in ~/dr_build_*.out; do [ -f "\$f" ] && gcloud storage cp -q "\$f" "\$SPLIT_DEST/logs/"; done
+tar -C ~/solar-map/data -cf ~/build_logs.tar build_logs 2>/dev/null && gcloud storage cp -q ~/build_logs.tar "\$SPLIT_DEST/logs/build_logs.tar"
 gcloud compute instances delete "\$ME" --zone "\$ZONE" --quiet
 EOS
 }
@@ -101,10 +123,10 @@ case "$cmd" in
   status)
     echo "clones alive:"; gcloud compute instances list --project="$PROJECT" --filter="labels.role=solar-split" \
       --format="table(name,zone.basename(),status,creationTimestamp.date('%H:%M'),metadata.items.regions)"
-    echo "regions uploaded:"; gcloud storage ls "$DEST/**.tar" 2>/dev/null | sed "s|$DEST/||"
+    echo "regions uploaded:"; gcloud storage ls "$DEST/**.tar" 2>/dev/null | grep -v "/faces/\|/logs/" | sed "s|$DEST/||"
     # launched and not uploaded: still building if its clone is alive above,
     # lost with its clone if not (launch those again)
-    DONE=$(gcloud storage ls "$DEST/**.tar" 2>/dev/null | sed 's|.*/||; s|\.tar$||')
+    DONE=$(gcloud storage ls "$DEST/**.tar" 2>/dev/null | grep -v "/faces/\|/logs/" | sed 's|.*/||; s|\.tar$||')
     echo "launched, no upload yet:"
     gcloud storage cat "$DEST/launch_*.txt" 2>/dev/null | sed -n 's/^region //p' | sort -u | while read -r r; do
       printf '%s\n' "$DONE" | grep -qxF "$(printf '%s' "$r" | sed 's|/|__|g')" || echo "  $r"
@@ -117,6 +139,7 @@ case "$cmd" in
     mkdir -p "$HOME/split_$TAG" && gcloud storage cp -q -r "$DEST/*" "$HOME/split_$TAG/" || exit 1
     n=0
     for t in "$HOME/split_$TAG"/*/*.tar; do
+      case "$t" in */faces/*|*/logs/*) continue ;; esac   # a clone's faces and logs are not region outputs
       tar -xf "$t" -C "$REPO_ROOT" && n=$((n + 1)) && echo "unpacked $(basename "$(dirname "$t")")/$(basename "$t" .tar | sed 's|__|/|g')"
     done
     echo "$n region(s) unpacked; next: src/combine_regions.py, then the deploy gate"

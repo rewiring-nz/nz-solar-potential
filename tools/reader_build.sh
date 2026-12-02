@@ -48,6 +48,11 @@ for r in $REGIONS; do
   # never ran (caught on the 2 Dec 2026 clones before their read ended).
   s=$(printf '%s' "$r" | sed 's|/|__|g')
   [ -f "$DONE/$s" ] && continue
+  if [ -f "${READER_FACES_DIR:-/nonexistent}/$s" ]; then
+    # the read was done before and its faces put back (a clone relaunched
+    # after a preemption: tools/split_reader.sh): build only
+    echo "=== $r read before: faces restored, not read again ==="
+  else
   echo "=== $r reading $(date -u +%FT%TZ) ==="
   if [ -n "${READER_IDS_FILE:-}" ]; then
     # Only the listed buildings are read again (one id a line), and their
@@ -63,10 +68,26 @@ for r in $REGIONS; do
   .venv/bin/python tools/line_reader_faces.py "$r" --out data/student_faces --jobs "$JOBS" 2>&1 \
     | grep -v "xFormers\|warn" | tail -2
   fi
+  [ -n "${READER_AFTER_READ:-}" ] && "$READER_AFTER_READ" "$r"
+  fi
   echo "=== $r building $(date -u +%FT%TZ) ==="
   ./src/run_district_build.sh --force --regions "$r" > "$LOGS/dr_build_$s.out" 2>&1
   f=$(grep -c FAILED "$LOGS/dr_build_$s.out")
   echo "=== $r built: $f failed $(date -u +%FT%TZ) ==="
+  # A finish step that fails does not stop a build (it needs the network),
+  # and the build log stays on the machine. Island Bay and Hillcrest both
+  # reached the map's gate with an empty address search this way (2 Dec
+  # 2026). The warning is repeated here, and the address step gets one more
+  # try followed by the emit that reads it.
+  grep "WARN:" "$LOGS/dr_build_$s.out" | sed 's/^ */  /'
+  if grep -q "WARN: add_addresses failed" "$LOGS/dr_build_$s.out"; then
+    if .venv/bin/python src/run_stage.py add_addresses "$r" >> "$LOGS/dr_build_$s.out" 2>&1 \
+       && .venv/bin/python src/run_stage.py emit_region "$r" >> "$LOGS/dr_build_$s.out" 2>&1; then
+      echo "  addresses: second try worked, region emitted again"
+    else
+      echo "  ADDRESSES STILL MISSING for $r: run add_addresses and emit_region before the combine"
+    fi
+  fi
   if [ "$f" = 0 ] && grep -q "=== complete" "$LOGS/dr_build_$s.out"; then
     touch "$DONE/$s"
     [ -n "${READER_AFTER_REGION:-}" ] && "$READER_AFTER_REGION" "$r"

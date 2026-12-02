@@ -114,7 +114,10 @@ def main():
         res = list(ex.map(_one, [(b, a.out) for b in ids], chunksize=4))
     bad = [r for r in res if not isinstance(r[1], int)]
     print(f"line_reader_faces {a.region}: {sum(1 for r in res if isinstance(r[1], int) and r[1] > 0)} of {len(ids)} read; "
-          f"{sum(1 for r in res if r[1] == 0)} no faces, {sum(1 for r in res if r[1] == -2)} too few returns, {len(bad)} errors")
+          f"{sum(1 for r in res if r[1] == 0)} no faces, {sum(1 for r in res if r[1] == -2)} too few returns, "
+          # outlines under MIN_AREA_M2 (sheds, garages) are not read: counted,
+          # so the line adds up to the region (565 of Island Bay's 3,607)
+          f"{sum(1 for r in res if r[1] == -3)} under {MIN_AREA_M2:.0f} m2, {len(bad)} errors")
     for b, e in bad[:5]:
         print("  ", b, e)
 
