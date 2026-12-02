@@ -23,6 +23,9 @@
 # the checkout. src/combine_regions.py and the deploy gate follow as for any
 # build.
 #
+# SOLAR_READ_FACE_GRID set at launch is carried to every clone (off when
+# unset), so a split run can build with the own-edge panel grid.
+#
 # NEEDS the `solar-worker` image (tools/fleet.sh image) taken from a build VM
 # that holds the reader model and the regions' inputs.
 set -u
@@ -58,6 +61,8 @@ EOA
 chmod +x ~/after_region.sh
 touch ~/region_start
 export SPLIT_DEST="$DEST/\$ME" READER_AFTER_REGION=\$HOME/after_region.sh
+# build switches outside the reader-led recipe, as set where launch ran
+export SOLAR_READ_FACE_GRID=${SOLAR_READ_FACE_GRID:-0}
 bash tools/reader_build.sh "\$REGIONS" > ~/reader_build.out 2>&1
 gcloud storage cp -q ~/reader_build.out "\$SPLIT_DEST/reader_build.out"
 gcloud compute instances delete "\$ME" --zone "\$ZONE" --quiet
