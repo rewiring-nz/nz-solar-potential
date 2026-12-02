@@ -9,11 +9,11 @@ window.SITE = {
   // Bumped on every DEPLOY of this site's data: the ?v= param is the only
   // thing that makes a browser re-fetch the data files and pmtiles, whose
   // URLs are otherwise identical across builds.
-  dataVersion: "91",
+  dataVersion: "92",
   // Where the data lives: one folder per release in the tiles bucket
   // (tools/publish_served.py). Rolling back is pointing this at an older
   // version folder that is still there (the newest three are kept).
-  dataBase: "https://storage.googleapis.com/solar-potential-map-tiles/v91/",
+  dataBase: "https://storage.googleapis.com/solar-potential-map-tiles/v92/",
   // The Electricity Authority network region whose home prices the bill
   // model uses (regional_prices.js): 34 = Queenstown (Aurora Energy).
   priceRegion: 34,
@@ -26,6 +26,13 @@ window.SITE = {
     wanaka_town: 35, wanaka_west: 35, wanaka_albert_town: 35, hawea: 35,
     cromwell_east: 35, cromwell_west: 35, bannockburn: 35,
     kingston: 38,
+    // Regions outside the district, keyed by their LINZ locality id (the
+    // building's `sr`). Island Bay is on Wellington Electricity (23).
+    // Hillcrest, on Auckland's North Shore, is on Vector's northern network,
+    // which the Electricity Authority prices as Waitemata (3) -- inferred
+    // from the network's extent, not confirmed against a price map.
+    "wellington-city/wellington/island-bay": 23,
+    "auckland/auckland/hillcrest": 3,
   },
   defaultView: { center: [168.6620, -45.0320], zoom: 15.5 },
   // Areas offered in the search box, ranked above street addresses.
@@ -41,7 +48,9 @@ window.SITE = {
     ["Kingston", 168.7180, -45.3380, 15], ["Wanaka", 169.1330, -44.7000, 14.5],
     ["Albert Town", 169.2100, -44.6820, 15], ["Hawea", 169.2550, -44.6150, 14.5],
     ["Cromwell", 169.1970, -45.0400, 14.5], ["Bannockburn", 169.1580, -45.0880, 15],
-    ["Glenorchy", 168.3870, -44.8500, 15], ["Kinloch", 168.3500, -44.8390, 15.5]
+    ["Glenorchy", 168.3870, -44.8500, 15], ["Kinloch", 168.3500, -44.8390, 15.5],
+    // Test regions outside the district (2 Dec 2026), toward a national map.
+    ["Island Bay, Wellington", 174.7712, -41.3381, 15], ["Hillcrest, Auckland", 174.7364, -36.7924, 15]
   ],
   // 3D obstruction boxes take their top from the LiDAR inside them, never
   // below 0.15 m over the roof plane (buildings3d.js OBST_TOP_DSM). On the
