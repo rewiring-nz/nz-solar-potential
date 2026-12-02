@@ -525,6 +525,44 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **31 Trent Street, Island Bay (#5129652), and what it showed about the
+  new cities (3 Dec 2026).** Reported: no 3D, panels on the lower south
+  roof before the main roof's east face, panels disappearing in the editor.
+  - *3D:* a publish copies the terrain tiles of the version before
+    (`tools/publish_served.py`), and none were ever built for the new
+    regions. Built on the VM for the three (`tools/build_terrain_tiles.py`,
+    with and without `--ground`, 1,162 tiles each) and added to **v95**
+    (same buildings and panels as v94); checked live. The Mac's
+    `data/terrain` is stale (5,020 tiles against 13,439 published), so
+    `--fresh-terrain` from this Mac would have removed tiles. **Open:** build
+    terrain tiles in the new-region path, and no overview tiles below z15
+    exist for Wellington and Christchurch (the wide DEM has none there).
+  - *Editor:* entering edit mode kept only the panels on show and dropped
+    the rest the build placed; they are now parked within the slider's
+    reach (`panel_editor.js`, on main). `panel_editor.js` is loaded with no
+    version in its URL, so a browser can hold the old one. **Open.**
+  - *Fill order, and the shade behind it:* the lean-to is read as a 3 degree
+    face at 6.8 m, under the main roof's gable (9.0 m) to its north. The
+    build kept 0.961 of its sun; read from the face's own plane in 0.5 m
+    steps it keeps 0.910, and the two panels beside the wall 0.711 and
+    0.791 against 0.894 and 0.897. Three causes in
+    `src/building_shading.py`: a 2 m first sample, the observer on the 1 m
+    surface cell, and everything within 1 m of the face up to 2.5 m above
+    the observer masked as the face's own roof. `SOLAR_NEAR_SHADE_FINE=1`
+    (off) fixes all three; at 0.910 the east face out-yields the lean-to.
+    `SOLAR_ARRAY_SUN_BAND` (off) fills the larger of equally sunny arrays
+    first. **Open:** rebuild one region both ways, count and render the
+    roofs that move, then the owner's review; it changes every building's
+    shade.
+  - *No distant-terrain horizon in Island Bay and Somerfield (v92 to v95).*
+    The wide DEM is a VRT over tiles near each region; its bounds, one
+    rectangle round Queenstown and Auckland, contain Wellington and
+    Christchurch, so the coverage check passed with no tile there and the
+    build went on with an open horizon. The check now needs a height at
+    each region (`src/fetch_dem_wide.py` `mosaic_has_terrain`), and a
+    refetch covers every region on disk. **Open:** refetch on the VM and
+    rebuild both regions; Hillcrest not yet checked.
+
 - **v94 live: Island Bay with the two-survey merge (3 Dec 2026).** The 39
   buildings that changed between the 2019-2020 and 2025 surveys take the
   2025 surface (`src/merge_surfaces.py`); the owner approved the before and

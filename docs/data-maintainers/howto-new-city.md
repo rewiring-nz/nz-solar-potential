@@ -150,5 +150,19 @@ box, and `priceRegionByArea` for the network's price region. Then run
 methodology text names every price region, and the tests fail on a stale one
 (main, 2 Dec 2026).
 
-After the site switches, check it live: open each new place by `lat`/`lng`,
+Before publishing a new region, two things the build does not yet do for it:
+
+- **3D terrain tiles.** A publish copies them from the version before, so a
+  new region has none until they are built: on the build VM,
+  `tools/build_terrain_tiles.py <regions> --out ~/terrain_new` and again with
+  `--ground --out ~/terrain_ground_new`, then add those tiles to the new
+  version's `data/terrain` and `data/terrain_ground` folders in the bucket.
+  Do not publish with `--fresh-terrain` from a machine whose `data/terrain`
+  is not the whole published set.
+- **Distant terrain.** `src/fetch_regions.py` must say it fetched the wide
+  DEM around the new regions, and the build log must not say "outside
+  dem_wide_mosaic.tif": that line means an open far horizon.
+
+After the site switches, check it live, including the 3D button on one
+building: open each new place by `lat`/`lng`,
 search for the area and for one street address, and open one building.
