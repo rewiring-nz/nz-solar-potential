@@ -164,6 +164,7 @@ run "finer near-field shade"       $PY tests/test_near_shade_fine.py
 run "wide DEM holds terrain"       $PY tests/test_dem_wide_terrain.py
 run "stage warnings are kept"      $PY tests/test_stage_warning.py
 run "roof fit against the survey"  $PY tests/test_roof_fit.py
+run "a prism roof read from its section"  $PY tests/test_prism_roof.py
 run "diagram vs code"       $PY tools/check_diagram.py
 run "methodology vs code"   $PY tests/test_methodology.py
 run "roadmap vs code"       $PY tests/test_roadmap.py

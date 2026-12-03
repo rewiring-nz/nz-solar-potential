@@ -15,6 +15,8 @@ SOLAR_LINE_READER=graph SOLAR_LINE_READER_MODEL=<model.pt> reads with the
 typed reader instead (src/line_reader.py): the map's display photo, the roof
 read twice, faces from joins and straight lines.
 SOLAR_LINE_READER_SURVEY_EDGE=1 hands it the surveyed outline as the edge.
+SOLAR_PRISM_ROOF=1 reads a prism roof from the section of its returns instead,
+where that explains them better (src/prism_roof.py).
 """
 import argparse
 import json
@@ -77,6 +79,12 @@ def _one(job):
         else:
             faces = [f for f in fr.straight_faces(translate(geom, sx, sy), _W["img"], pts, (0.0, 0.0))
                      if f.is_valid and f.geom_type == "Polygon" and f.area >= 1.0]
+        note = None
+        from src import prism_roof
+        if prism_roof.USE:
+            # a prism roof is read from its section where that explains the
+            # returns better than the reader's faces do (src/prism_roof.py)
+            faces, note = prism_roof.choose(translate(geom, sx, sy), pts, faces)
         if not faces:
             return bid, 0
         # square joins: a round join gives every corner of the roof edge a dozen points
@@ -86,9 +94,10 @@ def _one(job):
         ring = lambda q: [[round(x - sx, 2), round(y - sy, 2)] for x, y in q.exterior.coords]
         doc = {"source": "student", "reader": "lines", "score": 1.0, "shift": [-sx, -sy], "outline": ring(edge),
                "faces": [ring(f) for f in faces], "obstructions": [],
+               **({"prism": note} if note else {}),
                # the reader's lines, for a markup draft (build_label_bundle --seed-lines)
                "lines": [{"a": [round(a[0] - sx, 2), round(a[1] - sy, 2)], "b": [round(q[0] - sx, 2), round(q[1] - sy, 2)], "kind": k}
-                         for a, q, k in (lines if GRAPH else [])]}
+                         for a, q, k in (lines if GRAPH and not (note or {}).get("prism") else [])]}
         dst = Path(out) / f"{bid}.json"
         tmp = Path(out) / f"{bid}.json.tmp"
         tmp.write_text(json.dumps(doc))
