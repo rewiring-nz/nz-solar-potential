@@ -246,43 +246,43 @@
      "fails": {
       "cases": [
        {
-        "id": 4721320,
-        "region": "frankton_arm",
-        "defect": "46 Goldfield Heights: outline not close to the real building",
+        "id": 1995839,
+        "region": "christchurch-city/christchurch/somerfield",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
        },
        {
-        "id": 4721959,
-        "region": "frankton_flats",
-        "defect": "house 19 of the fused sheets: way off the roof",
+        "id": 2101519,
+        "region": "christchurch-city/christchurch/somerfield",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
        },
        {
-        "id": 4725580,
-        "region": "pilot",
-        "defect": "12 Stanley St: complex pyramid roof, lines misaligned",
-        "status": "needs_verdict"
-       },
-       {
-        "id": 4729284,
-        "region": "frankton_arm",
-        "defect": "4 Sunrise Lane: outline misses the actual building",
+        "id": 3371961,
+        "region": "wellington-city/wellington/island-bay",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
        },
        {
-        "id": 4729348,
-        "region": "kelvin_heights",
-        "defect": "32 Highview Terrace: outline clearly wrong",
+        "id": 3845257,
+        "region": "auckland/auckland/hillcrest",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
        },
        {
-        "id": 4729767,
-        "region": "frankton_arm",
-        "defect": "13 Sunrise Lane: roof outline off the building and roof lines wrong",
+        "id": 3845907,
+        "region": "auckland/auckland/hillcrest",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+        "status": "open"
+       },
+       {
+        "id": 3864186,
+        "region": "auckland/auckland/hillcrest",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
        }
       ],
-      "cases_total": 14,
+      "cases_total": 20,
       "labels": [
        "geometry"
       ],
@@ -357,19 +357,19 @@
         "status": "regressed"
        },
        {
-        "id": 4725488,
-        "region": "pilot",
-        "defect": "119-face sawtooth stripped by the surface gates (100 panels -> 12)",
-        "status": "regressed"
+        "id": 1995839,
+        "region": "christchurch-city/christchurch/somerfield",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+        "status": "open"
        },
        {
-        "id": 4725580,
-        "region": "pilot",
-        "defect": "12 Stanley St: complex pyramid roof, lines misaligned",
-        "status": "needs_verdict"
+        "id": 2101519,
+        "region": "christchurch-city/christchurch/somerfield",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+        "status": "open"
        }
       ],
-      "cases_total": 21,
+      "cases_total": 27,
       "labels": [
        "geometry",
        "roof-case"
@@ -1927,7 +1927,7 @@
    ]
   }
  },
- "cases_total": 76,
+ "cases_total": 82,
  "sources": [
   {
    "id": 51768,

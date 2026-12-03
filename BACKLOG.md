@@ -525,6 +525,33 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **v97 is live: the placement warning, set from the owner's review (4 Dec
+  2026).** v97 is v96 plus `data/roof_fit.json` (same 44,716 buildings and
+  1,782,694 panels; the gate listed nothing); site switched on `main`
+  (08143095). The note shows from 40% of the roof off the survey
+  (`ROOF_FIT_WARN` in `rooftop-solar.html`), on 4,079 roofs (9%); the file
+  still carries every roof over 20% (7,327). Checked live: 25 Stanley Street
+  and 11 Monarch Avenue show it, 86 Severn Street (rated right throughout)
+  does not. Bucket: v97, v96, v95, v91, v90.
+- **Owner's review of 30 homes against the roof-fit measure (3-4 Dec
+  2026).** Ratings in `data/blind_check/owner_roof_fit_3dec.json`. Outline:
+  20 right, 3 minor, 7 wrong. Lines: 17 right, 5 minor, 7 wrong, 1 unsure.
+  Obstructions: 12 right, 9 minor, 6 wrong, 3 unsure. Panels: 15 right, 8
+  minor, 7 wrong. Against the measure: all 7 roofs with panels rated wrong
+  were 42% off or more; of the 8 roofs at 40% or more, 7 had panels wrong
+  and 1 minor (#3371787, shape rated right at 52% off). At the 20% flag, 15
+  were flagged: 7 wrong in shape, 3 minor, 5 right. One roof wrong in
+  outline and lines scored 6% off (#3371961): the measure cannot see a roof
+  whose wrong faces still lie on the surface. What he asked for in the
+  notes, beyond lines and outline: (1) fill the face, then centre the array
+  on it, never stop it in a visually odd place; (2) mirrored faces get the
+  same panel orientation; (3) one array, not two with a gap, where nothing
+  is in the way; (4) obstructions are drawn too large; a ridge was marked
+  as one; (5) roof lines should be straight, not squiggly, with no short
+  stray lines; (6) panels were laid over a missed ridge and a missed
+  valley, and over a tree; (7) outlines run into empty space beside the
+  roof. The seven roofs rated wrong throughout (#3845257, #3845907,
+  #3864186, #2101519, #1995839, #3371961, #3527312) are the next cases.
 - **Placement warning on the map (4 Dec 2026).** `tools/roof_fit.py` now
   scores every region and the flagged roofs are served as
   `data/roof_fit.json` (`{building id: [percent of the roof off the survey,

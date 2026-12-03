@@ -1587,6 +1587,72 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 3845257,
+   "region": "auckland/auckland/hillcrest",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 3845907,
+   "region": "auckland/auckland/hillcrest",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 3864186,
+   "region": "auckland/auckland/hillcrest",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2101519,
+   "region": "christchurch-city/christchurch/somerfield",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 1995839,
+   "region": "christchurch-city/christchurch/somerfield",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 3371961,
+   "region": "wellington-city/wellington/island-bay",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }
