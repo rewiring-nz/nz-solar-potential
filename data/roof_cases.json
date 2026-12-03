@@ -1576,6 +1576,17 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 5371147,
+   "region": "pilot",
+   "first_flagged": "2026-12-04",
+   "defect": "25 Stanley Street, Queenstown (owner, 4 Dec, v96): steep sawtooth roof. The faces are wron",
+   "quotes": [
+    "25 Stanley Street, Queenstown (owner, 4 Dec, v96): steep sawtooth roof. The faces are wrong and panels sit across the ridges of the sawtooth. Steep faces are still read badly in general; ideas given: read them without LiDAR, or find the LiDAR at the bottom and top of each tooth and calculate one clear slope."
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }

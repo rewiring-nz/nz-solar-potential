@@ -37,6 +37,24 @@ class RoofFitTests(unittest.TestCase):
         unshifted, _ = rf.face_fit(self.z, self.tr, None, west_as_drawn, plane_as_drawn)
         self.assertLess(unshifted, fit)
 
+    def test_a_roof_outside_the_regions_raster_is_read_from_one_that_holds_it(self):
+        import tempfile
+        import rasterio
+        with tempfile.TemporaryDirectory() as t:
+            t = Path(t)
+            for name, x0, fill in (("own", 0, 1.0), ("other", 100, 2.0)):
+                (t / name).mkdir()
+                with rasterio.open(t / name / "dsm_mosaic.tif", "w", driver="GTiff", width=60, height=60, count=1,
+                                   dtype="float32", nodata=-9999.0, transform=from_origin(x0, 60, 1, 1)) as ds:
+                    ds.write(np.full((60, 60), fill, "float32"), 1)
+            s = rf._Surfaces(t / "own" / "dsm_mosaic.tif")
+            s.paths.append(t / "other" / "dsm_mosaic.tif")
+            z, tr, _ = s.patch((120, 20, 130, 30))
+            self.assertEqual(float(z[0, 0]), 2.0)
+            self.assertAlmostEqual(tr.c, 120 - rf.PATCH_MARGIN_M)
+            self.assertIsNone(s.patch((500, 20, 510, 30)))
+            s.close()
+
     def test_the_map_carries_only_flagged_roofs_as_percent(self):
         record = {"rule": "r", "buildings": 3, "roofs": {
             11: {"off": 0.354, "flag": True}, 12: {"off": 0.05, "flag": False}, 13: {"off": 0.2, "flag": False}}}

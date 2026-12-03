@@ -369,7 +369,7 @@
         "status": "needs_verdict"
        }
       ],
-      "cases_total": 20,
+      "cases_total": 21,
       "labels": [
        "geometry",
        "roof-case"
@@ -1927,7 +1927,7 @@
    ]
   }
  },
- "cases_total": 74,
+ "cases_total": 76,
  "sources": [
   {
    "id": 51768,

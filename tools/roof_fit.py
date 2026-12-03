@@ -50,6 +50,60 @@ FIT_MIN = 0.7          # buildings3d.js FIT.min
 INSET_M = 0.45         # a roof edge in a 1 m surface is a cliff: samples stay this far in
 FLAG_SHARE = 0.2       # this much of the roof failing or uncovered flags the building
 MIN_SAMPLES = 3
+JUDGED_MIN = 0.5       # a roof is scored when faces holding this much of its drawn area could be judged
+PATCH_MARGIN_M = 6.0   # surface read around a footprint: the largest photo lean is under 3 m
+
+
+class _Surfaces:
+    """The 1 m surface under one building, from whichever region's raster holds it.
+
+    A region owns buildings its own dsm_mosaic.tif does not reach (ownership
+    is settled between neighbours after the fetch): 98% of Arrowtown hills'
+    roofs and 30% of Arrowtown east's and Albert Town's lie outside their
+    region's raster (4 Dec 2026). Scored against the region's raster alone,
+    such a roof had no face judged and its sliver of uncovered outline made it
+    100% off. The region's own raster is tried first, then every other
+    region's; a roof none holds is not scored.
+    """
+
+    def __init__(self, own):
+        from src.region_build import REGIONS_DIR
+        self.paths = [Path(own)] + sorted(p for p in REGIONS_DIR.rglob("dsm_mosaic.tif") if p != Path(own))
+        self.open = {}
+
+    def _ds(self, path):
+        import rasterio
+        if path not in self.open:
+            try:
+                self.open[path] = rasterio.open(path)
+            except Exception:
+                self.open[path] = None
+        return self.open[path]
+
+    def patch(self, bounds):
+        """(surface, transform, nodata) around `bounds` (EPSG:2193), or None."""
+        from rasterio.windows import Window, from_bounds
+        x0, y0, x1, y1 = bounds
+        for path in self.paths:
+            ds = self._ds(path)
+            if ds is None:
+                continue
+            b = ds.bounds
+            if not (b.left <= x0 and x1 <= b.right and b.bottom <= y0 and y1 <= b.top):
+                continue
+            m = PATCH_MARGIN_M
+            win = from_bounds(x0 - m, y0 - m, x1 + m, y1 + m, transform=ds.transform).round_offsets().round_lengths()
+            win = win.intersection(Window(0, 0, ds.width, ds.height))
+            z = ds.read(1, window=win)
+            if ds.nodata is not None and (z == ds.nodata).mean() > 0.5:
+                continue                      # inside the raster's box but outside its survey
+            return z, ds.window_transform(win), ds.nodata
+        return None
+
+    def close(self):
+        for ds in self.open.values():
+            if ds is not None:
+                ds.close()
 
 
 def face_fit(surface, transform, nodata, geom, plane, shift=(0.0, 0.0)):
@@ -95,7 +149,7 @@ def face_fit(surface, transform, nodata, geom, plane, shift=(0.0, 0.0)):
 def score_region(region):
     import geopandas as gpd
     import pyproj
-    import rasterio
+    from shapely.affinity import translate
     from shapely.geometry import shape
     from shapely.ops import transform as shp_transform, unary_union
     from src.region_build import area_paths, write_json_atomic
@@ -117,38 +171,50 @@ def score_region(region):
         outlines_path = d / "building_outlines.geojson"
     g = gpd.read_file(outlines_path).to_crs(2193)
     idcol = "building_id" if "building_id" in g else "id"
-    out = {}
-    with rasterio.open(paths["dsm"]) as ds:
-        surface, tr, nodata = ds.read(1), ds.transform, ds.nodata
+    out, unread = {}, 0
+    surfaces = _Surfaces(paths["dsm"])
     for bid, footprint in zip(g[idcol], g.geometry):
         bid = int(bid)
         fs = faces.get(bid)
         if not fs or footprint.area < 30.0:
             continue
         sh = (shifts.get(str(bid)) or [0.0, 0.0])[:2]
-        good = bad = 0.0
+        patch = surfaces.patch(footprint.bounds)
+        if patch is None:
+            unread += 1                       # no region's surface holds this roof
+            continue
+        surface, tr, nodata = patch
+        good = bad = unjudged = 0.0
         fits = []
         for geom, plane in fs:
             geom = geom.buffer(0)
             fit, n = face_fit(surface, tr, nodata, geom, plane, sh)
             if fit is None:
-                continue                      # too small to judge either way
+                unjudged += geom.area         # too small to judge either way
+                continue
             fits.append(round(fit, 2))
             if fit >= FIT_MIN:
                 good += geom.area
             else:
                 bad += geom.area
-        # buffer(0): a face ring that touches itself is invalid to the union
+        if good + bad < JUDGED_MIN * (good + bad + unjudged):
+            unread += 1
+            continue
+        # buffer(0): a face ring that touches itself is invalid to the union.
+        # The footprint is where the survey saw the roof and the faces are
+        # where the photo shows it, so the lean goes onto the footprint first.
         drawn = unary_union([geom.buffer(0) for geom, _ in fs])
-        uncovered = max(0.0, footprint.area - drawn.intersection(footprint.buffer(0)).area)
+        seen = translate(footprint.buffer(0), sh[0], sh[1])
+        uncovered = max(0.0, seen.area - drawn.intersection(seen).area)
         total = good + bad + uncovered
         if total <= 0:
             continue
         share = (bad + uncovered) / total
         out[bid] = {"off": round(share, 3), "bad_m2": round(bad, 1), "uncovered_m2": round(uncovered, 1),
                     "faces": len(fs), "fits": fits, "flag": share > FLAG_SHARE}
+    surfaces.close()
     record = {"region": region, "rule": f"{FIT_MIN:.0%} of samples within {FIT_TOL_M} m; flagged over {FLAG_SHARE:.0%} of the roof",
-              "buildings": len(out), "flagged": sum(1 for v in out.values() if v["flag"]), "roofs": out}
+              "buildings": len(out), "not_scored": unread, "flagged": sum(1 for v in out.values() if v["flag"]), "roofs": out}
     write_json_atomic(d / "roof_fit.json", record)
     return record
 
