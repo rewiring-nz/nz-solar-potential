@@ -1,0 +1,439 @@
+{
+ "review": "roof_fit_3dec",
+ "reviewer": "owner",
+ "answered": "2026-12-03/04",
+ "rows": [
+  {
+   "key": "r01",
+   "id": 3301545,
+   "region": "island-bay",
+   "outline": "minor",
+   "lines": "wrong",
+   "obstructions": "minor",
+   "panels": "minor",
+   "note": "The north triangular roof section is missed and wrong. The panels are laid out incorrectly and therefore not as dense as they should be, two rows could fit on both big roof faces. An obstruction is not recognised top left.",
+   "flag_at_review": true,
+   "off_at_review": 0.226,
+   "served_v97": [
+    23,
+    7
+   ]
+  },
+  {
+   "key": "r02",
+   "id": 3528773,
+   "region": "island-bay",
+   "outline": "right",
+   "lines": "minor",
+   "obstructions": "minor",
+   "panels": "wrong",
+   "note": "Lots of empty space getting no panels. Roof lines not exactly aligned with image below, seem a bit off. ",
+   "flag_at_review": true,
+   "off_at_review": 0.692,
+   "served_v97": [
+    69,
+    57
+   ]
+  },
+  {
+   "key": "r03",
+   "id": 3371787,
+   "region": "island-bay",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "unsure",
+   "panels": "minor",
+   "note": "Panels on right should be a single array, instead of two panels, then a gap then more panels, not sure why it is making a gap there?",
+   "flag_at_review": true,
+   "off_at_review": 0.521,
+   "served_v97": [
+    52,
+    45
+   ]
+  },
+  {
+   "key": "r04",
+   "id": 3527312,
+   "region": "island-bay",
+   "outline": "wrong",
+   "lines": "unsure",
+   "obstructions": "unsure",
+   "panels": "wrong",
+   "note": "Bad building outline in empty space and not aligned to roof edges in multiple places. Panel layout seems disorganised, with no panels in empty space where they could clearly go. Also seem to be panels placed over somewhere they shouldn't be in bottom right of building",
+   "flag_at_review": true,
+   "off_at_review": 0.418,
+   "served_v97": [
+    42,
+    32
+   ]
+  },
+  {
+   "key": "r05",
+   "id": 3371934,
+   "region": "island-bay",
+   "outline": "right",
+   "lines": "minor",
+   "obstructions": "unsure",
+   "panels": "minor",
+   "note": "Seem to be panels missing that could easily be placed. The roof lines seem a bit squigly and unlikley to really look like that underneath. ",
+   "flag_at_review": true,
+   "off_at_review": 0.231,
+   "served_v97": [
+    23,
+    13
+   ]
+  },
+  {
+   "key": "r06",
+   "id": 3371359,
+   "region": "island-bay",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Quite good, though one of the roof lines top left has a weird section in it that is not clearly straight. Some roof lines a bit squigly when they should be more straight. A small section top left is missed with building outline but mostly the roof lines and building outline are quite good.",
+   "flag_at_review": false,
+   "off_at_review": 0.04,
+   "served_v97": null
+  },
+  {
+   "key": "r07",
+   "id": 3372183,
+   "region": "island-bay",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "minor",
+   "panels": "right",
+   "note": "Pretty good this one. Though I think part of a ridge marked as an obstruction on the north of the building which shouldn't be. A few of the roof lines have squiqly sections which shouldn't be there, they should be straighter. More panels could fit on both the main faces, the arrays seem to be smaller than the need to be. Generally if they are made a bit smaller on purpose, we should center them in a nice way laid out cleanly on the roof rather than stopping in a visually strange way.",
+   "flag_at_review": false,
+   "off_at_review": 0.084,
+   "served_v97": null
+  },
+  {
+   "key": "r08",
+   "id": 3371961,
+   "region": "island-bay",
+   "outline": "wrong",
+   "lines": "wrong",
+   "obstructions": "wrong",
+   "panels": "minor",
+   "note": "Roof lines and outline clearly wrong here. ",
+   "flag_at_review": false,
+   "off_at_review": 0.057,
+   "served_v97": null
+  },
+  {
+   "key": "r09",
+   "id": 3484921,
+   "region": "island-bay",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Near perfect, this is great. The obstruction is marked bigger than it needs to be. ",
+   "flag_at_review": false,
+   "off_at_review": 0.016,
+   "served_v97": null
+  },
+  {
+   "key": "r10",
+   "id": 3372189,
+   "region": "island-bay",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "minor",
+   "panels": "right",
+   "note": "This is great, note the obstruction is marked way too big and should not look like that. Otherwise good.",
+   "flag_at_review": false,
+   "off_at_review": 0.074,
+   "served_v97": null
+  },
+  {
+   "key": "r11",
+   "id": 3862950,
+   "region": "hillcrest",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Quite good",
+   "flag_at_review": true,
+   "off_at_review": 0.2,
+   "served_v97": [
+    21,
+    4
+   ]
+  },
+  {
+   "key": "r12",
+   "id": 3823832,
+   "region": "hillcrest",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Quite good",
+   "flag_at_review": true,
+   "off_at_review": 0.22,
+   "served_v97": [
+    22,
+    0
+   ]
+  },
+  {
+   "key": "r13",
+   "id": 3845257,
+   "region": "hillcrest",
+   "outline": "wrong",
+   "lines": "wrong",
+   "obstructions": "wrong",
+   "panels": "wrong",
+   "note": "This is a terrible example. Completely wrong outline and completely wrong roof lines. Not even close.",
+   "flag_at_review": true,
+   "off_at_review": 0.504,
+   "served_v97": [
+    50,
+    46
+   ]
+  },
+  {
+   "key": "r14",
+   "id": 3845907,
+   "region": "hillcrest",
+   "outline": "wrong",
+   "lines": "wrong",
+   "obstructions": "wrong",
+   "panels": "wrong",
+   "note": "This is another terrible example. Wrong rooflines, wrong outline, wrong obstructions, wrong panel placement.",
+   "flag_at_review": true,
+   "off_at_review": 0.491,
+   "served_v97": [
+    49,
+    38
+   ]
+  },
+  {
+   "key": "r15",
+   "id": 3864186,
+   "region": "hillcrest",
+   "outline": "wrong",
+   "lines": "wrong",
+   "obstructions": "wrong",
+   "panels": "wrong",
+   "note": "Terrible. ",
+   "flag_at_review": true,
+   "off_at_review": 0.616,
+   "served_v97": [
+    62,
+    61
+   ]
+  },
+  {
+   "key": "r16",
+   "id": 3865094,
+   "region": "hillcrest",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Quite good",
+   "flag_at_review": false,
+   "off_at_review": 0.148,
+   "served_v97": null
+  },
+  {
+   "key": "r17",
+   "id": 3894009,
+   "region": "hillcrest",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Quite good, panels could be placed more centered on roof faces when they have lots of space around them. Centering of panels looks better on the roof and should be done where it makes sense. Of course fitting more panels is the priority, but then after the fitment, centering them on the face.",
+   "flag_at_review": false,
+   "off_at_review": 0.153,
+   "served_v97": null
+  },
+  {
+   "key": "r18",
+   "id": 3864482,
+   "region": "hillcrest",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "minor",
+   "note": "A lot of panels that could be placed are missing here.",
+   "flag_at_review": false,
+   "off_at_review": 0.113,
+   "served_v97": null
+  },
+  {
+   "key": "r19",
+   "id": 3865022,
+   "region": "hillcrest",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Pretty good",
+   "flag_at_review": false,
+   "off_at_review": 0.128,
+   "served_v97": null
+  },
+  {
+   "key": "r20",
+   "id": 3864251,
+   "region": "hillcrest",
+   "outline": "right",
+   "lines": "minor",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Not bad, but some roof line confusion, squiqlyness, and unneccesary small lines in places.",
+   "flag_at_review": false,
+   "off_at_review": 0.139,
+   "served_v97": null
+  },
+  {
+   "key": "r21",
+   "id": 1999867,
+   "region": "somerfield",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Almost great, but panels placed over a tree, and building outline missing roof edge on bottom right",
+   "flag_at_review": true,
+   "off_at_review": 0.205,
+   "served_v97": null
+  },
+  {
+   "key": "r22",
+   "id": 2101519,
+   "region": "somerfield",
+   "outline": "wrong",
+   "lines": "wrong",
+   "obstructions": "wrong",
+   "panels": "wrong",
+   "note": "Terrible roof lines and outline, not even close",
+   "flag_at_review": true,
+   "off_at_review": 0.545,
+   "served_v97": [
+    55,
+    44
+   ]
+  },
+  {
+   "key": "r23",
+   "id": 1995839,
+   "region": "somerfield",
+   "outline": "wrong",
+   "lines": "wrong",
+   "obstructions": "wrong",
+   "panels": "wrong",
+   "note": "Terrible roof lines and outline, not even close, maybe it's for a different building or the building was rebuilt?",
+   "flag_at_review": true,
+   "off_at_review": 0.679,
+   "served_v97": [
+    68,
+    52
+   ]
+  },
+  {
+   "key": "r24",
+   "id": 1996414,
+   "region": "somerfield",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "minor",
+   "panels": "minor",
+   "note": "Not bad, but differing panel orientations on mirrored roof faces is bad practice and wrong. An obstruction on the right roof face is missed.",
+   "flag_at_review": true,
+   "off_at_review": 0.37,
+   "served_v97": [
+    37,
+    34
+   ]
+  },
+  {
+   "key": "r25",
+   "id": 1990172,
+   "region": "somerfield",
+   "outline": "minor",
+   "lines": "right",
+   "obstructions": "minor",
+   "panels": "minor",
+   "note": "Not bad, some panels placed over empty space top left where the building outline is wrong, otherwise good",
+   "flag_at_review": true,
+   "off_at_review": 0.28,
+   "served_v97": [
+    28,
+    14
+   ]
+  },
+  {
+   "key": "r26",
+   "id": 2102174,
+   "region": "somerfield",
+   "outline": "minor",
+   "lines": "minor",
+   "obstructions": "minor",
+   "panels": "minor",
+   "note": "Not too bad, but a North building ridge is missed on the left and therefore panels are placed over the ridge. Building outline goes into empty space away from roof. A clear obstruction is missed. ",
+   "flag_at_review": false,
+   "off_at_review": 0.069,
+   "served_v97": null
+  },
+  {
+   "key": "r27",
+   "id": 2103319,
+   "region": "somerfield",
+   "outline": "right",
+   "lines": "minor",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Quite good, but a roof valley is missed bottom right meaning panels are placed over the valley which is wrong",
+   "flag_at_review": false,
+   "off_at_review": 0.129,
+   "served_v97": null
+  },
+  {
+   "key": "r28",
+   "id": 2102871,
+   "region": "somerfield",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "right",
+   "panels": "right",
+   "note": "Near perfect",
+   "flag_at_review": false,
+   "off_at_review": 0.138,
+   "served_v97": null
+  },
+  {
+   "key": "r29",
+   "id": 2045859,
+   "region": "somerfield",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "minor",
+   "panels": "right",
+   "note": "Really good except for an oversized obstruction and building outline that goes outside the building bottom right\n",
+   "flag_at_review": false,
+   "off_at_review": 0.08,
+   "served_v97": null
+  },
+  {
+   "key": "r30",
+   "id": 2045422,
+   "region": "somerfield",
+   "outline": "right",
+   "lines": "right",
+   "obstructions": "minor",
+   "panels": "right",
+   "note": "Missing an obstruction but otherwise quite good",
+   "flag_at_review": false,
+   "off_at_review": 0.053,
+   "served_v97": null
+  }
+ ]
+}

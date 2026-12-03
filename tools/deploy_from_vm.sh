@@ -36,6 +36,11 @@ for f in panel_layouts.pmtiles buildings.pmtiles building_cells.pmtiles addresse
          assumptions.json seasonal_curves.json build_summary.json markup_lines.geojson; do
   gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone "$ZONE" --quiet "$VM:~/solar-map/data/$f" "data/$f" || { echo "FATAL: could not pull $f"; exit 1; }
 done
+# roof_fit.json (the placement warning, tools/roof_fit.py): absent from a
+# combine that predates it, and a stale local copy would name another build's roofs.
+rm -f data/roof_fit.json
+gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone "$ZONE" --quiet "$VM:~/solar-map/data/roof_fit.json" data/roof_fit.json \
+  || echo "WARNING: no roof_fit.json on the VM: this version shows no placement warnings"
 # map_layers.json is optional for builds that predate the layer catalogue; a
 # stale local copy would describe another build's served set.
 rm -f data/map_layers.json

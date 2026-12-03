@@ -146,7 +146,10 @@ First the acceptance check, on the build VM, for every new region:
 ```
 
 It must print "all checks passed" before the combine. Each FAIL names its
-fix. After publishing, run it again with `--version <N>`: it then also
+fix. One of its checks is the region's `roof_fit.json`: the roofs whose drawn
+faces do not match the survey, which the map warns about in the building
+panel. The emit step writes it; `tools/roof_fit.py <region id> --served`
+writes it again without a re-emit. After publishing, run it again with `--version <N>`: it then also
 checks the 3D terrain tiles and the sun file of the published version.
 
 Before the combine that is to be published, every region on disk must be in

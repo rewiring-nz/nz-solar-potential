@@ -1022,6 +1022,18 @@ from LINZ locality attributes using the pipeline's region-id helpers.
 It excludes lakes and inland bays, matching `tools/find_area.py` defaults;
 it does not certify building presence or survey coverage.
 
+**Roof fit and the placement warning.** `tools/roof_fit.py` scores each built
+roof against the 1 m survey surface (a face fits when 70% of its samples are
+within 0.3 m of its plane; a roof is flagged when over 20% of it is on
+failing faces or under no face). The emit step writes the region's flagged
+roofs to `data/out/<region>/roof_fit.json`, the combine joins them into the
+served `data/roof_fit.json`, and the building panel warns that panel
+placement may not be accurate. It is a caution to the reader and the agent's
+measure, not a verdict: it changes no layout and decides nothing in a build.
+Each roof is read from whichever region's `dsm_mosaic.tif` holds it, because
+a region owns roofs its own raster does not reach; a roof no raster holds is
+not scored. First served in v97 (4 Dec 2026): 7,327 of 44,716 roofs.
+
 ## Open questions
 
 - What provenance record should go with each published data version?

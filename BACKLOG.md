@@ -525,6 +525,35 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Placement warning on the map (4 Dec 2026).** `tools/roof_fit.py` now
+  scores every region and the flagged roofs are served as
+  `data/roof_fit.json` (`{building id: [percent of the roof off the survey,
+  percent on faces that fail the fit]}`; the emit step writes each region's,
+  the combine joins them, `check_region.py` fails a region without one). The
+  building panel says "Panel placement here may not be accurate" on a
+  flagged roof that has a layout, and says which fault it is: faces that do
+  not match the survey, or roof with no face drawn. 7,327 of 44,716 roofs
+  carry it (16%): 5,851 for failing faces, 1,476 for undrawn roof. By
+  region it runs from 2-5% (Glenorchy, Cromwell, Bannockburn) through 13-28%
+  (most of the district, Island Bay 15%, Somerfield 23%) to Hillcrest 34%
+  and Kingston 84%. Kingston is one cause: its faces cover a median 69% of
+  each outline, and 235 of its 270 flagged roofs have no failing face. The
+  measure is still the agent's and is not yet checked against the owner's
+  blind review (`roof_fit_3dec`); the threshold (20% of the roof) is the 3D
+  view's. 25 Stanley Street (#5371147), reported the same day, scores 100%
+  off, 89% on failing faces. Two faults fixed on the way: a region owns
+  roofs its own `dsm_mosaic.tif` does not reach (Arrowtown hills came out
+  100% flagged), so each roof is read from whichever region's raster holds
+  it; and the outline takes the photo lean before it is compared with the
+  faces. Open: 361 roofs are not scored because no region's raster on the VM
+  holds them (Arrowtown hills 52, Arrowtown east 176, Albert Town 123,
+  Kingston 10): find what surface their layouts were built from.
+- **Reported: steep sawtooth roofs (4 Dec 2026).** 25 Stanley Street
+  (#5371147, case logged): faces wrong on a steep sawtooth roof and panels
+  laid across its ridges. Steep faces are read badly in general. Two ideas
+  to try, three houses first: read the tooth without LiDAR (photo lines
+  only), or take the LiDAR at the bottom and the top of each tooth and
+  calculate one slope between them.
 - **v96 is live: finer near-field shade in the three new suburbs (4 Dec
   2026).** Published on the owner's word after the before/after sheets; the
   `nz5` rebuilds, site switched on `main` (42cc9fd6). Panels 1,787,261 →
