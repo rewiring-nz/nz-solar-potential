@@ -48,6 +48,7 @@ GAIN = 0.10            # ...and this much more than the reader's faces explain
 MIN_RETURNS = 60
 MIN_PER_M2 = 1.5
 WALL = math.tan(math.radians(62))   # a steeper piece is a step between two faces, not a face (point_roof.MAX_SLOPE)
+SAME_DEG = 12.0        # neighbouring pieces this close in pitch, and level where they meet, are one face
 MEET_M = 0.6           # two pieces meet at their crossing when it lies this close to the break
 
 
@@ -134,6 +135,20 @@ def fit_profile(s, z):
         k = (s >= a) & (s <= b) & keep
         m, c = _fit(s[k], z[k]) if k.sum() >= 3 else (0.0, float(np.nanmedian(med[i:j])) if j > i else 0.0)
         out.append([a, b, m, c])
+    # two pieces of one slope are one face: neighbours within SAME_DEG of each
+    # other and level at the break are fitted again as one (the first slope of
+    # 25 Stanley Street came out as 48 and 57 degrees, its eave returns ragged)
+    i = 0
+    while i < len(out) - 1:
+        a, b = out[i], out[i + 1]
+        turn = abs(math.degrees(math.atan(a[2]) - math.atan(b[2])))
+        gap = abs((a[2] * a[1] + a[3]) - (b[2] * a[1] + b[3]))
+        if turn <= SAME_DEG and gap <= TOL_M:
+            k = (s >= a[0]) & (s <= b[1]) & keep
+            m, c = _fit(s[k], z[k])
+            out[i:i + 2] = [[a[0], b[1], m, c]]
+        else:
+            i += 1
     # two pieces meet where their lines cross, when that is at the break
     for a, b in zip(out[:-1], out[1:]):
         if abs(a[2] - b[2]) > 1e-6:
