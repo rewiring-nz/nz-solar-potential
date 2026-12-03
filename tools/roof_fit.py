@@ -26,7 +26,7 @@ one wrong (two faces that should be one both fit). It is checked against the
 owner's blind review before it decides anything.
 
 ON THE MAP. The flagged roofs of every region are served as
-data/roof_fit.json ({building id: percent of the roof off the survey};
+data/roof_fit.json ({building id: [percent off the survey, percent on failing faces]};
 src/emit_region.py writes each region's, src/combine_regions.py joins them)
 and the building panel says the panel placement on such a roof may not be
 accurate. The note is a caution to the reader; it changes no layout.
@@ -221,9 +221,19 @@ def score_region(region):
 
 def served(record):
     """What the map carries of one region's record: the flagged roofs only,
-    as {building id: percent of the roof off the survey}."""
-    return {"rule": record["rule"], "buildings": record["buildings"],
-            "roofs": {str(b): int(round(100 * v["off"])) for b, v in record["roofs"].items() if v["flag"]}}
+    as {building id: [percent of the roof off the survey, percent on faces
+    that fail the fit]}. The second number says which fault it is: faces in
+    the wrong place, or (the rest) roof with no face drawn over it. In
+    Kingston the faces cover a median 69% of each outline and 235 of 270
+    flagged roofs have no failing face at all (4 Dec 2026)."""
+    roofs = {}
+    for b, v in record["roofs"].items():
+        if v["flag"]:
+            off = v["off"]
+            both = v.get("bad_m2", 0.0) + v.get("uncovered_m2", 0.0)
+            bad = off * v.get("bad_m2", 0.0) / both if both > 0 else off
+            roofs[str(b)] = [int(round(100 * off)), int(round(100 * bad))]
+    return {"rule": record["rule"], "buildings": record["buildings"], "roofs": roofs}
 
 
 def write_served(region, out_dir):

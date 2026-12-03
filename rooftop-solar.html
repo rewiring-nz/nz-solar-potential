@@ -7473,11 +7473,13 @@ map.on("load", async () => {
   }
 
   // ROOFS WHOSE DRAWN FACES DO NOT MATCH THE LASER SURVEY (tools/roof_fit.py):
-  // data/roof_fit.json is {roofs: {building id: percent of the roof off the
-  // survey}}, flagged roofs only (over 20%). Panels are laid on the drawn
-  // faces, so on such a roof their placement may be wrong, and the panel says
-  // so. Fetched once, on the first building opened; a version without the
-  // file (before v97) shows no note.
+  // data/roof_fit.json is {roofs: {building id: [percent of the roof off the
+  // survey, percent on faces that fail the fit]}}, flagged roofs only (over
+  // 20% off). Panels are laid on the drawn faces, so on such a roof their
+  // placement may be wrong, and the panel says so. The rest of the first
+  // number is roof with no face drawn over it: the layout is incomplete
+  // rather than misplaced. Fetched once, on the first building opened; a
+  // version without the file (before v97) shows no note.
   let roofFit = null;
   function loadRoofFit() {
     if (!roofFit) {
@@ -7486,11 +7488,16 @@ map.on("load", async () => {
     }
     return roofFit;
   }
-  function roofFitText(pct) {
-    const share = pct >= 60 ? "Most" : pct >= 40 ? "About half" : pct >= 28 ? "About a third" : "About a quarter";
-    return "<b>Panel placement here may not be accurate.</b> " + share
-      + " of this roof as we have drawn it does not match the laser survey,"
-      + " so some roof faces, and the panels on them, may be in the wrong place.";
+  function roofFitText(v) {
+    const share = pct => pct >= 60 ? "Most" : pct >= 40 ? "About half" : pct >= 28 ? "About a third" : "About a quarter";
+    const [off, bad] = v;
+    const head = "<b>Panel placement here may not be accurate.</b> ";
+    if (bad >= 10) {
+      return head + share(off) + " of this roof as we have drawn it does not match the laser survey,"
+        + " so some roof faces, and the panels on them, may be in the wrong place.";
+    }
+    return head + share(off) + " of this roof has no roof face drawn on it,"
+      + " so the layout may be missing panels or leave part of the roof out.";
   }
   function showRoofFitNote(p) {
     const note = document.getElementById("bldg-fit-note");
@@ -7498,7 +7505,7 @@ map.on("load", async () => {
     note.style.display = "none";
     loadRoofFit().then(roofs => {
       const pct = roofs[String(p.building_id)];
-      if (pct == null || selectedPanelBuildingId !== p.building_id) return;
+      if (!Array.isArray(pct) || selectedPanelBuildingId !== p.building_id) return;
       // no layout on the roof: there is no placement to warn about
       if (!((p.fill_panels_100 || p.panel_count || 0) > 0)) return;
       note.innerHTML = roofFitText(pct);

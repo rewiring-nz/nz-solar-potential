@@ -57,8 +57,8 @@ class RoofFitTests(unittest.TestCase):
 
     def test_the_map_carries_only_flagged_roofs_as_percent(self):
         record = {"rule": "r", "buildings": 3, "roofs": {
-            11: {"off": 0.354, "flag": True}, 12: {"off": 0.05, "flag": False}, 13: {"off": 0.2, "flag": False}}}
-        self.assertEqual(rf.served(record), {"rule": "r", "buildings": 3, "roofs": {"11": 35}})
+            11: {"off": 0.354, "bad_m2": 10.0, "uncovered_m2": 30.0, "flag": True}, 12: {"off": 0.05, "flag": False}, 13: {"off": 0.2, "flag": False}}}
+        self.assertEqual(rf.served(record), {"rule": "r", "buildings": 3, "roofs": {"11": [35, 9]}})
 
     def test_the_combine_joins_regions_and_names_those_without_a_file(self):
         import json, tempfile
@@ -66,11 +66,11 @@ class RoofFitTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             t = Path(t)
             (t / "out" / "a").mkdir(parents=True); (t / "out" / "b").mkdir(); (t / "dest").mkdir()
-            (t / "out" / "a" / "roof_fit.json").write_text(json.dumps({"rule": "r", "buildings": 2, "roofs": {"11": 35}}))
+            (t / "out" / "a" / "roof_fit.json").write_text(json.dumps({"rule": "r", "buildings": 2, "roofs": {"11": [35, 9]}}))
             n, missing = _combine_roof_fit(["a", "b"], t / "out", t / "dest")
             doc = json.loads((t / "dest" / "roof_fit.json").read_text())
         self.assertEqual((n, missing), (1, ["b"]))
-        self.assertEqual(doc["roofs"], {"11": 35})
+        self.assertEqual(doc["roofs"], {"11": [35, 9]})
         self.assertEqual(doc["regions_missing"], ["b"])
 
 
