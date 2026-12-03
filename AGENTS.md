@@ -1034,6 +1034,15 @@ Each roof is read from whichever region's `dsm_mosaic.tif` holds it, because
 a region owns roofs its own raster does not reach; a roof no raster holds is
 not scored. First served in v97 (4 Dec 2026): 7,327 of 44,716 roofs.
 
+**Rate a roof.** `rate_roofs.html` is generated, not hand-edited:
+`tools/rate_game.py sample` and `render` run on the build VM (they read
+`data/out` and `data/regions`), `page` writes the file, and the pictures go to
+`gs://solar-potential-map-tiles/rate/<set>/`. A new set is a new set name:
+answers in a browser are keyed by it. The public's answers are opinion, to be
+weighed against the markup and the owner's verdicts
+(`tools/rate_game.py tally`); a pinned roof worth fixing is logged with
+`tools/cases.py add`.
+
 ## Open questions
 
 - What provenance record should go with each published data version?

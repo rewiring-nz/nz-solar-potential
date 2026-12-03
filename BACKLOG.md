@@ -525,6 +525,21 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Rate a roof: a public review page (4 Dec 2026).** Live at
+  https://rewiring-nz.github.io/nz-solar-potential/rate_roofs.html
+  (`rate_roofs.html` on `main`, built by `tools/rate_game.py`). A reader
+  picks homes, businesses or both, sees one roof at a time as v97 draws it
+  (the plain photo one tap away), answers with one tap (looks right, small
+  faults, wrong) and can click the picture to pin a comment of a named kind.
+  Confetti every ten roofs. The set is 200 homes and 100 other buildings,
+  seeded and random over every built region, no held-back roof, named by
+  town only (`data/review/rate_roofs1/manifest.json`); pictures are in
+  `gs://solar-potential-map-tiles/rate/roofs1/`. Open: answers stay in the
+  reader's browser and reach us only by "Copy my answers"
+  (`tools/rate_game.py tally` reads the pasted text). The page can post each
+  answer to a store (`--store`), which needs a place anyone can write to and
+  nobody can read: the owner's decision. Nothing on the map links to the
+  page yet.
 - **v97 is live: the placement warning, set from the owner's review (4 Dec
   2026).** v97 is v96 plus `data/roof_fit.json` (same 44,716 buildings and
   1,782,694 panels; the gate listed nothing); site switched on `main`
