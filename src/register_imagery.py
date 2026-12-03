@@ -387,7 +387,11 @@ def _reading_shifts():
                     # faces from the returns lead the free model's reading
                     # (roof_partition.selected_doc): that roof is not built
                     # from this reading, so it does not move by its slide
-                    if d == STUDENT_FACES_DIR and _point_faces_lead(f.stem):
+                    from src.vision_roof import prism_leads
+                    if d == STUDENT_FACES_DIR and _point_faces_lead(f.stem) and not prism_leads(f.stem):
+                        continue
+                    # a section reading leads the paid reader's (vision_roof.prism_leads)
+                    if d == VISION_FACES_DIR and prism_leads(f.stem):
                         continue
                     # ... and so do they a reader's reading of a simple
                     # roof (vision_roof.reader_leads)

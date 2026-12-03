@@ -52,11 +52,41 @@ STUDENT_FACES_DIR = Path(os.environ.get("SOLAR_STUDENT_FACES_DIR") or DATA / "st
 USE_VISION_ROOF = os.environ.get("SOLAR_VISION_ROOF", "1") == "1"  # on; =0 turns it off
 
 
+_PRISM_LEADS = {}
+
+
+def prism_leads(building_id):
+    """Whether this building is built from a reading of its section
+    (src/prism_roof.py): its local-reader doc carries "prism": {"prism":
+    true} and SOLAR_PRISM_ROOF=1. Such a reading was chosen because its faces
+    explain more of the returns than the reading that led, so it leads every
+    other, the paid reader's included: 25 Stanley Street (#5371147) is built
+    from a paid reading of 8 faces that explain 53% of its returns, and the
+    section's 10 faces explain 97% (4 Dec 2026)."""
+    from src import prism_roof
+    if not prism_roof.USE or not USE_VISION_ROOF or building_id is None:
+        return False
+    try:
+        key = int(building_id)
+    except (TypeError, ValueError):
+        return False
+    if key not in _PRISM_LEADS:
+        try:
+            doc = json.loads((STUDENT_FACES_DIR / f"{key}.json").read_text())
+            _PRISM_LEADS[key] = bool((doc.get("prism") or {}).get("prism"))
+        except (OSError, ValueError, AttributeError):
+            _PRISM_LEADS[key] = False
+    return _PRISM_LEADS[key]
+
+
 def reading_path(building_id):
     """The file a building's photo reading is in: the vision model's, else
-    the face-region model's; None when it has neither or readings are off."""
+    the face-region model's; None when it has neither or readings are off.
+    A reading of the roof's section leads both (prism_leads)."""
     if not USE_VISION_ROOF or building_id is None:
         return None
+    if prism_leads(building_id):
+        return STUDENT_FACES_DIR / f"{int(building_id)}.json"
     for d in (VISION_FACES_DIR, STUDENT_FACES_DIR):
         try:
             fp = d / f"{int(building_id)}.json"

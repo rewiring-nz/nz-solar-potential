@@ -1348,10 +1348,11 @@ REPEAT_CONTEST = os.environ.get("SOLAR_REPEAT_CONTEST", "1") == "1"
 POINT_SET_ASIDE = set()
 
 
-def selected_doc(building_id):
+def selected_doc(building_id, prism=True):
     """The reading a building is built from: its set's agreed reading when
     there is one (SOLAR_REPEAT_ROOFS), else its own selected faces; None
-    when it has neither."""
+    when it has neither. prism=False gives the reading that would lead
+    without a section reading (tools/prism_pass.py compares against it)."""
     if building_id is None:
         return None
     # the vision referee's pick comes first when it is on (src/reading_referee.py)
@@ -1397,6 +1398,14 @@ def selected_doc(building_id):
     # 2, #4738589: 1 against 4; renders docs/review/thin_point_19nov.jpg);
     # v83 had dropped every roof under 1.5 returns/m2 instead, which also
     # took roofs with no other reading.
+    # a reading of the roof's section that beat the reading that led leads
+    # them all (src/prism_roof.py, vision_roof.prism_leads)
+    from src.vision_roof import prism_leads
+    if prism and prism_leads(building_id) and int(building_id) not in LINES_GAVE_WAY:
+        try:
+            return json.loads((STUDENT_FACES_DIR / f"{building_id}.json").read_text())
+        except (OSError, ValueError):
+            pass
     thin = None
     for d in dirs:
         fp = d / f"{building_id}.json"
