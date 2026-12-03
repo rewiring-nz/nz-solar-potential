@@ -525,6 +525,51 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Open faults worked through; every roof scored against the survey
+  (3 Dec 2026).**
+  - *Roof fit.* `tools/roof_fit.py` applies the 3D view's test (70% of the
+    1 m surface samples under a face within 0.3 m of its plane, photo lean
+    taken off) to every roof of a region and flags one with over a fifth of
+    its area failing or uncovered. Flagged: Island Bay 469 of 3,042 (15%),
+    Hillcrest 1,209 of 3,551 (34%), Somerfield 881 of 3,877 (23%), pilot
+    304 of 981 (31%), town_west_fernhill 334 of 1,183 (28%), frankton_flats
+    150 of 751 (20%), wanaka_town 1,038 of 7,560 (14%), arrowtown_east 218
+    of 342 (64%: a region the reader could not read). The measure is
+    unverified: 30 homes (five flagged and five not, at random, from each
+    new suburb) are on a blind one-drawing page for the owner, the flags
+    recorded first in `data/blind_check/roof_fit_3dec_calls.json`.
+    **Next, if the verdicts agree:** a second reading for flagged roofs,
+    and flagged roofs first when marking each new city.
+  - *Page (main):* a home away from a metered town takes its regional
+    council's yearly use (`bill_tool.js` `btCouncilAt`, nearest of the
+    council's main towns; an approximation at council borders); the money
+    cache's signature includes the curve set and the band under the map's
+    centre is loaded as the map moves; the sunlight-file cache is bounded;
+    a missing sunlight file says so; `index.html` no longer says Queenstown.
+  - *Not reproduced:* the black 3D map after a jump between cities. Seen
+    twice while driving the page by script on 3 Dec; jumps between cities
+    and within Queenstown rendered in a clean test.
+  - *Stages that go on after an error* (`register_imagery`, `demolished`)
+    now leave `data/regions/<r>/stage_warnings.json`, and
+    `tools/check_region.py` fails the region on it.
+  - *Weather cells:* `tools/pack_era5_daily.py` merges into the index and
+    keeps the station maps; cells around the three new regions are being
+    fetched with `tools/fetch_era5_cells.py`. A new cell has no station
+    map, so it is raw ERA5 until `tools/station_qmap.py` is run with a
+    pyranometer near it.
+  - *One horizon for a region, measured:* direct sun lost to the centre's
+    horizon beyond the roof's own, 250 roofs each: Island Bay 0.20 points
+    (max 0.40), Hillcrest and Somerfield 0, town_west_fernhill 1.20 (max
+    2.97, 18% of roofs over 2). Not changed.
+  - *Rebuild of the three suburbs* with distant terrain and
+    `SOLAR_NEAR_SHADE_FINE=1` (tag `nz4`): the clones restored the readings
+    from the bucket and skipped the read, as designed; two of three were
+    preempted within an hour and relaunched in other zones.
+  - *Somerfield's survey merge* (71 buildings): 39 gained panels, 27 lost,
+    9 of 4,227 others moved; 58 of the 71 could be read from the older
+    returns, so most are not new buildings. Kept as
+    `~/kept_regions/somerfield_merged_v1`, not published.
+
 - **Audit for faults that pass in silence on a new region (3 Dec 2026).**
   Four read-only audits (inputs, sun and shade model, build-to-publish,
   page) after the first three cities outside Queenstown. An audit's claim
