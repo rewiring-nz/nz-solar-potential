@@ -52,17 +52,21 @@ def face_fit(surface, transform, nodata, geom, plane, shift=(0.0, 0.0)):
     lean, taken off to read the surface where the LiDAR saw the roof.
     """
     from rasterio.features import geometry_mask
-    from rasterio.windows import from_bounds, Window
+    from rasterio.windows import from_bounds
     from shapely.affinity import translate
 
     inner = translate(geom, -shift[0], -shift[1]).buffer(-INSET_M)
     if inner.is_empty:
         return None, 0
     win = from_bounds(*inner.bounds, transform=transform).round_offsets().round_lengths()
-    win = win.intersection(Window(0, 0, surface.shape[1], surface.shape[0]))
-    if win.width < 1 or win.height < 1:
+    # clipped to the raster by hand: a face thinner than a pixel rounds to a
+    # zero-height window, which rasterio's intersection refuses
+    r0, c0 = max(0, int(win.row_off)), max(0, int(win.col_off))
+    r1 = min(surface.shape[0], int(win.row_off + win.height))
+    c1 = min(surface.shape[1], int(win.col_off + win.width))
+    h, w = r1 - r0, c1 - c0
+    if h < 1 or w < 1:
         return None, 0
-    r0, c0, h, w = int(win.row_off), int(win.col_off), int(win.height), int(win.width)
     z = surface[r0:r0 + h, c0:c0 + w]
     tr = transform * transform.translation(c0, r0)
     inside = geometry_mask([inner.__geo_interface__], out_shape=z.shape, transform=tr, invert=True)
