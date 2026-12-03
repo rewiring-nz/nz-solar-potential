@@ -3447,7 +3447,10 @@ map.on("load", async () => {
   function billEconFor(pr, count, kwhYear) {
     const shape = econShape();
     if (!shape) return null;
-    const sig = JSON.stringify([econ, assumptions.panel_rated_power_w]);
+    // the day and season shape is part of the price: without the curve set
+    // in the signature, a roof priced on one city's curves kept that price
+    // after the map moved to another's
+    const sig = JSON.stringify([econ, assumptions.panel_rated_power_w, seasonCurves && seasonCurves.lat]);
     if (sig !== econCacheSig) { econCache.clear(); econCacheSig = sig; }
     let saved = null;
     try { saved = localStorage.getItem(btStoreKey(pr.building_id)); } catch (err) { saved = null; }
@@ -6220,6 +6223,7 @@ map.on("load", async () => {
   // curve is scaled so the year under it is the same figure. Nothing else in
   // the panel computes generation.
   const SUN_DOCS = {};
+  const SUN_DOC_CACHE_MAX = 40;
   // One panel's kWh a year from its sunlight inputs {sb, ab, sh}, as
   // generation.js prices it (genFromPanels, per panel); null until the open
   // roof's sunlight table is in. For the panel editor.
@@ -6237,6 +6241,9 @@ map.on("load", async () => {
     const d = SUN_DOCS[region];
     if (d && d !== true) return d;
     if (d === true || d === false) return null;
+    // One file a region, about 250 kB: a money total over the whole country
+    // asks for every region's, so the oldest go once SUN_DOC_CACHE_MAX are in.
+    lruTouch(SUN_DOCS, region, SUN_DOC_CACHE_MAX);
     SUN_DOCS[region] = true;
     fetch(`${DATA_BASE}data/sun/${region}.json?v=${DATA_VERSION}`)
       .then(r => r.ok ? r.json() : null)
@@ -6305,7 +6312,8 @@ map.on("load", async () => {
       // not a "given" whose check only returned its own value
       const gen = Wk.input("Electricity generated a year", kwh, "kWh/yr", {
         source: "The build's total for these panels (re-derived from each panel's sunlight before it was published)",
-        note: sun === null && props.sr ? "Sunlight data for this roof is still loading. The workings appear when it's ready."
+        note: props.sr && SUN_DOCS[props.sr] === false ? "This area's sunlight data is missing from this version of the map, so the workings for each panel cannot be shown."
+              : sun === null && props.sr ? "Sunlight data for this roof is still loading. The workings appear when it's ready."
               : "Zoom in to see the workings for each panel." });
       const kwp = Wk.product("System size", "kW", [Wk.input("Panels", count, "panels"),
         Wk.input("Rated power of one panel", assumptions.panel_rated_power_w / 1000, "kW", { dp: 3 })]);
@@ -6734,7 +6742,8 @@ map.on("load", async () => {
   // so 32 never evicts in practice -- the bound is a backstop (lruTouch).
   const CURVE_BAND_CACHE_MAX = 32;
   fetch(`${DATA_BASE}data/seasonal_curves/index.json?v=${DATA_VERSION}`)
-    .then(r => r.ok ? r.json() : null).then(d => { curveBands = d && d.bands ? d.bands : null; })
+    .then(r => r.ok ? r.json() : null).then(d => { curveBands = d && d.bands ? d.bands : null;
+                                                 try { ensureCurvesFor(map.getCenter().lat); } catch (e) { /* map not up yet */ } })
     .catch(() => {});
   function ensureCurvesFor(lat) {
     if (!curveBands || !Number.isFinite(lat)) return;
@@ -6754,6 +6763,14 @@ map.on("load", async () => {
   }
   fetch(`${DATA_BASE}data/seasonal_curves.json?v=${DATA_VERSION}`).then(r => r.json())
     .then(d => { setSeasonCurves(d); }).catch(() => {});
+  // THE CURVES OF WHERE THE MAP IS. Roofs that are not open (money pills,
+  // area totals) are priced on the curve set in hand, which was the fallback
+  // file's (the build's mean latitude, a southern one) or the last open
+  // roof's: Auckland's totals were priced on an Otago season until a roof
+  // there was opened. The band under the map's centre is loaded as it moves.
+  if (typeof map !== "undefined" && map && map.on) {
+    map.on("moveend", () => { try { ensureCurvesFor(map.getCenter().lat); } catch (e) { /* not ready */ } });
+  }
 
   function pointInRing(pt, ring) {
     let inside = false;
