@@ -34,6 +34,7 @@ has, and name the newer surface for the merge in step 5.
 .venv/bin/python src/localities.py prepare <region id>
 .venv/bin/python tools/plan_sources.py <region id>            # prints the choice and why
 .venv/bin/python tools/plan_sources.py <region id> --write
+git add pins && git commit        # pins/<flat region id>.json is tracked: every machine reads it
 ```
 
 `plan_sources.py` makes the three checks of step 1 from the sources' own
@@ -137,6 +138,16 @@ then read and built again. The rule, its thresholds and the measured counts
 are in the header of `src/merge_surfaces.py`.
 
 ## 6. Gate and publish
+
+First the acceptance check, on the build VM, for every new region:
+
+```sh
+.venv/bin/python tools/check_region.py <region id> [<region id> ...]
+```
+
+It must print "all checks passed" before the combine. Each FAIL names its
+fix. After publishing, run it again with `--version <N>`: it then also
+checks the 3D terrain tiles and the sun file of the published version.
 
 Before the combine that is to be published, every region on disk must be in
 the state that is meant to ship. If a test build changed regions that are

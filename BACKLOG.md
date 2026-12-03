@@ -525,6 +525,107 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Audit for faults that pass in silence on a new region (3 Dec 2026).**
+  Four read-only audits (inputs, sun and shade model, build-to-publish,
+  page) after the first three cities outside Queenstown. An audit's claim
+  is a reading of the code; the ones marked *measured* were checked.
+  `tools/check_region.py` is the acceptance check a region now passes
+  before it is combined or published; on the build VM it failed Island Bay
+  and Somerfield (no distant terrain) and passed Hillcrest.
+
+  **Fixed in this change set**
+  - A region whose stage failed was still emitted, and the next combine
+    published it (`src/run_district_build.sh`).
+  - The deploy gate says almost nothing about a region that is not yet
+    live: `tools/check_region.py` (pins, point cloud, photos, surface,
+    distant terrain, roofs read, photo lean, estimates, emitted files and
+    addresses, build log, price region, published 3D tiles).
+  - Clone job: went on with the image's code when the checkout failed;
+    packed every file under `data/` (its own combined map, a failed earlier
+    region's files); restored faces were left out of the tar; the read was
+    lost with a preempted clone (`tools/split_reader.sh`).
+  - Pins lived only on the build VM's disk: now `pins/<flat id>.json`,
+    tracked (`src/surveys.py`), written by `tools/plan_sources.py --write`.
+  - The wide DEM's coverage check (bounds, not heights); a refetch for new
+    regions alone would have removed the old regions' terrain.
+  - A sharded address index left the build before's flat file to be
+    published (`src/combine_regions.py`).
+  - 3D terrain tiles for new regions (v95); the panel editor dropping
+    panels; the reader's summary not adding up; `collect` unpacking twice.
+
+  **Measured, not yet fixed: before more regions**
+  - *Near-field shade under-counted beside a higher roof.* 0.961 kept
+    against 0.910 on 31 Trent Street's lean-to. `SOLAR_NEAR_SHADE_FINE=1`;
+    the three suburbs are rebuilding with it for the owner's review.
+  - *No distant terrain in Island Bay and Somerfield (v92 to v95).* At
+    Island Bay's centre the terrain stands up to 11.6 degrees (mean 5.3) and
+    removes about 3% of the direct sun that those versions counted. Fetched
+    on the VM; in the same rebuild.
+  - *About one roof in five is drawn from faces that disagree with the
+    survey.* The 3D view's own fit test (70% of samples within 0.3 m) sends
+    more than a fifth of a roof to the raw surface on 19% of Island Bay
+    buildings, 25% in Hillcrest, 9% in Somerfield and 31% in a Fernhill and
+    Frankton sample: the jagged 3D roofs are the bad roof lines made
+    visible. **Next:** compute the same fit at build time for every roof,
+    send a blind set of flagged and unflagged roofs, give flagged roofs a
+    second reading, and train the reader on roofs from each new city.
+  - *One horizon for a whole region.* Each roof's direct sun is capped by
+    the horizon at the region's centre (`src/solar_model.py`
+    `_pilot_horizon_profile`, baked into the yield table). Measured loss
+    against the roof's own horizon: Island Bay 0.2 points (max 0.4),
+    Hillcrest and Somerfield none, Fernhill 1.2 (max 3.0; 18% of roofs lose
+    over 2). Small; a table with no terrain cut plus the per-building
+    horizon would remove it, and changes every region.
+  - *No weather cell for Wellington or Christchurch* (`climate/era5/`):
+    the sun there is the nearest station's, unscaled; the page has no
+    long-term record and its year view falls back to an average year.
+    `tools/fetch_era5_cells.py` is not tracked, and
+    `tools/pack_era5_daily.py` rewrites the index from one folder alone.
+  - *The page's 3D goes black after a jump between cities* (seen 3 Dec).
+  - *Household use for Auckland and Christchurch* takes the national
+    profile (`bill_tool.js` `btEmiRegion` knows Queenstown and Wellington
+    only): Canterbury about 12% low.
+  - *Money totals when zoomed out* use whichever seasonal curve was loaded
+    last (`rooftop-solar.html` `econShape`; the cache key has no curve in
+    it), and `SUN_DOCS` is unbounded: every region's sun file is fetched
+    for a national total.
+  - *Scripts load with no version* (`site-config.js` included): a browser
+    holding an old `site-config.js` asks for a version folder that has
+    been pruned. Pages caches for ten minutes, which limits it.
+  - *The address step failed on every clone.* Likeliest cause, unverified:
+    no key reachable (clones lack the scope for Secret Manager). The next
+    clones upload their build logs.
+  - *`register_imagery` and `demolished` catch every error, exit 0 and are
+    marked done*; the paid demolition referee never runs on a clone, so
+    buildings gone since the survey stay on the map in new cities.
+  - *Building types outside Queenstown come from roof size alone*
+    (`tools/fetch_zoning.py` knows one council; `tools/fetch_osm_uses.py`
+    is untracked and does not import).
+
+  **Read in the code, not measured: later**
+  - Saved rasters are reused by file name whatever survey or pin they came
+    from (`src/fetch_regions.py`); the shared `data/pointcloud` folder is
+    read whole (`check_region` fails a region whose tiles have a twin of
+    another year); the S3 tile index is cached for ever.
+  - Point-cloud fetch failures only warn; photos for a whole region are
+    dropped when one footprint is off the survey's edge; preflight's
+    surface coverage is by bounds.
+  - Address and outline WFS stop at 10,000 features without saying.
+  - Grid north is treated as true north (about 3 degrees at Queenstown,
+    1 at Auckland); one loss figure calibrated at Queenstown; the heat
+    map's colour scale tops out at 1,650 kWh/m2, below a good Auckland
+    roof; sunny-side thresholds tuned at latitude 45 south.
+  - Seasonal curves are averaged by whole degree of latitude across the
+    map: a new region in a band moves the curve of the regions already in
+    it, and the gate does not see it.
+  - Resume markers and build keys do not record the reader-recipe
+    switches: a plain incremental build on the VM would re-lay the
+    clone-built regions under the default recipe.
+  - A stray file (`.DS_Store`) in `data/out/<council>/` hides the council's
+    localities from the combine (`src/region_ids.py`).
+  - Page title "Queenstown Rooftop Solar Potential" (`index.html`); a
+    missing sun file shows "still loading" for ever; no GW unit.
+
 - **31 Trent Street, Island Bay (#5129652), and what it showed about the
   new cities (3 Dec 2026).** Reported: no 3D, panels on the lower south
   roof before the main roof's east face, panels disappearing in the editor.
