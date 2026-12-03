@@ -31,7 +31,10 @@ building() { pgrep -f '^(/usr)?(/bin/)?(ba)?sh ([^ ]*/)?(run_district_build|read
 cmd=${1:-}; LABEL=${2:-}
 case "$cmd" in
   save)
-    REGIONS=${3:?regions, space separated}
+    # regions given as separate words are all kept: a save that took only the
+    # first word kept one region of three and said nothing (3 Dec 2026)
+    [ $# -ge 3 ] || { echo "regions, space separated"; exit 2; }
+    shift 2; REGIONS="$*"
     [ -n "$LABEL" ] || { sed -n '2,6p' "$0"; exit 2; }
     [ -e "$KEPT/$LABEL" ] && { echo "$KEPT/$LABEL exists: a kept copy is never overwritten"; exit 1; }
     building && { echo "a build is running: its regions are half written"; exit 1; }

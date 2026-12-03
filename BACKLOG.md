@@ -525,6 +525,38 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Finer shade, corrected, rebuilt on all three new suburbs; not published,
+  waiting for review (3 Dec 2026).** Clones, tag `nz5`, commit a2b431ab,
+  `SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1`, distant terrain present.
+  All three pass `tools/check_region.py`. Against the published v95:
+
+  | | Island Bay | Hillcrest | Somerfield |
+  | --- | --- | --- | --- |
+  | Panels | 96,251 → 95,517 | 138,803 → 138,218 | 121,954 → 118,706 |
+  | Roofs with 6+ panels that lost all | 0 | 0 | 3 |
+  | Roofs down over 30% | 13 | 5 | 121 |
+  | Tall surroundings, dropped roofs vs unchanged (median) | 25% vs 3% | 25% vs 5% | 19% vs 4% |
+
+  "Tall surroundings" is the share of 1 m surface cells in the 6 m ring
+  outside the outline standing more than 2 m above the roof's median height.
+  The roofs that lost panels sit beside trees and taller buildings; 8% of
+  them (about 10 in Somerfield, 1 in Island Bay) have none, and whether
+  those are the roof's own higher parts or a fault is not yet separated.
+  31 Trent Street (#5129652) fills west (shade 0.984), east (0.997), then
+  the lean-to (0.906); published it filled the lean-to second at 0.961.
+  Sheets: `data/review/fine_shade_3dec/`. The rebuilds are in
+  `gs://solar-potential-map-data/split_nz5/` (Island Bay also kept on the VM
+  as `fine_shade_nz5`); the VM's regions are back at `pub_v95_3suburbs`.
+  Still unreviewed, so the switch stays off by default. Three launches of
+  five were taken back by Google. Two tool faults found and fixed: `collect`
+  took a region's build log from the wrong clone (a stale open-horizon
+  warning failed Island Bay's check), and `keep_regions.sh save` kept only
+  the first of several regions given as separate words.
+- **Long-term sunlight cells for the new cities (3 Dec 2026).** 76 ERA5
+  cells packed (22 before). Five are still owed (the archive answered 429):
+  rerun `tools/fetch_era5_cells.py --region <r>`. Station maps for dark days
+  exist for the Wakatipu only; each city needs a NIWA daily radiation file.
+
 - **The finer shade buried panels where the plane was not the surface;
   corrected, rebuild relaunched (3 Dec 2026).** First rebuild of Island Bay
   and Somerfield with `SOLAR_NEAR_SHADE_FINE=1` and distant terrain (tag
