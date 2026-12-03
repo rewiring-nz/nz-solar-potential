@@ -25,6 +25,8 @@
 #
 # SOLAR_READ_FACE_GRID set at launch is carried to every clone (off when
 # unset), so a split run can build with the own-edge panel grid.
+# SPLIT_SWITCHES="SOLAR_X=1 SOLAR_Y=0.03" carries any other SOLAR_* switches;
+# they are recorded with the launch.
 #
 # NEEDS the `solar-worker` image (tools/fleet.sh image) taken from a build VM
 # that holds the reader model and the regions' inputs.
@@ -102,6 +104,7 @@ export SPLIT_DEST="$DEST/\$ME" READER_AFTER_REGION=\$HOME/after_region.sh \\
   READER_REGION_START=\$HOME/region_start
 # build switches outside the reader-led recipe, as set where launch ran
 export SOLAR_READ_FACE_GRID=${SOLAR_READ_FACE_GRID:-0}
+${SPLIT_SWITCHES:+export $SPLIT_SWITCHES}
 bash tools/reader_build.sh "\$REGIONS" > ~/reader_build.out 2>&1
 gcloud storage cp -q ~/reader_build.out "\$SPLIT_DEST/reader_build.out"
 # each region's build log: the only record of a step that failed on a clone
@@ -118,13 +121,16 @@ case "$cmd" in
     [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "uncommitted changes: a clone builds a pushed commit"; exit 1; }
     # SPLIT_COMMIT builds a pushed commit other than HEAD (a relaunch after
     # the branch moved on) without touching this checkout.
+    for sw in ${SPLIT_SWITCHES:-}; do
+      case "$sw" in SOLAR_[A-Z0-9_]*=[A-Za-z0-9._-]*) ;; *) echo "SPLIT_SWITCHES: '$sw' is not SOLAR_NAME=value"; exit 2 ;; esac
+    done
     COMMIT=$(git rev-parse "${SPLIT_COMMIT:-HEAD}") || exit 1
     git fetch -q origin && [ -n "$(git branch -r --contains "$COMMIT")" ] || { echo "$COMMIT is not pushed: a clone could not check it out"; exit 1; }
     # The launch is recorded in the bucket: status compares these regions
     # with the tars that arrived. A clone Google takes back is deleted and
     # leaves no other trace (Somerfield's, 2 Dec 2026, 20 minutes in).
     STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-    REC=$(mktemp); { echo "commit $COMMIT"; for regions in "$@"; do for r in $regions; do echo "region $r"; done; done; } > "$REC"
+    REC=$(mktemp); { echo "commit $COMMIT"; echo "switches SOLAR_READ_FACE_GRID=${SOLAR_READ_FACE_GRID:-0} ${SPLIT_SWITCHES:-}"; for regions in "$@"; do for r in $regions; do echo "region $r"; done; done; } > "$REC"
     gcloud storage cp -q "$REC" "$DEST/launch_$STAMP.txt" || { echo "could not record the launch in $DEST"; exit 1; }
     rm -f "$REC"
     JOB=$(mktemp); make_job > "$JOB"
