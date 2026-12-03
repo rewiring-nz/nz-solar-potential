@@ -167,14 +167,29 @@ case "$cmd" in
     # the address step run again, would be overwritten (2 Dec 2026).
     # SPLIT_COLLECT_ALL=1 unpacks every tar regardless.
     SEEN="$HOME/split_$TAG/.collected"; touch "$SEEN"
-    n=0
+    n=0; NEW=""
     for t in "$HOME/split_$TAG"/*/*.tar; do
       case "$t" in */faces/*|*/logs/*) continue ;; esac   # a clone's faces and logs are not region outputs
       key="$(basename "$(dirname "$t")")/$(basename "$t")"
       if [ "${SPLIT_COLLECT_ALL:-0}" != 1 ] && grep -qxF "$key" "$SEEN"; then echo "already unpacked: $key"; continue; fi
-      tar -xf "$t" -C "$REPO_ROOT" && echo "$key" >> "$SEEN" && n=$((n + 1)) && echo "unpacked $(basename "$(dirname "$t")")/$(basename "$t" .tar | sed 's|__|/|g')"
+      tar -xf "$t" -C "$REPO_ROOT" && echo "$key" >> "$SEEN" && n=$((n + 1)) && NEW="$NEW $(basename "$t" .tar | sed 's|__|/|g')" && echo "unpacked $(basename "$(dirname "$t")")/$(basename "$t" .tar | sed 's|__|/|g')"
     done
-    echo "$n region(s) unpacked; next: src/combine_regions.py, then the deploy gate"
+    # ADDRESSES ARE ADDED HERE, NOT ON THE CLONE. A clone cannot read the
+    # LINZ key: it is in Secret Manager, outside a clone's access scopes
+    # ("LINZ_API_KEY not set and not readable from Secret Manager", in every
+    # clone's build log, Dec 2026), so each region arrived with an empty
+    # address search. The build VM can read the key.
+    for r in $NEW; do
+      n_addr=$(.venv/bin/python -c "import json,sys; print(len(json.load(open('data/out/'+sys.argv[1]+'/addresses.json'))))" "$r" 2>/dev/null || echo 0)
+      if [ "${n_addr:-0}" = 0 ]; then
+        echo "addresses for $r..."
+        .venv/bin/python src/run_stage.py add_addresses "$r" > /dev/null 2>&1 \
+          && .venv/bin/python src/run_stage.py emit_region "$r" > /dev/null 2>&1 \
+          && echo "  $(.venv/bin/python -c "import json,sys; print(len(json.load(open('data/out/'+sys.argv[1]+'/addresses.json'))))" "$r") addresses" \
+          || echo "  FAILED: run add_addresses and emit_region for $r by hand"
+      fi
+    done
+    echo "$n region(s) unpacked; next: tools/check_region.py <regions>, src/combine_regions.py, then the deploy gate"
     ;;
   *) sed -n '2,7p' "$0"; exit 2 ;;
 esac
