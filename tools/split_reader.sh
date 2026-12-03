@@ -179,14 +179,17 @@ case "$cmd" in
     # ("LINZ_API_KEY not set and not readable from Secret Manager", in every
     # clone's build log, Dec 2026), so each region arrived with an empty
     # address search. The build VM can read the key.
-    # each new region's own build log, from the clone that built it: the
-    # one already under data/build_logs is this VM's last build of the region,
-    # and tools/check_region.py would read that one's warnings
-    for lt in "$HOME/split_$TAG"/*/logs/build_logs.tar; do
-      [ -f "$lt" ] || continue
-      for r in $NEW; do
-        f="build_logs/$(printf '%s' "$r" | sed 's|/|__|g').log"
-        tar -xf "$lt" -C "$REPO_ROOT/data" "$f" 2>/dev/null && echo "build log of $r from $(basename "$(dirname "$(dirname "$lt")")")"
+    # each new region's own build log, FROM THE CLONE THAT BUILT IT. Every
+    # clone's log bundle also holds the logs its disk image carried for every
+    # other region; taking a region's log from whichever bundle came last
+    # failed Island Bay's acceptance check with another clone's stale
+    # open-horizon warning while its own build log was clean (3 Dec 2026).
+    for r in $NEW; do
+      flat="$(printf '%s' "$r" | sed 's|/|__|g')"
+      for t in "$HOME/split_$TAG"/*/"$flat.tar"; do
+        lt="$(dirname "$t")/logs/build_logs.tar"
+        [ -f "$lt" ] && tar -xf "$lt" -C "$REPO_ROOT/data" "build_logs/$flat.log" 2>/dev/null \
+          && echo "build log of $r from $(basename "$(dirname "$t")")"
       done
     done
     for r in $NEW; do

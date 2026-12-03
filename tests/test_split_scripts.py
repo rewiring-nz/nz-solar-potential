@@ -102,6 +102,27 @@ class SplitScriptTests(unittest.TestCase):
             self.assertIn("emit_region", calls)
             self.assertIn("WARN: add_addresses failed", run.stdout)
 
+    def test_collect_takes_a_build_log_from_the_clone_that_built_the_region(self):
+        """Every clone's bundle holds a log for every region its image
+        carried; only the builder's is that build's log (3 Dec 2026)."""
+        text = (ROOT / "tools" / "split_reader.sh").read_text()
+        start = text.index('    for r in $NEW; do\n      flat=')
+        loop = text[start:text.index("\n    done\n", start) + len("\n    done\n")]
+        with tempfile.TemporaryDirectory() as d:
+            home, repo = Path(d) / "home", Path(d) / "repo"
+            (repo / "data").mkdir(parents=True)
+            for clone, note in (("c1", "mine"), ("c2", "stale")):
+                work = Path(d) / clone / "build_logs"
+                work.mkdir(parents=True)
+                (work / "a__b__c.log").write_text(note)
+                logs = home / "split_t" / clone / "logs"
+                logs.mkdir(parents=True)
+                subprocess.run(["tar", "-C", str(work.parent), "-cf", str(logs / "build_logs.tar"), "build_logs"], check=True)
+            (home / "split_t" / "c1" / "a__b__c.tar").write_text("")      # c1 built the region
+            run = subprocess.run(["bash", "-c", f'HOME="{home}" TAG=t REPO_ROOT="{repo}" NEW=" a/b/c"\n{loop}'],
+                                 capture_output=True, text=True)
+            self.assertEqual((repo / "data" / "build_logs" / "a__b__c.log").read_text(), "mine", run.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
