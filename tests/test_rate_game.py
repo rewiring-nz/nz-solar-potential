@@ -19,7 +19,8 @@ class RateGameTests(unittest.TestCase):
 
     def test_a_suburb_label_comes_from_the_region_id(self):
         self.assertEqual(G._place("wellington-city/wellington/island-bay"), "Island Bay")
-        self.assertEqual(G._place("town_west_fernhill"), "Town West Fernhill")
+        self.assertEqual(G._place("town_west_fernhill"), "Queenstown")
+        self.assertEqual(G._place("wanaka_town"), "Wanaka")
 
     def test_answers_tally_by_roof_from_copied_text_and_stored_files(self):
         copied = {"who": "a", "answers": {"h001": {"id": 11, "verdict": "wrong", "points": [{"x": .5, "y": .5, "kind": "outline", "text": ""}]},

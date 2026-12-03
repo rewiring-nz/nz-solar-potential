@@ -55,9 +55,17 @@ PAD_M = 5.0
 PX = 640
 
 
+# The first district's regions are named for the build, not for a place
+# ("pilot" is central Queenstown): each maps to the town a reader would know.
+_OLD_TOWNS = (("arrowtown", "Arrowtown"), ("wanaka", "Wanaka"), ("hawea", "Lake Hawea"), ("cromwell", "Cromwell"),
+              ("bannockburn", "Bannockburn"), ("glenorchy", "Glenorchy"), ("kinloch", "Glenorchy"), ("kingston", "Kingston"))
+
+
 def _place(region):
-    """A roof's public label: its suburb, never its address."""
-    return region.split("/")[-1].replace("_", " ").replace("-", " ").title()
+    """A roof's public label: its suburb or town, never its address."""
+    if "/" in region:
+        return region.split("/")[-1].replace("_", " ").replace("-", " ").title()
+    return next((town for prefix, town in _OLD_TOWNS if region.startswith(prefix)), "Queenstown")
 
 
 def sample(homes, business, seed=11):
