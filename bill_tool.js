@@ -112,7 +112,39 @@ function btEmiRegion(lat, lon) {
     const a = R[best].shape[s], tot = a.reduce((x, y) => x + y, 0);
     shape[s] = a.map(v => v / tot);
   }
-  return Object.assign({ key: best }, R[best], { shape });
+  // A home away from a metered town still has a regional council, and its
+  // yearly use is that council's figure, not the country's average: the
+  // national shape carries no council, so Christchurch homes were given
+  // 6,900 kWh where Canterbury's figure is 8,051.
+  const council = R[best].council || btCouncilAt(lat, lon);
+  return Object.assign({ key: best }, R[best], { shape, council });
+}
+// THE REGIONAL COUNCIL AT A PLACE, as the nearest of its main towns. An
+// approximation: council boundaries follow catchments, and a place near one
+// can be nearer the next council's town. A second town is listed where a
+// council is long (Waikato to Taupo, Canterbury to Timaru, Otago and
+// Southland inland). Only the yearly kWh figure depends on it.
+const BT_COUNCIL_TOWNS = [
+  ["Northland", -35.725, 174.32], ["Auckland", -36.85, 174.76],
+  ["Waikato", -37.79, 175.28], ["Waikato", -38.69, 176.07],
+  ["Bay of Plenty", -37.69, 176.17], ["Bay of Plenty", -38.14, 176.25],
+  ["Gisborne", -38.66, 178.02], ["Hawke's Bay", -39.49, 176.91],
+  ["Taranaki", -39.06, 174.08], ["Manawatu-Wanganui", -40.35, 175.61], ["Manawatu-Wanganui", -39.93, 175.05],
+  ["Wellington", -41.29, 174.78], ["Wellington", -40.95, 175.66],
+  ["Tasman", -41.34, 173.18], ["Nelson", -41.27, 173.28], ["Marlborough", -41.51, 173.95],
+  ["West Coast", -42.45, 171.21], ["West Coast", -41.75, 171.60],
+  ["Canterbury", -43.53, 172.64], ["Canterbury", -44.40, 171.25],
+  ["Otago", -45.87, 170.50], ["Otago", -45.03, 168.66], ["Otago", -45.10, 170.97],
+  ["Southland", -46.41, 168.35], ["Southland", -45.41, 167.72],
+];
+function btCouncilAt(lat, lon) {
+  if (lat == null || lon == null) return null;
+  let best = null, bd = Infinity;
+  for (const [name, la, lo] of BT_COUNCIL_TOWNS) {
+    const d = Math.hypot((lat - la) * 111.1, (lon - lo) * 111.1 * Math.cos(lat * Math.PI / 180));
+    if (d < bd) { bd = d; best = name; }
+  }
+  return best;
 }
 function btCouncilKwh(reg) {
   const C = BT_EMI_DATA.council_kwh;
