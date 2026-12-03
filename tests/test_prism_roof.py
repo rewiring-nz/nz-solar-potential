@@ -61,6 +61,16 @@ class PrismRoofTests(unittest.TestCase):
         self.assertTrue(note["prism"])
         self.assertEqual(len(faces), 4)
 
+    def test_a_flat_roof_on_two_levels_keeps_the_readers_faces(self):
+        rng = np.random.default_rng(3)
+        x, y = rng.uniform(0, 12, 900), rng.uniform(0, 12, 900)
+        z = np.where(x < 5, 5.0, 8.0) + rng.normal(0, 0.03, 900)          # two flat levels, a 3 m step
+        reader = [box(0, 0, 12, 12)]                                      # read as one face: explains about half
+        faces, note = pr.choose(box(0, 0, 12, 12), np.column_stack([x, y, z]), reader)
+        self.assertIs(faces, reader)
+        self.assertFalse(note["prism"])
+        self.assertLess(note["steep"], 0.5)
+
     def test_a_chimney_does_not_bend_the_line(self):
         poly, pts = sawtooth(bays=1)
         stack = np.column_stack([np.full(12, 1.0), np.linspace(5, 5.6, 12), np.full(12, 9.5)])

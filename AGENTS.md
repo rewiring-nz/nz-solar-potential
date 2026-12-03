@@ -1034,6 +1034,22 @@ Each roof is read from whichever region's `dsm_mosaic.tif` holds it, because
 a region owns roofs its own raster does not reach; a roof no raster holds is
 not scored. First served in v97 (4 Dec 2026): 7,327 of 44,716 roofs.
 
+**Prism roofs read from their section (`SOLAR_PRISM_ROOF`, off by default).**
+`src/prism_roof.py` projects a roof's returns onto the axis across the
+building, fits the broken line that explains them, and makes one face per
+piece; a roof is a prism when 85% of its returns lie within 0.25 m of that
+line. The section's faces replace a reading only when they explain 10
+points more of the returns than its faces do. Two entry points:
+`tools/line_reader_faces.py` applies it to the reader's own faces at read
+time, and `tools/prism_pass.py <region> --out <dir>` applies it to whichever
+reading leads a roof already read (0.1 s a roof, no reader), writing a
+readings folder for `SOLAR_STUDENT_FACES_DIR`. A doc marked `"prism":
+{"prism": true}` leads every other reading, the paid reader's included
+(`vision_roof.prism_leads`): the four places that encode which reading
+leads (`roof_partition.selected_doc`, `register_imagery._reading_shifts`,
+`vision_roof.reading_path`, `build_keys.reading_hash`) all ask it. Not
+reviewed blind by the owner; not in `tools/reader_build.sh`.
+
 **Rate a roof.** `rate_roofs.html` is generated, not hand-edited:
 `tools/rate_game.py sample` and `render` run on the build VM (they read
 `data/out` and `data/regions`), `page` writes the file, and the pictures go to

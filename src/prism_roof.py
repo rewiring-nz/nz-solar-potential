@@ -24,9 +24,10 @@ THE REASON it is a second reading and not a repair of the first: the
 section either explains the roof or it does not, and that is measured, on
 the returns, for both readings. The profile's faces replace the reader's
 only when the roof is a prism (MIN_SHARE of the returns within TOL_M of the
-profile) and the reader's faces, each with its best plane, explain clearly
-fewer of them (GAIN). A hip roof, an L-shaped one or one with dormers is not
-a prism and keeps the reader's faces.
+profile), steep (STEEP_SHARE of it at 27 degrees or more) and the reader's
+faces, each with its best plane, explain clearly fewer of the returns
+(GAIN). A hip roof, an L-shaped one or one with dormers is not a prism and
+keeps the reader's faces; so does a shallow or flat roof.
 
 SOLAR_PRISM_ROOF=1 turns it on (tools/line_reader_faces.py); off by default.
 """
@@ -49,6 +50,18 @@ MIN_RETURNS = 60
 MIN_PER_M2 = 1.5
 WALL = math.tan(math.radians(62))   # a steeper piece is a step between two faces, not a face (point_roof.MAX_SLOPE)
 SAME_DEG = 12.0        # neighbouring pieces this close in pitch, and level where they meet, are one face
+# ONLY A STEEP ROOF IS TAKEN FROM ITS SECTION. A line the reader draws 0.5 m
+# to one side is tan(pitch) x 0.5 m off the roof in height: under TOL_M below
+# 27 degrees, so on a shallow roof the reader's faces fit wherever its lines
+# fall and the section has nothing to correct. On a flat roof it does harm:
+# the section cuts a face at every level and round every raised lantern, which
+# the markup draws as one face with an obstruction. Of the 181 drawn roofs
+# (4 Dec 2026) the section took three without this rule and two came out
+# wrong, both flat town-centre roofs drawn as 2 faces and built as 4
+# (#5372590: three flat levels; #5370320: a flat roof with a raised ridge
+# along its middle, line F 1.00 to 0.00 on each).
+STEEP = 0.5            # tan of the pitch where a 0.5 m line error is TOL_M of height: 26.6 degrees
+STEEP_SHARE = 0.5      # of the section's roof area on pieces at least that steep
 MEET_M = 0.6           # two pieces meet at their crossing when it lies this close to the break
 
 
@@ -247,7 +260,9 @@ def choose(poly, pts, reader_faces):
     import shapely
     on = pts[shapely.contains_xy(poly, pts[:, 0], pts[:, 1])]
     theirs = faces_explain(reader_faces, on) if reader_faces else 0.0
-    if r["share"] < theirs + GAIN:
-        return reader_faces, {"prism": False, "share": round(r["share"], 3), "reader": round(theirs, 3)}
-    return r["faces"], {"prism": True, "share": round(r["share"], 3), "reader": round(theirs, 3),
+    area = sum(f.area for f in r["faces"])
+    steep = sum(f.area for f, (a, b, _) in zip(r["faces"], r["planes"]) if math.hypot(a, b) >= STEEP) / max(area, 1e-9)
+    if r["share"] < theirs + GAIN or steep < STEEP_SHARE:
+        return reader_faces, {"prism": False, "share": round(r["share"], 3), "reader": round(theirs, 3), "steep": round(steep, 2)}
+    return r["faces"], {"prism": True, "share": round(r["share"], 3), "reader": round(theirs, 3), "steep": round(steep, 2),
                         "dir": round(r["dir"], 1), "pieces": len(r["pieces"])}
