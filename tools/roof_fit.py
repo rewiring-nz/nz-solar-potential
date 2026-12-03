@@ -3,6 +3,7 @@
 
     python tools/roof_fit.py <region id> [<region id> ...]      # writes data/regions/<r>/roof_fit.json
     python tools/roof_fit.py <region id> --list 40              # the worst 40, for a review set
+    python tools/roof_fit.py <region id> --served               # and data/out/<r>/roof_fit.json, for the map
 
 THE RULE. A drawn roof face agrees with the survey when FIT_MIN of the 1 m
 surface samples under it lie within FIT_TOL of the face's own plane; a roof
@@ -23,6 +24,12 @@ says where to look. It is the agent's measure, not a verdict: a flagged roof
 can be right (a curved or cluttered roof fails a plane test) and an unflagged
 one wrong (two faces that should be one both fit). It is checked against the
 owner's blind review before it decides anything.
+
+ON THE MAP. The flagged roofs of every region are served as
+data/roof_fit.json ({building id: percent of the roof off the survey};
+src/emit_region.py writes each region's, src/combine_regions.py joins them)
+and the building panel says the panel placement on such a roof may not be
+accurate. The note is a caution to the reader; it changes no layout.
 
 Heights are read at the LiDAR position: a face is drawn where the photo
 shows it, so the building's photo lean (image_shift.json) is taken off
@@ -146,13 +153,37 @@ def score_region(region):
     return record
 
 
+def served(record):
+    """What the map carries of one region's record: the flagged roofs only,
+    as {building id: percent of the roof off the survey}."""
+    return {"rule": record["rule"], "buildings": record["buildings"],
+            "roofs": {str(b): int(round(100 * v["off"])) for b, v in record["roofs"].items() if v["flag"]}}
+
+
+def write_served(region, out_dir):
+    """Score `region` and write <out_dir>/roof_fit.json. Returns the served doc."""
+    doc = served(score_region(region))
+    Path(out_dir).mkdir(parents=True, exist_ok=True)
+    (Path(out_dir) / "roof_fit.json").write_text(json.dumps(doc, separators=(",", ":")))
+    return doc
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("regions", nargs="+")
     ap.add_argument("--list", type=int, default=0, help="print the worst N building ids of each region")
+    ap.add_argument("--served", action="store_true",
+                    help="also write data/out/<region>/roof_fit.json, the file the combine joins for the map")
     a = ap.parse_args(argv)
     for region in a.regions:
         r = score_region(region)
+        if a.served:
+            from src.region_build import DATA_DIR
+            out = DATA_DIR / "out" / region
+            if not (out / "summary.json").exists():
+                print(f"{region}: not emitted (no {out}/summary.json); nothing served")
+            else:
+                (out / "roof_fit.json").write_text(json.dumps(served(r), separators=(",", ":")))
         n = max(1, r["buildings"])
         off = np.array([v["off"] for v in r["roofs"].values()]) if r["roofs"] else np.array([0.0])
         print(f"{region}: {r['flagged']:,} of {r['buildings']:,} roofs flagged ({100 * r['flagged'] / n:.0f}%); "

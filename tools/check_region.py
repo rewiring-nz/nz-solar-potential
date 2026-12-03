@@ -252,6 +252,11 @@ def check(region, version=None, site_config=None):
             R.fail("emitted", f"{addresses:,} addresses for {n:,} buildings: run add_addresses, then emit_region")
         else:
             R.ok("emitted", f"{addresses:,} addresses, {summary.get('heatmap_tiles')} heat-map tiles")
+        try:
+            fit = json.loads((out / "roof_fit.json").read_text())
+            R.ok("roof fit", f"{len(fit['roofs']):,} of {fit['buildings']:,} roofs carry the placement warning")
+        except Exception:
+            R.fail("roof fit", "no data/out/<region>/roof_fit.json: run tools/roof_fit.py <region> --served")
 
     log = DATA / "build_logs" / (region_ids.file_slug(region) + ".log")
     if log.is_file():

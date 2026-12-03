@@ -327,6 +327,24 @@ def _combine_addresses(regions, out_root, dest_tmp):
     return len(rows), len(shards)
 
 
+def _combine_roof_fit(regions, out_root, dest_tmp):
+    """data/roof_fit.json: every region's flagged roofs in one object the page
+    fetches once, on the first building opened (about 15 bytes a flagged roof).
+    Returns (flagged, regions without a file)."""
+    roofs, rule, missing = {}, None, []
+    for r in regions:
+        p = out_root / r / "roof_fit.json"
+        if not p.exists():
+            missing.append(r)
+            continue
+        doc = json.loads(p.read_text())
+        rule = rule or doc.get("rule")
+        roofs.update(doc.get("roofs", {}))
+    (dest_tmp / "roof_fit.json").write_text(json.dumps(
+        {"rule": rule, "regions_missing": missing, "roofs": roofs}, separators=(",", ":")))
+    return len(roofs), missing
+
+
 def _combine_curves(summaries, dest_tmp):
     """One curve set per degree of latitude the build spans."""
     from src.build_seasonal_curves import curves_for
@@ -395,6 +413,10 @@ def combine(regions=None, out_root=OUT_ROOT, dest=DATA_DIR,
         n_heat, seams = _combine_heatmap(regions, out_root, work)
         n_addr, n_shards = _combine_addresses(regions, out_root, work)
         n_bands = _combine_curves(summaries, work)
+        n_fit, fit_missing = _combine_roof_fit(regions, out_root, work)
+        if fit_missing:
+            print(f"WARNING roof_fit.json missing for {len(fit_missing)} regions "
+                  f"(python tools/roof_fit.py <region> --served): " + " ".join(fit_missing[:8]))
 
         # assumptions.json is the one small file the page already fetches at
         # load, so the building-type list rides in it and the toggle needs no
@@ -440,6 +462,7 @@ def combine(regions=None, out_root=OUT_ROOT, dest=DATA_DIR,
             "btypes": BTYPES,
             "cells": n_cells, "detail_tiles": n_detail, "heatmap_tiles": n_heat,
             "addresses": n_addr, "address_shards": n_shards, "curve_bands": n_bands,
+            "roofs_flagged": n_fit,
         }, indent=1))
         write_json_atomic(
             work / "map_layers.json",
@@ -449,7 +472,7 @@ def combine(regions=None, out_root=OUT_ROOT, dest=DATA_DIR,
         # swap in: files first, then folders
         for name in ("panel_layouts.pmtiles", "buildings.pmtiles", "building_cells.pmtiles",
                      "assumptions.json", "seasonal_curves.json", "build_summary.json",
-                     "map_layers.json"):
+                     "map_layers.json", "roof_fit.json"):
             if (work / name).exists():
                 shutil.move(str(work / name), str(dest / name))
         if (work / "addresses.json").exists():

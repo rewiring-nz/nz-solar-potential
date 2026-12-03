@@ -5960,6 +5960,9 @@ map.on("load", async () => {
         </div>
         <div class="live-view" id="bldg-live" role="img" aria-label="Live view of this roof"></div>
         </div>
+        <div id="bldg-fit-note" style="display:none; background:rgba(214,158,46,.14); border-left:3px solid #d69e2e;
+                    border-radius:3px; padding:8px 11px; margin:10px 0 4px;
+                    font-size:12.5px; line-height:1.45;"></div>
         <div id="bldg-saving" hidden></div>
         <div id="bldg-econ" style="display:none;"></div>
         <div id="card-horizon-wrap" hidden>
@@ -7469,6 +7472,40 @@ map.on("load", async () => {
     return [Math.max(0, Math.min(n - 1, x)), Math.max(0, Math.min(n - 1, y))];
   }
 
+  // ROOFS WHOSE DRAWN FACES DO NOT MATCH THE LASER SURVEY (tools/roof_fit.py):
+  // data/roof_fit.json is {roofs: {building id: percent of the roof off the
+  // survey}}, flagged roofs only (over 20%). Panels are laid on the drawn
+  // faces, so on such a roof their placement may be wrong, and the panel says
+  // so. Fetched once, on the first building opened; a version without the
+  // file (before v97) shows no note.
+  let roofFit = null;
+  function loadRoofFit() {
+    if (!roofFit) {
+      roofFit = fetch(`${DATA_BASE}data/roof_fit.json?v=${DATA_VERSION}`)
+        .then(r => r.ok ? r.json() : {}).then(d => d.roofs || {}).catch(() => ({}));
+    }
+    return roofFit;
+  }
+  function roofFitText(pct) {
+    const share = pct >= 60 ? "Most" : pct >= 40 ? "About half" : pct >= 28 ? "About a third" : "About a quarter";
+    return "<b>Panel placement here may not be accurate.</b> " + share
+      + " of this roof as we have drawn it does not match the laser survey,"
+      + " so some roof faces, and the panels on them, may be in the wrong place.";
+  }
+  function showRoofFitNote(p) {
+    const note = document.getElementById("bldg-fit-note");
+    if (!note) return;
+    note.style.display = "none";
+    loadRoofFit().then(roofs => {
+      const pct = roofs[String(p.building_id)];
+      if (pct == null || selectedPanelBuildingId !== p.building_id) return;
+      // no layout on the roof: there is no placement to warn about
+      if (!((p.fill_panels_100 || p.panel_count || 0) > 0)) return;
+      note.innerHTML = roofFitText(pct);
+      note.style.display = "";
+    });
+  }
+
   async function loadDetailIndex() {
     if (detailIndex) return detailIndex;
     try {
@@ -7533,6 +7570,7 @@ map.on("load", async () => {
       updateFittedStats(p.building_id);
       renderCoverageOptions([p], "bldg-coverage-options");
     }
+    showRoofFitNote(p);
     const hzBtn = panel.querySelector("#horizon-tab-btn");
     if (hzBtn) {
       // Hidden until the detail tile answers. The panel is already drawn and

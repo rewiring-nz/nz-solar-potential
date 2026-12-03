@@ -644,6 +644,17 @@ def emit(region, out_root=OUT_ROOT):
         separators=(",", ":")))
     (tmp / "summary.json").write_text(json.dumps(summary, separators=(",", ":")))
 
+    # Which roofs' drawn faces do not match the survey (tools/roof_fit.py):
+    # the building panel warns that panel placement there may not be accurate.
+    # A failure here costs the region its warnings, not its build:
+    # tools/check_region.py fails a region whose file is missing.
+    try:
+        from tools.roof_fit import write_served
+        fit = write_served(region, tmp)
+        print(f"[{region}] roof fit: {len(fit['roofs']):,} of {fit['buildings']:,} roofs flagged")
+    except Exception as e:
+        print(f"[{region}] WARNING roof fit not written: {type(e).__name__}: {e}")
+
     # Atomic swap: the region's output either is the previous complete set or
     # this one, never a mixture.
     if out.exists():
