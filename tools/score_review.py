@@ -13,7 +13,9 @@ back into version names, so the tally is never decoded by hand.
 answers.txt is the pasted text ("Review answers (<store>): {...}") or the
 bare JSON object, keyed by the page's roof key (r01, r02, ...). Each answer
 holds a "choice" (overall pick), or "aspects" (one pick per aspect with
---aspects), plus optional "score", "faults" and "note".
+--aspects), or for a single drawing a "rating" per aspect (right, minor,
+wrong, unsure), plus optional "score", "faults", "points" (spots marked on
+a drawing, as fractions of its width and height) and "note".
 
 Reported per aspect (or overall): how many roofs each version won, "same"
 and "unsure". Where the key holds the agent's own call ("mine", recorded
@@ -51,6 +53,7 @@ def score(key, answers):
     agree = Counter()
     scores = {}
     faults = {}
+    ratings, point_kinds = {}, Counter()
     for entry in key:
         v = answers.get(entry["key"])
         if not v:
@@ -70,6 +73,14 @@ def score(key, answers):
             scores.setdefault(entry.get(side, side), []).append(n)
         for side, tags in (v.get("faults") or {}).items():
             faults.setdefault(entry.get(side, side), Counter()).update(tags)
+        # one drawing: each aspect rated right / minor / wrong / unsure
+        for aspect, r in (v.get("rating") or {}).items():
+            row["rating_" + aspect] = r
+            ratings.setdefault(aspect, Counter())[r] += 1
+        pts = [{"side": entry.get(side, side), **pt} for side, ps in (v.get("points") or {}).items() for pt in ps]
+        if pts:
+            row["points"] = pts
+            point_kinds.update(pt.get("kind", "other") for pt in pts)
         if v.get("note"):
             row["note"] = v["note"]
         if entry.get("mine"):
@@ -83,6 +94,8 @@ def score(key, answers):
         "tally": {a: dict(c.most_common()) for a, c in tallies.items()},
         "mean_score": {s: round(sum(v) / len(v), 2) for s, v in scores.items()},
         "faults": {s: dict(c.most_common()) for s, c in faults.items()},
+        "ratings": {a: dict(c.most_common()) for a, c in ratings.items()},
+        "point_kinds": dict(point_kinds.most_common()),
         "agent_agreement": agreement,
         "picks": rows,
     }
@@ -97,6 +110,13 @@ def report(r):
         if ag:
             line += f"   (agent's call agreed on {ag['agreed']} of {ag['of']})"
         print(line)
+    for aspect, t in r.get("ratings", {}).items():
+        print(f"  {aspect:<13} " + ", ".join(f"{k} {n}" for k, n in t.items()))
+    if r.get("point_kinds"):
+        print("\npoints marked: " + ", ".join(f"{k} {n}" for k, n in r["point_kinds"].items()))
+        for p in r["picks"]:
+            for pt in p.get("points", []):
+                print(f"  {p['id']} at ({pt['x']}, {pt['y']}): {pt.get('kind')}" + (f" - {pt['text']}" if pt.get("text") else ""))
     if r["mean_score"]:
         print("\nmean score out of 10: " + ", ".join(f"{k} {v}" for k, v in r["mean_score"].items()))
     for s, c in r["faults"].items():

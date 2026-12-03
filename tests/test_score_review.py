@@ -43,6 +43,16 @@ class ScoreReviewTests(unittest.TestCase):
         r = score(KEY, {"r01": {"choice": "a"}})
         self.assertEqual((r["roofs_answered"], r["roofs_in_key"]), (1, 3))
 
+    def test_one_drawing_ratings_and_points_are_reported(self):
+        """A single drawing is rated per aspect and its marked spots come
+        back with the roof's id (owner, 4 Dec 2026)."""
+        r = score([{"key": "r01", "id": 7, "a": "v95"}],
+                  {"r01": {"rating": {"lines": "wrong", "outline": "right"},
+                           "points": {"a": [{"x": 0.3, "y": 0.4, "kind": "missing_line", "text": "north hip"}]}}})
+        self.assertEqual(r["ratings"], {"lines": {"wrong": 1}, "outline": {"right": 1}})
+        self.assertEqual(r["point_kinds"], {"missing_line": 1})
+        self.assertEqual(r["picks"][0]["points"][0], {"side": "v95", "x": 0.3, "y": 0.4, "kind": "missing_line", "text": "north hip"})
+
 
 if __name__ == "__main__":
     unittest.main()

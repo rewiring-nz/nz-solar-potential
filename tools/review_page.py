@@ -3,9 +3,12 @@
 
 An agent's reading of a render is not a measurement (AGENTS.md): better or
 worse comes from the owner. This writes a page where each roof is shown as
-two drawings with the versions hidden and shuffled (or as one drawing, to
-rate a single layout), and the owner gives each drawing a score out of 10,
-ticks the faults it shows, and picks the better side. The answer key, with
+two drawings with the versions hidden and shuffled, and the owner gives each
+drawing a score out of 10, ticks the faults it shows, and picks the better
+side; or as one drawing, where each aspect (outline, roof lines,
+obstructions, panels) is rated right, small fault or wrong. On either, a
+click on a drawing drops a numbered point with a kind and a comment, to say
+where a line is missing. The answer key, with
 the agent's own calls recorded first, is written beside it and never
 published.
 
@@ -39,6 +42,25 @@ ASPECTS = [
     ("lines", "Roof lines", "Faces, ridges, valleys and edges match the real roof"),
     ("obstructions", "Obstructions", "Vents, skylights, chimneys and plant are found, and nothing else"),
     ("panels", "Panel layout", "Panels sit where an installer would put them"),
+]
+
+# One drawing: each aspect is rated on its own. A score out of 10 for the
+# whole drawing could not be compared with a measure of one aspect (the
+# roof-fit flag is about roof lines only), and the page showed the pair's
+# "A fits better" buttons under a single drawing: the stylesheet's
+# display:grid overrode the hidden attribute (owner, 4 Dec 2026).
+RATINGS = [("right", "Right"), ("minor", "Small fault"), ("wrong", "Wrong"), ("unsure", "Can't tell")]
+
+# A point dropped on a drawing says where the fault is. "Roof lines wrong"
+# on a whole roof did not say which line (owner, 4 Dec 2026).
+POINT_KINDS = [
+    ("missing_line", "Missing roof line"),
+    ("wrong_line", "Roof line that isn't there"),
+    ("outline", "Outline wrong here"),
+    ("missed_obstruction", "Missed obstruction"),
+    ("false_obstruction", "Not an obstruction"),
+    ("panels", "Panels wrong here"),
+    ("other", "Other"),
 ]
 
 FAULTS = [
@@ -88,8 +110,17 @@ h1 { font-size: 1.6rem; margin: 0; text-wrap: balance; letter-spacing: -0.01em; 
 .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .sides.one { grid-template-columns: minmax(0, 520px); }
 .side { display: grid; gap: 8px; min-width: 0; align-content: start; }
-.side img { width: 100%; height: auto; border-radius: 4px; border: 3px solid transparent; display: block; }
+[hidden] { display: none !important; }
+.side img { width: 100%; height: auto; border-radius: 4px; border: 3px solid transparent; display: block; cursor: crosshair; }
+.shot { position: relative; }
+.pin { position: absolute; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: #fff; color: #111;
+  border: 2px solid #111; font-family: var(--mono); font-size: 0.75rem; line-height: 18px; text-align: center; pointer-events: none; }
+.points { display: grid; gap: 6px; }
+.point { display: grid; grid-template-columns: auto minmax(0, 11rem) minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.point b { font-family: var(--mono); font-size: 0.85rem; }
+.point select, .point input { font: inherit; font-size: 0.9rem; color: var(--fg); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; min-width: 0; }
 .side.chosen img { border-color: var(--pick); }
+.verdicts button.bad.on { background: var(--bad-bg); border-color: var(--bad); color: var(--bad); }
 .side h2 { font-family: var(--mono); font-size: 0.9rem; font-weight: 500; color: var(--muted); margin: 0; }
 .lbl { font-size: 0.85rem; color: var(--muted); }
 .scores { display: grid; grid-template-columns: repeat(10, 1fr); gap: 3px; }
@@ -111,7 +142,8 @@ textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px s
 .aspect .lbl b { color: var(--fg); }
 .aspect .verdicts { margin-top: 4px; }
 .done-card { background: var(--pick-bg); border: 1px solid var(--pick); border-radius: 8px; padding: 14px 16px; }
-@media (max-width: 680px) { .sides { grid-template-columns: 1fr; } .verdicts { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 680px) { .sides { grid-template-columns: 1fr; } .verdicts { grid-template-columns: 1fr 1fr; }
+  .point { grid-template-columns: auto minmax(0, 1fr) auto; } .point input { grid-column: 1 / -1; } }
 </style>
 
 <div class="wrap">
@@ -154,6 +186,9 @@ textarea { font: inherit; color: var(--fg); background: var(--bg); border: 1px s
 const ITEMS = __ITEMS__;
 const FAULTS = __FAULTS__;
 const ASPECTS = __ASPECTS__;   // [] = score out of 10, fault chips and one overall pick
+const RATED = __RATED__;       // the aspects rated on a single drawing
+const RATINGS = __RATINGS__;
+const POINT_KINDS = __POINT_KINDS__;
 const STORE = "__STORE__";
 const answers = {};   // key -> {choice, score:{a,b}, faults:{a:[],b:[]}, note}
 let cur = 0, db = null;
@@ -165,6 +200,7 @@ function sidesOf(it) { return it.b ? ["a", "b"] : ["a"]; }
 function complete(it) {
   const v = answers[it.key];
   if (!v) return false;
+  if (!it.b) return RATED.every(([k]) => v.rating && v.rating[k]);
   if (ASPECTS.length && it.b) return ASPECTS.every(([k]) => v.aspects && v.aspects[k]);
   if (sidesOf(it).some(s => !(v.score && v.score[s]))) return false;
   return !it.b || !!v.choice;
@@ -172,6 +208,7 @@ function complete(it) {
 function entry(k) {
   const v = answers[k] = answers[k] || {};
   v.score = v.score || {}; v.faults = v.faults || {}; v.aspects = v.aspects || {};
+  v.rating = v.rating || {}; v.points = v.points || {};
   return v;
 }
 
@@ -183,12 +220,37 @@ function render() {
     const name = two ? s.toUpperCase() + (s === "a" ? " · left" : " · right") : "This layout";
     const d = document.createElement("div");
     d.className = "side" + (v.choice === s ? " chosen" : "");
-    d.innerHTML = `<h2>${name}</h2><img alt="${name} drawing of the roof" width="336" height="315">
+    d.innerHTML = `<h2>${name}</h2><div class="shot"><img alt="${name} drawing of the roof" width="336" height="315"></div>
+      <div class="lbl hint">Click the drawing where something is wrong to mark the spot.</div><div class="points"></div>
       <div class="lbl">How good is it, out of 10?</div><div class="scores"></div>
       <div class="lbl">What's wrong with it?</div><div class="chips"></div>`;
-    d.querySelector("img").src = it[s];
-    if (ASPECTS.length && two) {
-      d.querySelectorAll(".lbl, .scores, .chips").forEach(e => e.remove());
+    const img = d.querySelector("img"), shot = d.querySelector(".shot"), list = d.querySelector(".points");
+    img.src = it[s];
+    img.onclick = ev => {
+      const r = img.getBoundingClientRect();
+      const e = entry(it.key); e.points[s] = e.points[s] || [];
+      e.points[s].push({x: +((ev.clientX - r.left) / r.width).toFixed(3), y: +((ev.clientY - r.top) / r.height).toFixed(3), kind: POINT_KINDS[0][0], text: ""});
+      save(it.key); render();
+    };
+    ((v.points && v.points[s]) || []).forEach((pt, i) => {
+      const pin = document.createElement("span"); pin.className = "pin"; pin.textContent = i + 1;
+      pin.style.left = (pt.x * 100) + "%"; pin.style.top = (pt.y * 100) + "%"; shot.appendChild(pin);
+      const row = document.createElement("div"); row.className = "point";
+      const num = document.createElement("b"); num.textContent = i + 1;
+      const sel = document.createElement("select"); sel.setAttribute("aria-label", `Point ${i + 1}: what is wrong`);
+      POINT_KINDS.forEach(([k, label]) => { const o = document.createElement("option"); o.value = k; o.textContent = label; sel.appendChild(o); });
+      sel.value = pt.kind;
+      sel.onchange = () => { entry(it.key).points[s][i].kind = sel.value; save(it.key); };
+      const txt = document.createElement("input"); txt.type = "text"; txt.placeholder = "comment (optional)"; txt.value = pt.text || "";
+      txt.setAttribute("aria-label", `Point ${i + 1}: comment`);
+      txt.oninput = () => { entry(it.key).points[s][i].text = txt.value; clearTimeout(noteTimer); noteTimer = setTimeout(() => save(it.key), 800); };
+      const rm = document.createElement("button"); rm.className = "btn"; rm.textContent = "Remove";
+      rm.setAttribute("aria-label", `Remove point ${i + 1}`);
+      rm.onclick = () => { entry(it.key).points[s].splice(i, 1); save(it.key); render(); };
+      row.append(num, sel, txt, rm); list.appendChild(row);
+    });
+    if (!two || ASPECTS.length) {
+      d.querySelectorAll(".lbl:not(.hint), .scores, .chips").forEach(e => e.remove());
       box.appendChild(d); return;
     }
     const sc = d.querySelector(".scores");
@@ -222,6 +284,18 @@ function render() {
       const on = !!(v.aspects && v.aspects[k] === val);
       b.className = on ? "on" : ""; b.setAttribute("aria-pressed", on);
       b.onclick = () => { entry(it.key).aspects[k] = val; save(it.key); render(); };
+      row.querySelector(".verdicts").appendChild(b);
+    });
+    asp.appendChild(row);
+  });
+  if (!two) RATED.forEach(([k, label, hint]) => {
+    const row = document.createElement("div"); row.className = "aspect";
+    row.innerHTML = `<div class="lbl"><b>${label}</b> · ${hint}</div><div class="verdicts" role="group" aria-label="${label}"></div>`;
+    RATINGS.forEach(([val, text]) => {
+      const b = document.createElement("button"); b.textContent = text;
+      const on = !!(v.rating && v.rating[k] === val);
+      b.className = (val === "wrong" || val === "minor" ? "bad " : "") + (on ? "on" : ""); b.setAttribute("aria-pressed", on);
+      b.onclick = () => { entry(it.key).rating[k] = val; save(it.key); render(); };
       row.querySelector(".verdicts").appendChild(b);
     });
     asp.appendChild(row);
@@ -292,8 +366,9 @@ INTRO_ASPECTS = ("Each roof is drawn twice, by two versions of the build; which 
                  "hidden and shuffled. For each of the three things below, say which drawing "
                  "is closer to the real roof in the photo. They can differ: one drawing can "
                  "have the better roof lines and the other the better panels.")
-INTRO_ONE = ("Each roof is drawn as the map shows it now. Score the drawing out of 10 "
-             "against the real roof in the photo and tick what's wrong with it.")
+INTRO_ONE = ("Each roof is drawn as the map shows it now. For each of the four things below, "
+             "say whether the drawing is right against the real roof in the photo. Click the "
+             "drawing to mark where a roof line is missing or something else is wrong.")
 
 
 def main():
@@ -330,6 +405,9 @@ def main():
             .replace("__INTRO__", (INTRO_ASPECTS if a.aspects else INTRO_PAIRS)
                      if any(i.get("b") for i in items) else INTRO_ONE)
             .replace("__ASPECTS__", json.dumps(ASPECTS if a.aspects else []))
+            .replace("__RATED__", json.dumps(ASPECTS))
+            .replace("__RATINGS__", json.dumps(RATINGS))
+            .replace("__POINT_KINDS__", json.dumps(POINT_KINDS))
             .replace("__ITEMS__", json.dumps(items))
             .replace("__FAULTS__", json.dumps(FAULTS))
             .replace("__STORE__", store))
