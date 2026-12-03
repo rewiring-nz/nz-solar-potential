@@ -122,6 +122,7 @@ def score_region(region):
         good = bad = 0.0
         fits = []
         for geom, plane in fs:
+            geom = geom.buffer(0)
             fit, n = face_fit(surface, tr, nodata, geom, plane, sh)
             if fit is None:
                 continue                      # too small to judge either way
@@ -130,8 +131,9 @@ def score_region(region):
                 good += geom.area
             else:
                 bad += geom.area
-        drawn = unary_union([geom for geom, _ in fs])
-        uncovered = max(0.0, footprint.area - drawn.intersection(footprint).area)
+        # buffer(0): a face ring that touches itself is invalid to the union
+        drawn = unary_union([geom.buffer(0) for geom, _ in fs])
+        uncovered = max(0.0, footprint.area - drawn.intersection(footprint.buffer(0)).area)
         total = good + bad + uncovered
         if total <= 0:
             continue
