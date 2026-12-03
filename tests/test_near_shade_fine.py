@@ -47,5 +47,12 @@ class NearShadeFineTests(unittest.TestCase):
         self.assertLess(north_horizon(fine), 5.0)
 
 
+    def test_a_plane_that_is_not_the_surface_keeps_the_default_scan(self):
+        # the stored plane lies 4 m under the roof the survey saw
+        self.assertTrue(bs._plane_is_the_surface(self.z, self.tr, None, 25.0, 27.0, (0.0, 0.0, 3.0)))
+        self.assertFalse(bs._plane_is_the_surface(self.z, self.tr, None, 25.0, 27.0, (0.0, 0.0, -1.0)))
+        self.assertFalse(bs._plane_is_the_surface(self.z, self.tr, None, 999.0, 999.0, (0.0, 0.0, 3.0)))
+
+
 if __name__ == "__main__":
     unittest.main()

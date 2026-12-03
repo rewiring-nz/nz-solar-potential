@@ -108,6 +108,32 @@ NEAR_FINE_OWN_M, NEAR_FINE_MARGIN_M = 0.5, 0.3
 NEAR_FINE_OBSERVER_M = 0.1   # the panel's own height over the plane
 
 
+# THE PLANE IS TRUSTED ONLY WHERE IT IS THE SURFACE. The finer scan stands the
+# observer on the face's plane, so a plane that is not where the roof is
+# buries the panel: every cell around it stands above it and blocks the sun.
+# The first Somerfield build with the scan (3 Dec 2026) took every panel off
+# 45 roofs that had six or more, open roofs among them. On six of them the
+# 1 m surface at the panels sat 1.7 to 10 m above the stored plane (a face
+# with too few returns carries a nominal plane; a roof under a tree has
+# canopy for a surface), and the near-field factor fell from 0.71-0.98 to
+# 0.00-0.32. Where the surface at the point is more than NEAR_FINE_TRUST_M
+# from the plane, the point keeps the default scan.
+NEAR_FINE_TRUST_M = 1.0
+
+
+def _plane_is_the_surface(dsm_band, dsm_transform, dsm_nodata, x, y, plane):
+    try:
+        r, c = rasterio.transform.rowcol(dsm_transform, x, y)
+    except Exception:
+        return False
+    if not (0 <= r < dsm_band.shape[0] and 0 <= c < dsm_band.shape[1]):
+        return False
+    z = float(dsm_band[r, c])
+    if z != z or (dsm_nodata is not None and z == dsm_nodata):
+        return False
+    return abs(z - (plane[0] * x + plane[1] * y + plane[2])) <= NEAR_FINE_TRUST_M
+
+
 def _fine_profile(dsm_band, dsm_transform, dsm_nodata, x, y, own_geom, plane):
     """The near horizon at (x, y) on the face with plane (a, b, c): z = ax + by + c."""
     a, b, c = plane
@@ -247,7 +273,8 @@ def facet_sun(dsm_band, dsm_transform, dsm_nodata, x, y, hourly, ctx, own_geom=N
     all of it, which overstated shade 2-3x and multiplied the near and far
     terrain together."""
     import numpy as np
-    if NEAR_SHADE_FINE and plane is not None and all(v is not None for v in plane):
+    if (NEAR_SHADE_FINE and plane is not None and all(v is not None for v in plane)
+            and _plane_is_the_surface(dsm_band, dsm_transform, dsm_nodata, x, y, plane)):
         profile = _fine_profile(dsm_band, dsm_transform, dsm_nodata, x, y, own_geom, plane)
     else:
         profile = _near_profile(dsm_band, dsm_transform, dsm_nodata, x, y, own_geom)
