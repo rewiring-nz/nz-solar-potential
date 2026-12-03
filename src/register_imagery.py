@@ -674,11 +674,14 @@ def main():
     preflight("register_imagery", region)
     # A failure here only means the drawing stays where the LiDAR is; it
     # must never stop a build.
+    from src.region_build import stage_warning
     try:
         register(region)
+        stage_warning(region, "register_imagery")
     except Exception as exc:
         print(f"[{region}] WARNING: image registration failed ({exc!r}) -- drawing unshifted")
         write_json_atomic(area_paths(region)["dir"] / "image_shift.json", {})
+        stage_warning(region, "register_imagery", f"failed ({exc!r}): every roof is drawn at the LiDAR position")
     return 0
 
 

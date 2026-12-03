@@ -374,10 +374,13 @@ def main():
     if os.environ.get("SOLAR_DEMOLISHED", "1") == "0" or not lay_path.exists():
         return 0
     # A failure here only means nothing is withheld; it must never stop a build.
+    from src.region_build import stage_warning
     try:
         recs = detect(region, paths)
+        stage_warning(region, "demolished")
     except Exception as exc:
         print(f"[{region}] WARNING: demolished-building check failed ({exc!r}) -- nothing withheld")
+        stage_warning(region, "demolished", f"failed ({exc!r}): no building gone since the survey is withheld")
         return 0
     ids = {int(b) for b, r in recs.items() if withheld_by(r.get("verdict"))}
     d = json.loads(lay_path.read_text())

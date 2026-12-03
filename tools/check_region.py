@@ -26,6 +26,8 @@ WHAT EACH CHECK IS FOR (FAIL stops; WARN is printed and counted):
                      without point returns)
   photo lean         image_shift.json missing or empty: the whole region is
                      drawn at the LiDAR position
+  stage warning      a stage that must not stop a build went on without its
+                     result (data/regions/<region>/stage_warnings.json)
   built              buildings with no estimate, no panels at all, a build
                      log with FAILED, WARN or an open horizon
   emitted            files the page reads that are missing; an empty address
@@ -216,6 +218,13 @@ def check(region, version=None, site_config=None):
     except Exception:
         n_shift = 0
     R.ok("photo lean", f"{n_shift:,} roofs placed") if n_shift else R.fail("photo lean", "image_shift.json missing or empty")
+
+    try:
+        notes = json.loads((d / "stage_warnings.json").read_text())
+    except (OSError, ValueError):
+        notes = {}
+    for stage, note in notes.items():
+        R.fail("stage warning", f"{stage}: {note[:120]}")
 
     summary = {}
     try:

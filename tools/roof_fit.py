@@ -1,0 +1,161 @@
+#!/usr/bin/env python3
+"""Score every built roof against the LiDAR surface under it.
+
+    python tools/roof_fit.py <region id> [<region id> ...]      # writes data/regions/<r>/roof_fit.json
+    python tools/roof_fit.py <region id> --list 40              # the worst 40, for a review set
+
+THE RULE. A drawn roof face agrees with the survey when FIT_MIN of the 1 m
+surface samples under it lie within FIT_TOL of the face's own plane; a roof
+is flagged when more than FLAG_SHARE of its area is on faces that do not, or
+is covered by no face at all. These are the 3D view's own numbers
+(buildings3d.js FIT: a face that fails is drawn as the raw survey), computed
+at build time for every roof instead of in a browser for the roofs in view.
+
+THE MEASUREMENT (3 Dec 2026, in the browser, v95). Buildings with more than a
+fifth of the roof failing: 19% of 334 in Island Bay, 25% of 253 in Hillcrest,
+9% of 254 in Somerfield, 31% of 54 in Fernhill and Frankton. The owner's own
+estimate from looking at the map was one roof in five to ten with bad lines.
+
+THE REASON. Nothing in the build said which roofs were read wrongly: the
+deploy gate compares panel counts between versions, and the markup covers 168
+roofs in one district. This costs nothing per roof, runs in every region, and
+says where to look. It is the agent's measure, not a verdict: a flagged roof
+can be right (a curved or cluttered roof fails a plane test) and an unflagged
+one wrong (two faces that should be one both fit). It is checked against the
+owner's blind review before it decides anything.
+
+Heights are read at the LiDAR position: a face is drawn where the photo
+shows it, so the building's photo lean (image_shift.json) is taken off
+first, as the 3D view does.
+"""
+import argparse
+import json
+import sys
+from pathlib import Path
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+FIT_TOL_M = 0.3        # buildings3d.js FIT.tol
+FIT_MIN = 0.7          # buildings3d.js FIT.min
+INSET_M = 0.45         # a roof edge in a 1 m surface is a cliff: samples stay this far in
+FLAG_SHARE = 0.2       # this much of the roof failing or uncovered flags the building
+MIN_SAMPLES = 3
+
+
+def face_fit(surface, transform, nodata, geom, plane, shift=(0.0, 0.0)):
+    """(share of samples within FIT_TOL of the plane, sample count) for one face.
+
+    `geom` is the face in EPSG:2193 as drawn; `shift` its building's photo
+    lean, taken off to read the surface where the LiDAR saw the roof.
+    """
+    from rasterio.features import geometry_mask
+    from rasterio.windows import from_bounds, Window
+    from shapely.affinity import translate
+
+    inner = translate(geom, -shift[0], -shift[1]).buffer(-INSET_M)
+    if inner.is_empty:
+        return None, 0
+    win = from_bounds(*inner.bounds, transform=transform).round_offsets().round_lengths()
+    win = win.intersection(Window(0, 0, surface.shape[1], surface.shape[0]))
+    if win.width < 1 or win.height < 1:
+        return None, 0
+    r0, c0, h, w = int(win.row_off), int(win.col_off), int(win.height), int(win.width)
+    z = surface[r0:r0 + h, c0:c0 + w]
+    tr = transform * transform.translation(c0, r0)
+    inside = geometry_mask([inner.__geo_interface__], out_shape=z.shape, transform=tr, invert=True)
+    ok = inside & np.isfinite(z)
+    if nodata is not None:
+        ok &= z != nodata
+    n = int(ok.sum())
+    if n < MIN_SAMPLES:
+        return None, n
+    rows, cols = np.nonzero(ok)
+    xs = tr.c + (cols + 0.5) * tr.a + shift[0]        # back in the frame the plane is in
+    ys = tr.f + (rows + 0.5) * tr.e + shift[1]
+    a, b, c = plane
+    resid = z[rows, cols] - (a * xs + b * ys + c)
+    resid = resid - np.median(resid)                   # the plane's height is one number, fitted as the 3D view fits it
+    return float(np.mean(np.abs(resid) <= FIT_TOL_M)), n
+
+
+def score_region(region):
+    import geopandas as gpd
+    import pyproj
+    import rasterio
+    from shapely.geometry import shape
+    from shapely.ops import transform as shp_transform, unary_union
+    from src.region_build import area_paths, write_json_atomic
+
+    paths = area_paths(region)
+    d = paths["dir"]
+    to_nztm = pyproj.Transformer.from_crs(4326, 2193, always_xy=True).transform
+    try:
+        shifts = json.loads((d / "image_shift.json").read_text())
+    except (OSError, ValueError):
+        shifts = {}
+    faces = {}
+    for f in json.loads(paths["panel_layouts"].read_text())["features"]:
+        p = f["properties"]
+        if p.get("kind") == "facet" and p.get("plane"):
+            faces.setdefault(int(p["building_id"]), []).append((shp_transform(to_nztm, shape(f["geometry"])), p["plane"]))
+    outlines_path = d / "building_outlines_dedup.geojson"
+    if not outlines_path.exists():
+        outlines_path = d / "building_outlines.geojson"
+    g = gpd.read_file(outlines_path).to_crs(2193)
+    idcol = "building_id" if "building_id" in g else "id"
+    out = {}
+    with rasterio.open(paths["dsm"]) as ds:
+        surface, tr, nodata = ds.read(1), ds.transform, ds.nodata
+    for bid, footprint in zip(g[idcol], g.geometry):
+        bid = int(bid)
+        fs = faces.get(bid)
+        if not fs or footprint.area < 30.0:
+            continue
+        sh = (shifts.get(str(bid)) or [0.0, 0.0])[:2]
+        good = bad = 0.0
+        fits = []
+        for geom, plane in fs:
+            fit, n = face_fit(surface, tr, nodata, geom, plane, sh)
+            if fit is None:
+                continue                      # too small to judge either way
+            fits.append(round(fit, 2))
+            if fit >= FIT_MIN:
+                good += geom.area
+            else:
+                bad += geom.area
+        drawn = unary_union([geom for geom, _ in fs])
+        uncovered = max(0.0, footprint.area - drawn.intersection(footprint).area)
+        total = good + bad + uncovered
+        if total <= 0:
+            continue
+        share = (bad + uncovered) / total
+        out[bid] = {"off": round(share, 3), "bad_m2": round(bad, 1), "uncovered_m2": round(uncovered, 1),
+                    "faces": len(fs), "fits": fits, "flag": share > FLAG_SHARE}
+    record = {"region": region, "rule": f"{FIT_MIN:.0%} of samples within {FIT_TOL_M} m; flagged over {FLAG_SHARE:.0%} of the roof",
+              "buildings": len(out), "flagged": sum(1 for v in out.values() if v["flag"]), "roofs": out}
+    write_json_atomic(d / "roof_fit.json", record)
+    return record
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("regions", nargs="+")
+    ap.add_argument("--list", type=int, default=0, help="print the worst N building ids of each region")
+    a = ap.parse_args(argv)
+    for region in a.regions:
+        r = score_region(region)
+        n = max(1, r["buildings"])
+        off = np.array([v["off"] for v in r["roofs"].values()]) if r["roofs"] else np.array([0.0])
+        print(f"{region}: {r['flagged']:,} of {r['buildings']:,} roofs flagged ({100 * r['flagged'] / n:.0f}%); "
+              f"mean share of roof off the survey {100 * off.mean():.0f}%, over half off: {100 * (off > 0.5).mean():.0f}%")
+        if a.list:
+            worst = sorted(r["roofs"].items(), key=lambda kv: -kv[1]["off"])[:a.list]
+            print("  " + " ".join(str(b) for b, _ in worst))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
