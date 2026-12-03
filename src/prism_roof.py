@@ -39,7 +39,8 @@ USE = os.environ.get("SOLAR_PRISM_ROOF", "0") == "1"
 
 BIN_M = 0.25           # width of a profile bin across the building
 TOL_M = 0.25           # a return this close to the profile (or a face's plane) is explained
-CAP_M = 0.6            # the most one return can cost: a chimney's returns do not bend the line
+CAP_M = 0.6            # a return this far from its bin's median (plus the bin's own rise) is not roof: a chimney does not bend the line
+MAX_BINS = 160         # bins across one building
 PEN_M = 0.10           # a break must take this much mean misfit off a metre-wide strip
 MIN_PIECE_M = 0.75     # the narrowest face: three bins
 MIN_SHARE = 0.85       # of the returns explained, for the roof to be a prism
@@ -78,52 +79,61 @@ def _fit(s, z):
 def fit_profile(s, z):
     """The broken line through (s, z): [(s0, s1, m, c)], pieces in order of s.
 
-    Dynamic programme over bins of BIN_M: the cost of a piece is its returns'
-    misfit (capped at CAP_M each), and each piece costs PEN_M of misfit over
-    a metre-wide strip, so a break is made only where it explains the roof.
+    Dynamic programme over bins across the building: the cost of a piece is
+    its returns times their RMS misfit to their own least-squares line (from
+    running sums, so a piece costs nothing to price), and each piece costs
+    PEN_M of misfit over a metre-wide strip, so a break is made only where it
+    explains the roof. Returns far from their bin's median (a chimney, a
+    flue) are left out of the fit. Bins are BIN_M wide, wider on a building
+    over MAX_BINS of them: the first version priced each piece with its own
+    fit and took 2 s a roof (4 Dec 2026).
     """
     order = np.argsort(s)
     s, z = s[order], z[order]
-    lo = math.floor(s[0] / BIN_M) * BIN_M
-    n = max(1, int(math.ceil((s[-1] - lo) / BIN_M + 1e-9)))
-    edges = np.searchsorted(s, lo + BIN_M * np.arange(n + 1))
-    edges[-1] = len(s)
-    k_min = max(1, int(round(MIN_PIECE_M / BIN_M)))
-    pen = PEN_M * len(s) / max(BIN_M * n, 1.0)
-    cost = {}
-
-    def piece(i, j):                               # bins i..j-1
-        if (i, j) not in cost:
-            a, b = edges[i], edges[j]
-            if b - a < 3:
-                cost[(i, j)] = (0.0, 0.0, float(np.median(z[a:b])) if b > a else 0.0)
-            else:
-                m, c = _fit(s[a:b], z[a:b])
-                cost[(i, j)] = (float(np.minimum(np.abs(z[a:b] - (m * s[a:b] + c)), CAP_M).sum()), m, c)
-        return cost[(i, j)]
-
-    best = [math.inf] * (n + 1)
-    back = [0] * (n + 1)
+    width = max(s[-1] - s[0], BIN_M)
+    step = max(BIN_M, width / MAX_BINS)
+    lo = s[0] - 1e-6
+    n = max(1, int(math.ceil((s[-1] - lo) / step)))
+    which = np.minimum(((s - lo) / step).astype(int), n - 1)
+    med = np.full(n, np.nan)
+    for k in np.unique(which):
+        med[k] = np.median(z[which == k])
+    keep = np.abs(z - med[which]) <= CAP_M + abs(step) * WALL
+    sk, zk, wk = s[keep] - s[0], z[keep], which[keep]
+    def run(v):
+        out = np.zeros(n + 1)
+        np.add.at(out, wk + 1, v)
+        return np.cumsum(out)
+    N, Sx, Sz, Sxx, Sxz, Szz = run(np.ones(len(sk))), run(sk), run(zk), run(sk * sk), run(sk * zk), run(zk * zk)
+    k_min = max(1, int(math.ceil(MIN_PIECE_M / step - 1e-9)))
+    pen = PEN_M * len(sk) / max(width, 1.0)
+    best = np.full(n + 1, np.inf)
+    back = np.zeros(n + 1, dtype=int)
     best[0] = 0.0
     for j in range(1, n + 1):
-        for i in range(0, j):
-            if j - i < k_min and not (i == 0 and j == n):
-                continue
-            if best[i] == math.inf:
-                continue
-            v = best[i] + piece(i, j)[0] + pen
-            if v < best[j]:
-                best[j], back[j] = v, i
-    if best[n] == math.inf:
-        return [(lo, lo + BIN_M * n, *piece(0, n)[1:])]
+        i = np.arange(0, j)
+        ok = (j - i >= k_min) | ((i == 0) & (j == n))
+        cnt = N[j] - N[i]
+        with np.errstate(divide="ignore", invalid="ignore"):
+            mx, mz = (Sx[j] - Sx[i]) / cnt, (Sz[j] - Sz[i]) / cnt
+            vxx = (Sxx[j] - Sxx[i]) - cnt * mx * mx
+            vxz = (Sxz[j] - Sxz[i]) - cnt * mx * mz
+            vzz = (Szz[j] - Szz[i]) - cnt * mz * mz
+            sse = np.where(vxx > 1e-9, vzz - vxz * vxz / vxx, vzz)
+        sse = np.where(cnt > 2, np.maximum(sse, 0.0), 0.0)
+        v = np.where(ok, best[i] + np.sqrt(sse * np.maximum(cnt, 0.0)) + pen, np.inf)
+        k = int(np.argmin(v))
+        best[j], back[j] = v[k], k
     cuts, j = [], n
     while j > 0:
         cuts.append((back[j], j))
         j = back[j]
     out = []
     for i, j in reversed(cuts):
-        _, m, c = piece(i, j)
-        out.append([lo + BIN_M * i, lo + BIN_M * j, m, c])
+        a, b = lo + step * i, lo + step * j
+        k = (s >= a) & (s <= b) & keep
+        m, c = _fit(s[k], z[k]) if k.sum() >= 3 else (0.0, float(np.nanmedian(med[i:j])) if j > i else 0.0)
+        out.append([a, b, m, c])
     # two pieces meet where their lines cross, when that is at the break
     for a, b in zip(out[:-1], out[1:]):
         if abs(a[2] - b[2]) > 1e-6:
