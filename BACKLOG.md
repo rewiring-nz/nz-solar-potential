@@ -525,6 +525,35 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **The finer shade buried panels where the plane was not the surface;
+  corrected, rebuild relaunched (3 Dec 2026).** First rebuild of Island Bay
+  and Somerfield with `SOLAR_NEAR_SHADE_FINE=1` and distant terrain (tag
+  `nz4`): 31 Trent Street filled west face, east face, then the lean-to.
+  But Somerfield went from 121,954 to 116,030 panels, 45 roofs with six or
+  more lost every panel and 165 lost over 30%; Island Bay 96,251 to 95,073,
+  8 and 23. On six Somerfield roofs that lost all, the 1 m surface at the
+  panels sat 1.7 to 10 m above the stored face plane (a nominal plane on a
+  face with too few returns, or canopy over the roof), so an observer on
+  the plane had every cell around it above it: near-field factor 0.71-0.98
+  by the default scan, 0.00-0.32 by the finer one. The finer scan now
+  applies only where the surface at the point is within 1 m of the plane
+  (`src/building_shading.py` `_plane_is_the_surface`); those six keep
+  0.50-0.98 and 31 Trent Street keeps its finer shade. The `nz4` builds are
+  discarded, the published state is back on the VM
+  (`~/kept_regions/pub_v95_3suburbs`), and all three suburbs are rebuilding
+  as `nz5`. **Open:** a face whose plane lies metres from the surface is a
+  fault of its own (which faces carry a nominal plane, and why they take
+  panels); and a roof under canopy keeps the default scan, which reads the
+  canopy as the observer's height.
+  - *Why the address step fails on clones:* "LINZ_API_KEY not set and not
+    readable from Secret Manager" (the clone's own build log, now
+    uploaded). Clones are created with storage and compute scopes only.
+    `tools/split_reader.sh collect` now adds addresses on the build VM and
+    brings each region's build log from its clone.
+  - Clones lost to preemption this run: 3 of 6 launches (zone -b twice,
+    zone -c once). With the readings restored from the bucket each loss
+    cost a build, not the three-hour read.
+
 - **Open faults worked through; every roof scored against the survey
   (3 Dec 2026).**
   - *Roof fit.* `tools/roof_fit.py` applies the 3D view's test (70% of the
