@@ -525,6 +525,25 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **v96 is live: finer near-field shade in the three new suburbs (4 Dec
+  2026).** Published on the owner's word after the before/after sheets; the
+  `nz5` rebuilds, site switched on `main` (42cc9fd6). Panels 1,787,261 →
+  1,782,694, Queenstown Lakes unchanged. The gate listed 7 big drops, 5
+  newly withheld and 5 roofs with less face area, all in the three suburbs.
+  Checked live: the page reads `v96/`, 31 Trent Street (#5129652) opens with
+  its first 28 panels on the two main faces, and its 3D view draws.
+  `SOLAR_NEAR_SHADE_FINE` is still off by default and Queenstown Lakes has
+  not been rebuilt with it. Open from this release: about 11 roofs that lost
+  panels with nothing tall beside them; why 5 roofs lost face area when the
+  readings were restored unchanged (#5155076: 198 → 109 m2). Kept on the VM
+  as `pub_v96_3suburbs`. Versions in the bucket: v96, v95, v94, v91, v90.
+- **Review page for one drawing reworked (4 Dec 2026).** The roof-fit blind
+  page showed "A fits better" under a single drawing and asked for one score
+  out of 10. Each aspect is now rated right / small fault / wrong, and a
+  click drops a numbered point with a kind and comment
+  (`tools/review_page.py`, `tools/score_review.py`). One answer (r01) was
+  given in the old form and is kept.
+
 - **Finer shade, corrected, rebuilt on all three new suburbs; not published,
   waiting for review (3 Dec 2026).** Clones, tag `nz5`, commit a2b431ab,
   `SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1`, distant terrain present.
