@@ -59,6 +59,17 @@ STORE = "https://storage.googleapis.com/upload/storage/v1/b/solar-potential-map-
 VERDICTS = [("perfect", "Near perfect", "\U0001F31F", False), ("good", "Good(ish)", "\U0001F44D", True),
             ("minor", "Small faults", "\U0001F914", True), ("wrong", "Wrong", "\u274C", True)]
 VERDICT_KEYS = [v[0] for v in VERDICTS]
+# What the robot says when an answer is tapped, one at random, never the same
+# twice running. The first of "wrong" (two) and of "perfect" (one) are the
+# owner's own lines; the rest are in their voice and are his to replace.
+PHRASES = {
+    "perfect": ["I knocked that bad boy out of the park, love it", "Nailed it. I'm framing this one", "Chef's kiss. Next roof!",
+                "That's what peak robot performance looks like"],
+    "good": ["Good(ish)? I'll take it", "Not bad for a robot, right?", "Close enough to brag about. What would you fix?"],
+    "minor": ["So close. What did I miss?", "A few loose tiles. Show me where", "Nearly had it. Tell me the small stuff"],
+    "wrong": ["I tried my best, but I am only robot", "I will get better, your human wisdom feeds me", "Ouch. Fair. Tell me where I went wrong",
+              "Back to robot school for me"],
+}
 OLD_VERDICTS = {"right": "perfect"}      # the first version's three buttons: looks right / small faults / wrong
 ROUND = 10                               # roofs a round: ten, confetti, then a new ten
 POINT_KINDS = [
@@ -233,6 +244,26 @@ PAGE = r"""<!doctype html>
   .toast { position: absolute; left:50%; top: 42%; transform: translate(-50%,-50%); font-size: 30px; font-weight: 900; color:#fff; text-shadow: 0 3px 16px rgba(0,0,0,.6);
            pointer-events:none; animation: pop .9s cubic-bezier(.2,1.4,.4,1) both; white-space: nowrap; }
   @keyframes pop { 0% { opacity:0; transform: translate(-50%,-30%) scale(.5); } 25% { opacity:1; transform: translate(-50%,-50%) scale(1.1); } 80% { opacity:1; } 100% { opacity:0; transform: translate(-50%,-70%) scale(1); } }
+  /* fixed to the screen, not the picture: on a phone the page scrolls down to the comment box and the picture leaves the screen */
+  .say { position:fixed; left:50%; top: calc(12px + env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: min(92vw, 520px); background: rgba(17,24,39,.92); color:#fff; padding: 9px 14px 9px 10px;
+         border-radius: 16px; font-weight: 600; font-size: 15px; line-height: 1.3; display:flex; gap:8px; align-items:center; pointer-events:none;
+         box-shadow: 0 8px 20px rgba(0,0,0,.35); animation: sayin .45s cubic-bezier(.2,1.5,.4,1) both; z-index: 25; }
+  .say .bot { font-size: 22px; animation: wiggle .7s ease .15s both; }
+  .say.out { animation: sayout .25s ease forwards; }
+  @keyframes sayin { from { opacity:0; transform: translate(-50%,-16px) scale(.85); } to { opacity:1; transform: translate(-50%,0) scale(1); } }
+  @keyframes sayout { to { opacity:0; transform: translate(-50%,-10px) scale(.95); } }
+  @keyframes wiggle { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-14deg); } 60% { transform: rotate(12deg); } }
+  .exbtn { width:100%; margin-top: 14px; padding: 15px; font-weight: 800; font-size: 17px; border: 2px dashed #f0c36a; background: #fff8e6; color: #7a4b00; border-radius: 16px; }
+  .sheet { position: fixed; inset: 0; background: rgba(15,20,30,.55); z-index: 30; display:flex; align-items:flex-end; justify-content:center; animation: fade .2s ease both; overflow:auto; }
+  @keyframes fade { from { opacity:0; } to { opacity:1; } }
+  .sheet-card { background: var(--card); width: min(100%, 680px); max-height: 92vh; overflow:auto; border-radius: 22px 22px 0 0; padding: 18px; animation: up .32s cubic-bezier(.2,.8,.2,1) both; }
+  @media (min-width: 720px) { .sheet { align-items:center; } .sheet-card { border-radius: 22px; } }
+  @keyframes up { from { transform: translateY(40px); opacity:0; } to { transform:none; opacity:1; } }
+  .ex-h { display:flex; align-items:center; gap:8px; margin: 18px 0 8px; font-weight: 800; font-size: 17px; }
+  .ex-h .tag { color:#fff; border-radius: 99px; padding: 4px 12px; font-size: 15px; }
+  .ex-grid { display:grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .ex-grid figure { margin:0; } .ex-grid img { width:100%; aspect-ratio:1/1; object-fit:cover; border-radius: 12px; display:block; }
+  .ex-grid figcaption { font-size: 13.5px; color: var(--ink2); margin-top: 5px; line-height: 1.35; }
   /* round end */
   .cheer { text-align:center; padding: 28px 18px; }
   .trophy { font-size: 64px; animation: bounce 1s cubic-bezier(.3,1.6,.5,1) both; display:inline-block; }
@@ -265,6 +296,7 @@ PAGE = r"""<!doctype html>
       <span><i style="background:#1f4fff"></i>Blue: where solar panels would go</span>
       <span><i style="background:orange"></i>Orange: things in the way, like chimneys and skylights</span>
     </div>
+    <button type="button" class="exbtn" id="open-examples" hidden>&#128161; See examples of ratings</button>
     <p class="muted" style="margin:12px 0 0">No sign-up, and your answers carry no name. <span id="resume"></span></p>
   </section>
 
@@ -290,7 +322,7 @@ PAGE = r"""<!doctype html>
         <textarea id="comment-text" maxlength="500" placeholder="Any comments?"></textarea>
         <button type="button" class="next" id="next">Next <span>&rarr;</span></button>
       </div>
-      <div class="row"><button type="button" class="link" id="skip">Skip this roof</button><a id="onmap" target="_blank" rel="noopener" class="muted">See it on the map</a></div>
+      <div class="row"><button type="button" class="link" id="skip">Skip this roof</button><button type="button" class="link" id="open-examples2" hidden>See examples of ratings</button><a id="onmap" target="_blank" rel="noopener" class="muted">See it on the map</a></div>
     </div>
   </section>
 
@@ -302,6 +334,13 @@ PAGE = r"""<!doctype html>
     <p style="margin:12px 0 0"><button type="button" class="link" id="switch">Choose a different kind of roof</button></p>
   </section>
 </main>
+<div class="sheet" id="examples" hidden role="dialog" aria-modal="true" aria-labelledby="ex-title">
+  <div class="sheet-card">
+    <div class="top"><b id="ex-title" style="font-size:19px">Examples of each rating</b><button type="button" class="pill" id="close-examples">Close &times;</button></div>
+    <p class="muted" style="margin:4px 0 0">Real roofs, rated by the person who runs the map.</p>
+    <div id="ex-body"></div>
+  </div>
+</div>
 <script>
 const ITEMS = __ITEMS__;
 const VERDICTS = __VERDICTS__;          // [key, label, emoji, opens the comment box]
@@ -310,6 +349,9 @@ const IMG = "__IMG_BASE__";
 const STORE = "__STORE__";              // "" = answers stay in this browser
 const SET = "__SET__";
 const ROUND = __ROUND__;
+const PHRASES = __PHRASES__;
+const EXAMPLES = __EXAMPLES__;          // [{verdict, img, caption}]: roofs the owner rated
+const EX_BASE = "__EX_BASE__";
 const KEY = "rate-roofs-" + SET;
 const el = id => document.getElementById(id);
 const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -375,7 +417,7 @@ function show() {
   el("verdicts").classList.remove("chosen");
   el("verdicts").querySelectorAll("button").forEach(b => b.classList.remove("picked"));
   const st = el("stage"); st.classList.remove("leave", "swap"); void st.offsetWidth; st.classList.add("swap");
-  st.querySelectorAll(".toast").forEach(t => t.remove());
+  document.querySelectorAll(".say").forEach(o => { o.classList.add("out"); setTimeout(() => o.remove(), 240); });
   if (scrollY > st.offsetTop) scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });      // the next roof starts at its picture
   if (queue[0]) { new Image().src = IMG + queue[0].key + "_d.jpg"; new Image().src = IMG + queue[0].key + "_p.jpg"; }
   dots(); drawPins();
@@ -392,17 +434,32 @@ function advance(delay) {
   setTimeout(() => { el("stage").classList.add("leave"); setTimeout(show, calm ? 0 : 200); }, delay);
 }
 
+// the robot's line: one of the answer's phrases, never the same twice running
+const lastSaid = {};
+function say(key) {
+  const list = PHRASES[key] || [];
+  if (!list.length) return;
+  let i = Math.floor(Math.random() * list.length);
+  if (list.length > 1 && i === lastSaid[key]) i = (i + 1) % list.length;
+  lastSaid[key] = i;
+  document.querySelectorAll(".say").forEach(o => { o.classList.add("out"); setTimeout(() => o.remove(), 240); });
+  const b = document.createElement("div"); b.className = "say"; b.setAttribute("role", "status");
+  const bot = document.createElement("span"); bot.className = "bot"; bot.textContent = "\u{1F916}"; bot.setAttribute("aria-hidden", "true");
+  const t = document.createElement("span"); t.textContent = list[i];
+  b.append(bot, t); document.body.appendChild(b);
+}
+
 function choose(v) {
   if (busy) return;
   const [key, label, emoji, asks] = v;
+  if (picked !== key) say(key);
   picked = key;
   el("verdicts").classList.add("chosen");
   el("verdicts").querySelectorAll("button").forEach(b => b.classList.toggle("picked", b.dataset.v === key));
   if (!asks) {                       // near perfect: streamers, then the next roof
     busy = true; el("comment").hidden = true;
     record(key); streamers();
-    const t = document.createElement("div"); t.className = "toast"; t.textContent = "Nice one!"; el("stage").appendChild(t);
-    return advance(calm ? 300 : 950);
+    return advance(calm ? 900 : 1700);            // long enough to read the robot's line
   }
   const box = el("comment");
   if (box.hidden) { box.hidden = false; }
@@ -491,6 +548,34 @@ VERDICTS.forEach(v => {
   el("verdicts").appendChild(b);
 });
 
+// --- examples of each rating: roofs the owner rated himself ---
+function openExamples() {
+  const body = el("ex-body"); body.textContent = "";
+  VERDICTS.forEach(([key, label, emoji]) => {
+    const rows = EXAMPLES.filter(e => e.verdict === key);
+    if (!rows.length) return;
+    const h = document.createElement("div"); h.className = "ex-h";
+    const tag = document.createElement("span"); tag.className = "tag v-" + key; tag.textContent = emoji + " " + label;
+    h.appendChild(tag); body.appendChild(h);
+    const grid = document.createElement("div"); grid.className = "ex-grid";
+    rows.forEach(e => {
+      const f = document.createElement("figure");
+      const im = document.createElement("img"); im.loading = "lazy"; im.src = EX_BASE + e.img; im.alt = "A roof rated " + label;
+      const c = document.createElement("figcaption"); c.textContent = e.caption || "";
+      f.append(im, c); grid.appendChild(f);
+    });
+    body.appendChild(grid);
+  });
+  el("examples").hidden = false; el("close-examples").focus();
+}
+function closeExamples() { el("examples").hidden = true; }
+if (EXAMPLES.length) {
+  ["open-examples", "open-examples2"].forEach(id => { el(id).hidden = false; el(id).addEventListener("click", openExamples); });
+  el("close-examples").addEventListener("click", closeExamples);
+  el("examples").addEventListener("click", e => { if (e.target === el("examples")) closeExamples(); });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && !el("examples").hidden) closeExamples(); });
+}
+
 function intro() {
   const kinds = [["home", "Homes", "\u{1F3E0}"], ["business", "Businesses and other buildings", "\u{1F3E2}"], ["all", "A mix of both", "\u{1F3B2}"]];
   const box = el("kinds"); box.textContent = "";
@@ -557,11 +642,16 @@ function confetti() {           // paper from the top, with ribbons among it
 """
 
 
-def page(manifest, img_base, store="", set_name="roofs1"):
+def page(manifest, img_base, store="", set_name="roofs1", examples=None, examples_base=""):
+    """`examples`: [{"verdict", "img", "caption"}], roofs the owner has rated
+    himself, shown behind "See examples of ratings"; `examples_base` their URL folder."""
     items = [{k: r[k] for k in ("key", "id", "kind", "place", "lon", "lat")} for r in manifest]
     return (PAGE.replace("__ITEMS__", json.dumps(items, separators=(",", ":")).replace("<", "\\u003c"))
             .replace("__VERDICTS__", json.dumps(VERDICTS))
             .replace("__ROUND__", str(ROUND))
+            .replace("__PHRASES__", json.dumps(PHRASES))
+            .replace("__EXAMPLES__", json.dumps(examples or [], separators=(",", ":")).replace("<", "\\u003c"))
+            .replace("__EX_BASE__", examples_base)
             .replace("__POINT_KINDS__", json.dumps(POINT_KINDS))
             .replace("__IMG_BASE__", img_base)
             .replace("__STORE__", store)
@@ -605,6 +695,8 @@ def main(argv=None):
     p.add_argument("--img-base", required=True, help="URL folder of the pictures, ending in /")
     p.add_argument("--store", default="", help=f"upload URL each answer is POSTed to (default: none; the project's is {STORE})")
     p.add_argument("--set", default="roofs1")
+    p.add_argument("--examples", help="JSON list of {verdict, img, caption}: roofs the owner rated, for the examples sheet")
+    p.add_argument("--examples-base", default="", help="URL folder of the example pictures, ending in /")
     p.add_argument("--out", required=True)
     f = sub.add_parser("fetch")
     f.add_argument("--set", default="roofs1")
@@ -624,7 +716,8 @@ def main(argv=None):
         print(f"{len(kept)} roofs drawn -> {a.tiles}")
     elif a.cmd == "page":
         rows = json.loads(Path(a.manifest).expanduser().read_text())
-        Path(a.out).write_text(page(rows, a.img_base, a.store, a.set))
+        ex = json.loads(Path(a.examples).read_text()) if a.examples else None
+        Path(a.out).write_text(page(rows, a.img_base, a.store, a.set, ex, a.examples_base))
         print(f"{len(rows)} roofs -> {a.out}")
     elif a.cmd == "fetch":
         import subprocess

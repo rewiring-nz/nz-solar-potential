@@ -1,0 +1,10 @@
+[
+ {"verdict": "perfect", "img": "r09.jpg", "id": 3484921, "caption": "Edge, roof lines and panels all sit right. The orange obstruction is a bit big."},
+ {"verdict": "perfect", "img": "r28.jpg", "id": 2102871, "caption": "Every face found and the panels fill them well."},
+ {"verdict": "good", "img": "r29.jpg", "id": 2045859, "caption": "Really good, but one obstruction is too big and the edge runs past the roof at the bottom right."},
+ {"verdict": "good", "img": "r06.jpg", "id": 3371359, "caption": "Mostly right. A few roof lines wobble where they should be straight."},
+ {"verdict": "minor", "img": "r26.jpg", "id": 2102174, "caption": "A ridge is missed, so panels sit across it, and something in the way is not marked."},
+ {"verdict": "minor", "img": "r24.jpg", "id": 1996414, "caption": "Panels face different ways on matching roof faces, and an obstruction is missed."},
+ {"verdict": "wrong", "img": "r13.jpg", "id": 3845257, "caption": "The edge and the roof lines are both wrong. Not close to the real roof."},
+ {"verdict": "wrong", "img": "r22.jpg", "id": 2101519, "caption": "Roof lines and edge do not match the roof underneath."}
+]
