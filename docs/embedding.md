@@ -5,6 +5,16 @@ its view in its own URL: `?lat=-45.03123&lng=168.66201&z=18.0&b=4747641`
 opens that place with roof 4747641's card open. The share button on a roof
 card copies such a link.
 
+A suburb or area opens by name: `?suburb=frankton`. The names are the
+site's search-box areas (`towns` in `site-config.js`) as slugs: the part
+before any comma, lower case, macrons and apostrophes dropped, spaces as
+hyphens (`hanleys-farm`, `island-bay`). `?area=`, `?location=`, a bare
+`?frankton` and `#frankton` work too. While the view is still that area's,
+the address bar keeps `?suburb=frankton`; once the map moves it shows
+coordinates. Picking an area in the search box sets it the same way.
+Embedded, `rewiring.nz/every-roof?suburb=frankton` works only with the
+snippet below, which forwards the query to the frame.
+
 A frame cannot read or change the address bar of the page around it, so a
 host page needs the snippet below for shared links to point at the host page
 instead of the map's own address. With it, the host page:
@@ -50,5 +60,5 @@ and failing that shows the link to copy by hand.
 | From | Type | Data |
 | --- | --- | --- |
 | map | `rewiring-solar:hello` | sent once at load |
-| map | `rewiring-solar:view` | `query`: the map's current `?lat=…&lng=…&z=…[&b=…]` |
+| map | `rewiring-solar:view` | `query`: the map's current `?lat=…&lng=…&z=…[&b=…]`, or `?suburb=…` while on a named area |
 | host | `rewiring-solar:host` | `url`: the host page's address; accepted only from the parent frame and only if its origin matches the sender's |

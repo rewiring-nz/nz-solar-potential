@@ -1508,13 +1508,42 @@
 <script>
 maplibregl.addProtocol("pmtiles", new pmtiles.Protocol().tile);
 const START_LOCATIONS = {
-  // ?location=<name> (or just ?<name>) opens the map here. Also works from an
-  // embedding page that forwards its query string onto the iframe src.
+  // Fixed names that predate the per-site area list; kept so old links work.
   "wellington":  { center: [174.7772, -41.2889], zoom: 13.5 },
   "island-bay":  { center: [174.7745, -41.3380], zoom: 15.0 },
   "islandbay":   { center: [174.7745, -41.3380], zoom: 15.0 },
   "queenstown":  { center: [168.6620, -45.0320], zoom: 15.5 },
 };
+// A suburb or area named in the URL opens the map there:
+//   ?suburb=frankton   ?area=frankton   ?location=frankton   ?frankton   #frankton
+// The names are the site's search-box areas (site-config.js `towns`), as a
+// slug: the part before any comma, macrons and apostrophes dropped, spaces
+// as hyphens ("Hanley's Farm" -> hanleys-farm, "Island Bay, Wellington" ->
+// island-bay; the full "island-bay-wellington" also works). An embedding page
+// that forwards its query onto the iframe src (docs/embedding.md) passes it on.
+const AREA_PARAMS = ["suburb", "area", "location"];
+function areaSlug(s) {
+  return String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase()
+    .replace(/['\u2019]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}
+const AREAS = (() => {
+  const out = new Map();
+  for (const [name, lng, lat, z] of ((window.SITE && window.SITE.towns) || [])) {
+    const view = { center: [lng, lat], zoom: z };
+    const slug = areaSlug(name.split(",")[0]);
+    if (!out.has(slug)) out.set(slug, { slug, name: name.split(",")[0].trim(), view });
+    const full = areaSlug(name);
+    if (!out.has(full)) out.set(full, out.get(slug));
+  }
+  for (const [k, view] of Object.entries(START_LOCATIONS))
+    if (!out.has(k)) out.set(k, { slug: k, name: k, view });
+  return out;
+})();
+function findArea(s) { return s ? AREAS.get(areaSlug(s)) || null : null; }
+// The area the map was opened at or flown to from the search box. While the
+// view is still that area's, the address bar and the share link say
+// ?suburb=<slug> rather than coordinates; moving away drops it.
+let currentArea = null;
 // Where this deployment opens when nothing in the URL says otherwise. It comes
 // from site-config.js, which is the ONE frontend file that differs between the
 // Queenstown and national repos -- this file is byte-identical across both, so
@@ -1539,16 +1568,18 @@ function startView() {
       bearing: Number.isFinite(bearing) ? bearing : 0,
       pitch: Number.isFinite(pitch) && pitch >= 0 && pitch <= 85 ? pitch : 0 };
   }
-  const name = (q.get("location") || "").toLowerCase().replace(/[^a-z-]/g, "");
-  if (name && START_LOCATIONS[name]) return START_LOCATIONS[name];
-  // bare-parameter form: ?wellington
-  for (const key of q.keys()) {
-    const k = key.toLowerCase().replace(/[^a-z-]/g, "");
-    if (START_LOCATIONS[k]) return START_LOCATIONS[k];
+  for (const p of AREA_PARAMS) {
+    const a = findArea(q.get(p));
+    if (a) { currentArea = a; return a.view; }
   }
-  // hash form: #wellington (survives some embed setups that eat queries)
-  const h = location.hash.replace(/^#/, "").toLowerCase().replace(/[^a-z-]/g, "");
-  if (h && START_LOCATIONS[h]) return START_LOCATIONS[h];
+  // bare-parameter form: ?frankton
+  for (const [key, v] of q) {
+    const a = !v && findArea(key);
+    if (a) { currentArea = a; return a.view; }
+  }
+  // hash form: #frankton (survives some embed setups that eat queries)
+  const ha = findArea(location.hash.replace(/^#/, ""));
+  if (ha) { currentArea = ha; return ha.view; }
   return DEFAULT_VIEW;
 }
 
@@ -4404,6 +4435,7 @@ map.on("load", async () => {
       if (item.town) {
         results.style.display = "none";
         input.value = item.addr;
+        currentArea = findArea(item.addr.replace(/ \(area\)$/, ""));
         map.flyTo({ center: [item.town.lng, item.town.lat], zoom: item.town.z, duration: 1400 });
         return;
       }
@@ -7605,7 +7637,8 @@ map.on("load", async () => {
   document.getElementById("side-panel-close").addEventListener("click", clearSelection);
 
   // ---- shareable links -----------------------------------------------------
-  // The address bar carries the view (?lat=&lng=&z=) and the open roof (&b=),
+  // The address bar carries the view (?lat=&lng=&z=, or ?suburb=<slug> while
+  // the view is still a named area's) and the open roof (&b=),
   // so a copied URL reopens the same place with the same card. startView()
   // reads lat/lng/z at load; b is opened below once its tile is drawn.
   // Embedded (rewiring.nz/every-roof) the visible address bar is the host
@@ -7624,6 +7657,24 @@ map.on("load", async () => {
     const panelOpen = selectedPanelBuildingId !== -1
       && document.getElementById("side-panel").classList.contains("visible");
     let c = map.getCenter(), z = map.getZoom();
+    // Still on the area the map opened at or was flown to: name it, not its
+    // coordinates. Within ~50 m and 0.1 of a zoom level counts as still there
+    // (the flight and the canvas size round the landing point).
+    if (currentArea && !panelOpen && !deepLinkPending) {
+      const v = currentArea.view, m = Math.cos(v.center[1] * Math.PI / 180);
+      const dx = (c.lng - v.center[0]) * 111320 * m, dy = (c.lat - v.center[1]) * 110540;
+      if (Math.hypot(dx, dy) < 50 && Math.abs(z - v.zoom) < 0.1
+          && Math.abs(map.getBearing()) < 0.5 && map.getPitch() < 0.5) {
+        q.set("suburb", currentArea.slug);
+        for (const [k, v2] of old) {
+          if (["lat", "lng", "z", "b", "mapbbox", "bearing", "pitch", ...AREA_PARAMS].includes(k)) continue;
+          if (!v2 && findArea(k)) continue;
+          q.append(k, v2);
+        }
+        return "?" + q.toString();
+      }
+      currentArea = null;
+    }
     // A shared roof opens centred, close enough to see its panels.
     if (forShare && panelOpen && selectedBuildingProps && isFinite(selectedBuildingProps._sx)) {
       c = { lng: selectedBuildingProps._sx, lat: selectedBuildingProps._sy };
@@ -7639,8 +7690,8 @@ map.on("load", async () => {
     // Keep anything else in the URL, less the start-location forms the
     // coordinates now override.
     for (const [k, v] of old) {
-      if (["lat", "lng", "z", "b", "location", "mapbbox", "bearing", "pitch"].includes(k)) continue;
-      if (!v && START_LOCATIONS[k.toLowerCase().replace(/[^a-z-]/g, "")]) continue;
+      if (["lat", "lng", "z", "b", "mapbbox", "bearing", "pitch", ...AREA_PARAMS].includes(k)) continue;
+      if (!v && findArea(k)) continue;
       q.append(k, v);
     }
     return "?" + q.toString();
