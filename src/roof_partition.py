@@ -2721,7 +2721,11 @@ def trim_to_roof(footprint, pts):
     if (trimmed.geom_type != "Polygon" or trimmed.is_empty
             or trimmed.area < 0.5 * footprint.area):
         return footprint                 # never lose half a building to this
-    return Polygon(trimmed.exterior).simplify(0.05)
+    # A COURTYARD STAYS A HOLE. Rebuilding from the outer ring alone filled
+    # every hole in the outline, and residual fill then roofed it: 32 Frankton
+    # Rd's 1,200 m2 garden courtyard became a 1,207 m2 flat face carrying 285
+    # panels (v97). Only the outer edges are trimmed; the holes are kept.
+    return Polygon(trimmed.exterior, list(trimmed.interiors)).simplify(0.05)
 
 
 # A recessed section -- a length of roof sitting BELOW the surface around it --
