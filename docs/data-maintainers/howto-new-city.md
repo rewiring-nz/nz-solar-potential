@@ -173,6 +173,10 @@ Before publishing a new region, two things the build does not yet do for it:
   version's `data/terrain` and `data/terrain_ground` folders in the bucket.
   Do not publish with `--fresh-terrain` from a machine whose `data/terrain`
   is not the whole published set.
+  Where the new region touches a published one, name both regions in the
+  one run: they share tiles at every zoom, and a tile built from the new
+  region alone replaces the neighbour's half (Cashmere beside Somerfield,
+  v98). Leave out the run's `meta.json`; the published one covers the set.
 - **Distant terrain.** `src/fetch_regions.py` must say it fetched the wide
   DEM around the new regions, and the build log must not say "outside
   dem_wide_mosaic.tif": that line means an open far horizon.

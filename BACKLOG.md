@@ -525,6 +525,28 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **v98 is live: Cashmere, Christchurch added (4 Dec 2026).** Region
+  `christchurch-city/christchurch/cashmere`, built for 9 Karitane Drive
+  (#2029283) with `SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1` at
+  0a6b6f00: 3,251 of 3,298 outlines of 30 m2 or more read, 3,505 of 3,632
+  buildings with an estimate, 113,306 panels, 8,079 addresses. 39 regions,
+  48,348 buildings, 1,896,000 panels; the 38 regions of v97 are unchanged
+  and the gate listed nothing. Site switched on `main` (d1f81e47), Cashmere
+  in `towns` and on price region 30. Checked live: the search finds 9
+  Karitane Drive, it opens with 57 panels and the placement warning, and 3D
+  draws. Bucket: v98, v97, v96, v95, v91, v90. Open from this release:
+  - *Newer survey not merged.* `merge_surfaces.py --dry` finds 41 of 3,069
+    buildings (1.3%) changed between the 2020-2021 and 2024-2025 surfaces;
+    they are drawn from the older one. Merge, re-read and rebuild, then
+    publish as a new version.
+  - *Placement warning on 1,174 of 3,291 roofs (36%)*, against 9% across
+    v97. Cashmere is hill suburb with steep roofs; whether the faces or the
+    measure is at fault there is not yet looked at.
+  - *Terrain tiles at a seam.* A new region beside a published one shares
+    tiles with it at every zoom, so tiles built for the new region alone
+    would replace the neighbour's half. Cashmere's and Somerfield's were
+    built together (1,396 tiles each, surface and ground) and laid over
+    v98 before the site switched. The runbook now says so.
 - **Roof Improvement Game, second version (4 Dec 2026).** `rate_roofs.html`
   renamed and reworked on the owner's notes: rounds of ten (then confetti
   and a new ten; the start page no longer shows the set's size); four
