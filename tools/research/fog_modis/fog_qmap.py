@@ -14,11 +14,15 @@ before a pass. On a fogged day the cell's clearness is min(ERA5's, 0.20).
 
 An ERA5 cell's valley is its land cells within 150 m of its lowest land
 (and under 800 m): where the towns are, and where the fog lies. The cell is
-fogged when half its valley is. The qmap maps ERA5's daily share of its
-month's average onto that fogged series' share, month by month, over the
-MODIS years, in the format tools/station_qmap.py writes and low_solar.js
-reads. Station qmaps are listed first, so where a station covers a cell its
-map stays in force.
+fogged when half its valley is. index.json "fog" holds a bit per day per
+cell from the first MODIS day (bit i of byte i>>3, little-endian; 1 = fogged);
+low_solar.js caps a fogged day's clearness at "cap". A quantile map cannot
+do this: it keeps ERA5's order of days, so it darkens days ERA5 already calls
+dull, not the fog days it calls sunny (README.md). For the years before
+MODIS, a qmap maps ERA5's daily share of its month's average onto the fogged
+series' share, month by month, in the format tools/station_qmap.py writes;
+low_solar.js applies a fog_cell qmap only outside the mask's days. Station
+qmaps are listed first, and a cell under a station map takes no fog.
 """
 import argparse
 import base64
@@ -163,8 +167,14 @@ def build(a):
     ix = json.loads((ERA5 / "index.json").read_text())
     ix.setdefault("qmaps", [])
     ix["qmaps"] = [q for q in ix["qmaps"] if not q.get("fog_cell")]
+    d0, d1 = min(dates), max(dates)
+    nday = (d1 - d0).days + 1
+    fog = {"source": "NASA MODIS via GIBS (true colour and band 31), Copernicus DEM GLO-90; "
+                     "tools/research/fog_modis/fog_qmap.py",
+           "start": d0.isoformat(), "days": nday, "cap": CAP, "cells": {}}
+    station_cells = {n for q in ix["qmaps"] for n in q.get("cells", [])}
     for c in ix["cells"]:
-        if c.get("elev") is not None and c["elev"] > MAX_ELEV:
+        if c["name"] in station_cells or (c.get("elev") is not None and c["elev"] > MAX_ELEV):
             continue
         cols = valley_cols(g, c["lat"], c["lon"])
         if not len(cols):
@@ -173,15 +183,20 @@ def build(a):
         base = era5_cell(c["name"])
         target = fogged({d: v for d, v in base.items() if d in share}, share, c["lat"])
         months = qmap_months(base, target)
+        bits = np.zeros(nday, bool)
+        for d, v in share.items():
+            bits[(d - d0).days] = v >= 0.5
+        fog["cells"][c["name"]] = base64.b64encode(np.packbits(bits, bitorder="little").tobytes()).decode()
         foggy = sum(1 for d in share if share[d] >= 0.5 and d.month in (5, 6, 7)) / max(1, sum(1 for d in share if d.month in (5, 6, 7)))
         ix["qmaps"].append({
-            "station": f"MODIS fog over the cell's valley ({len(cols)} cells of 0.02 degrees)",
+            "station": f"MODIS fog over the cell's valley ({len(cols)} cells of 0.02 degrees), for days before the fog mask",
             "fog_cell": c["name"],
             "source": "NASA MODIS via GIBS (true colour and band 31) on ERA5; tools/research/fog_modis/fog_qmap.py",
             "period": f"{min(share)} to {max(share)}",
             "quantiles": [float(q) for q in QS], "cells": [c["name"]], "months": months})
         print(f"{c['name']}: valley {len(cols)} cells, winter fog days {100 * foggy:.1f}%, "
               f"July 1st pct share {months[6]['era5'][2]:.2f} -> {months[6]['station'][2]:.2f}")
+    ix["fog"] = fog
     if a.write:
         (ERA5 / "index.json").write_text(json.dumps(ix, separators=(",", ":")))
         print("written", ERA5 / "index.json")

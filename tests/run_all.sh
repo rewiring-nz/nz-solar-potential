@@ -52,7 +52,7 @@ run() {
 
 run "pure functions"        $PY tests/test_pure.py
 if command -v node >/dev/null 2>&1; then
-  for t in economics workings generation bill_tool low_solar_battery reference_cases wholesale; do
+  for t in economics workings generation bill_tool low_solar_battery low_solar_fog reference_cases wholesale; do
     run "$t (js)"           node tests/test_$t.mjs
   done
   run "map layer legend (js)" node tests/test_map_layers.js
