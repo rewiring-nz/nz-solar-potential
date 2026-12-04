@@ -525,6 +525,21 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Cashmere, Christchurch: building (4 Dec 2026).** Asked for to serve 9
+  Karitane Drive. `christchurch-city/christchurch/cashmere`, 3,632
+  buildings. Pinned to Somerfield's sources (Christchurch 2020-2021 survey
+  and point cloud, 2025 0.075 m photos); the planner's first choice was the
+  Canterbury 2020-2025 survey, whose surface holds none of the buildings, so
+  `tools/plan_sources.py` now counts the buildings a surface holds (90% or
+  it moves on). Fetch clean, audit `ok` at 100% on every source, 16 of 16
+  smoke roofs read. Reader-led build started on the build VM at 04:21 UTC
+  with `SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1` as Somerfield has;
+  no survey merge, as Somerfield's is not published. Left to do: 3D terrain
+  tiles, `check_region`, combine, gate, publish as v98, `site-config.js`
+  (`towns`: Cashmere at 172.6347, -43.5737; `priceRegionByArea`: 30, Orion),
+  `methodology.json`, live check of the address.
+- **The map links to the rate-a-roof page** ("Help check roofs" beside "How
+  this map is made", `main` b5a3b0a2).
 - **Steep roofs read from their section (4 Dec 2026, `SOLAR_PRISM_ROOF`,
   off; awaiting the owner's blind review).** Reported on 25 Stanley Street
   (#5371147): panels across the ridges of a steep sawtooth roof.
