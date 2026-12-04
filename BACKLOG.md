@@ -2933,9 +2933,30 @@ corner joins); missed joins; folds 1-4; final model on all labels; street.
   as computed (Wānaka with its shaded 9-10 am hours taken out), kWh/kWp on
   every v78 panel: Wānaka and Hāwea -9.4 to -9.9%, Cromwell and Bannockburn
   +2.4 to +3.1%, every other region unchanged.
+- **Fog-aware dark days from public data: MODIS fog + ERA5 (research, 4 Dec
+  2026; `tools/research/fog_modis/README.md`).** On a day NASA MODIS shows
+  white over the site on both overpasses (about 10:30 and 13:30), clearness
+  is capped at 0.25. Over May–July 2016–2025 at Cromwell, ERA5 + MODIS gives
+  24% dark days with a longest run of 11; the pyranometer reads 23% / 13 and
+  ERA5 alone 10% / 4. Lauder: 16% / 5 against 16% / 6. Queenstown comes out
+  too dark (17% against 11%), unexplained. ERA5, BARRA2 (BoM, 12 km, CC BY,
+  covers NZ) and Himawari via Open-Meteo all miss basin fog, with winter
+  correlation to Cromwell's sensor of 0.56–0.60; BARRA2 and Himawari do no
+  better than ERA5. Licences: ERA5, BARRA2 and NASA GIBS allow public derived
+  use. Himawari (JAXA: non-profit research only, no redistribution) and
+  PVOutput (republishing needs a paid Data Service) do not. Earth Sciences
+  NZ DataHub says derived "Outputs" need written consent, which may cover
+  the station quantile maps the map already ships (ask them). Next:
+  (1) find the Queenstown excess; (2) fetch one whole-NZ GIBS image per day
+  and layer for 2002–2025 (about 35,000 requests, under 13 h on the VM) and
+  keep each ERA5 cell's valley pixel blocks; (3) build each cell's month
+  quantile map from ERA5 against ERA5 + MODIS fog, the same `qmaps` format
+  `station_qmap.py` writes, so every NZ cell gets dark-day correction
+  without a station; (4) check it at the four Otago stations, then any
+  station outside Otago.
 - **NREL Himawari sunlight (optional).** The NSRDB Himawari files are public
-  on AWS (2015–2020); range reads of the Queenstown pixels may avoid needing
-  an API key. The only route to suburb-level cloud.
+  on AWS (2015–2020; CC BY 3.0 US), but Himawari's sunlight retrieval misses
+  basin fog (above), so it adds little over ERA5 for dark days.
 - **No-LiDAR towns** (Cromwell, Glenorchy): tell gables from hips with the
   roof-line model on the photo; pick pitch per building type; add Pisa
   Moorings (~450 outlines) if wanted. If these towns grow, retest photo-only
