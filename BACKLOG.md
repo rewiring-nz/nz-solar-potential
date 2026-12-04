@@ -544,6 +544,14 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   phone layout was checked at 375 px in the preview, the touch gestures
   only through synthetic events, not on a real phone. First real answers
   are in: 11 from one reader.
+  Third pass, same day: from 880 px wide the roof sits on the left, sized
+  to the window's height, with answers, comments and Next on the right (no
+  scrolling at 1280 x 720 or 1382 x 729); a phone gets a smaller picture
+  and the four answers in one row, Next on screen at 375 x 812. A click on
+  the picture opens a comment box at that spot (points carry `text`, the
+  kind chips are gone); the three lower answers ask for a click; the
+  general box stays as "Any other comments?". The owner confirmed the eight
+  example roofs and captions.
 - **Cashmere, Christchurch: building (4 Dec 2026).** Asked for to serve 9
   Karitane Drive. `christchurch-city/christchurch/cashmere`, 3,632
   buildings. Pinned to Somerfield's sources (Christchurch 2020-2021 survey
