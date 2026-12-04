@@ -194,6 +194,10 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   No GCS/cloud credentials are required for queue operation.
   GCS fleet tasks are not yet migrated. Recovery and locks:
   [pipeline reference](docs/data-maintainers/pipeline-reference.md#local-task-queue).
+- CI (`.github/workflows/tests.yml`) runs every `tests/test_*` file;
+  `tests/test_ci_coverage.py` fails on one it leaves out unless
+  `NOT_IN_CI` in that file gives the reason (only `test_golden.py`, which
+  needs the built synthetic region).
 - `bash tests/run_all.sh`: all local checks (Python, economics, deprecated
   APIs, diagram, synthetic region in `tests/synthetic`). Add
   targeted tests under `tests/` when changing algorithms or data contracts.
