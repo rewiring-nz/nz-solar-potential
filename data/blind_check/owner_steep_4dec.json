@@ -1,0 +1,287 @@
+{
+ "roofs_answered": 24,
+ "roofs_in_key": 24,
+ "tally": {
+  "outline": {
+   "section": 8,
+   "same": 8,
+   "live": 5,
+   "unsure": 3
+  },
+  "lines": {
+   "section": 9,
+   "same": 7,
+   "live": 5,
+   "unsure": 3
+  },
+  "obstructions": {
+   "section": 10,
+   "same": 6,
+   "live": 5,
+   "unsure": 3
+  },
+  "panels": {
+   "section": 9,
+   "live": 6,
+   "same": 6,
+   "unsure": 3
+  }
+ },
+ "mean_score": {},
+ "faults": {},
+ "ratings": {},
+ "point_kinds": {},
+ "agent_agreement": {
+  "outline": {
+   "agreed": 12,
+   "of": 21
+  },
+  "lines": {
+   "agreed": 13,
+   "of": 21
+  },
+  "obstructions": {
+   "agreed": 12,
+   "of": 21
+  },
+  "panels": {
+   "agreed": 12,
+   "of": 21
+  }
+ },
+ "picks": [
+  {
+   "key": "r01",
+   "id": 4720225,
+   "outline": "unsure",
+   "lines": "unsure",
+   "obstructions": "unsure",
+   "panels": "unsure",
+   "note": "This building is behind a big tree",
+   "mine": "same"
+  },
+  {
+   "key": "r02",
+   "id": 4720050,
+   "outline": "unsure",
+   "lines": "unsure",
+   "obstructions": "unsure",
+   "panels": "unsure",
+   "note": "This building is behind lots of trees",
+   "mine": "section"
+  },
+  {
+   "key": "r03",
+   "id": 4744437,
+   "outline": "section",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "mine": "same"
+  },
+  {
+   "key": "r04",
+   "id": 3491169,
+   "outline": "live",
+   "lines": "live",
+   "obstructions": "live",
+   "panels": "live",
+   "mine": "live"
+  },
+  {
+   "key": "r05",
+   "id": 3527628,
+   "outline": "same",
+   "lines": "same",
+   "obstructions": "same",
+   "panels": "same",
+   "note": "Both bad",
+   "mine": "same"
+  },
+  {
+   "key": "r06",
+   "id": 3490621,
+   "outline": "live",
+   "lines": "live",
+   "obstructions": "live",
+   "panels": "live",
+   "note": "Both not great, but A much better\n",
+   "mine": "same"
+  },
+  {
+   "key": "r07",
+   "id": 4738204,
+   "outline": "same",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "note": "Both outlines bad",
+   "mine": "section"
+  },
+  {
+   "key": "r08",
+   "id": 2102451,
+   "outline": "same",
+   "lines": "same",
+   "obstructions": "same",
+   "panels": "same",
+   "note": "Both terrible not even close",
+   "mine": "same"
+  },
+  {
+   "key": "r09",
+   "id": 2098633,
+   "outline": "live",
+   "lines": "live",
+   "obstructions": "live",
+   "panels": "live",
+   "mine": "same"
+  },
+  {
+   "key": "r10",
+   "id": 2101450,
+   "outline": "section",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "mine": "section"
+  },
+  {
+   "key": "r11",
+   "id": 5371068,
+   "outline": "section",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "note": "Both terrible and not aligned with actual roof",
+   "mine": "section"
+  },
+  {
+   "key": "r12",
+   "id": 4730430,
+   "outline": "same",
+   "lines": "same",
+   "obstructions": "same",
+   "panels": "same",
+   "note": "Both terrible and not the real roof underneath, not even close",
+   "mine": "live"
+  },
+  {
+   "key": "r13",
+   "id": 4746982,
+   "outline": "unsure",
+   "lines": "unsure",
+   "obstructions": "unsure",
+   "panels": "unsure",
+   "note": "There is no building here on either",
+   "mine": "same"
+  },
+  {
+   "key": "r14",
+   "id": 4725277,
+   "outline": "same",
+   "lines": "same",
+   "obstructions": "same",
+   "panels": "same",
+   "note": "About the same, neither very good, but better than terrible",
+   "mine": "same"
+  },
+  {
+   "key": "r15",
+   "id": 4725170,
+   "outline": "live",
+   "lines": "live",
+   "obstructions": "live",
+   "panels": "live",
+   "note": "Both good, A is near perfect",
+   "mine": "same"
+  },
+  {
+   "key": "r16",
+   "id": 4747201,
+   "outline": "same",
+   "lines": "same",
+   "obstructions": "same",
+   "panels": "same",
+   "note": "Both similar, missing a clear obstruction, and middle roof line is not aligned with the ridge in photo underneath",
+   "mine": "same"
+  },
+  {
+   "key": "r17",
+   "id": 4741463,
+   "panels": "live",
+   "obstructions": "section",
+   "lines": "same",
+   "outline": "same",
+   "mine": "same"
+  },
+  {
+   "key": "r18",
+   "id": 4743400,
+   "outline": "section",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "mine": "same"
+  },
+  {
+   "key": "r19",
+   "id": 4724055,
+   "outline": "section",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "note": "A completely misses the roof shape, B much better",
+   "mine": "section"
+  },
+  {
+   "key": "r20",
+   "id": 5374106,
+   "outline": "section",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "mine": "section"
+  },
+  {
+   "key": "r21",
+   "id": 4723837,
+   "outline": "section",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "note": "Both not great",
+   "mine": "same"
+  },
+  {
+   "key": "r22",
+   "id": 4747921,
+   "outline": "live",
+   "lines": "live",
+   "obstructions": "live",
+   "panels": "live",
+   "note": "Both missing a lot of the actual roof, maybe a wrong building outline is having too much influence? Unless it's two properties in one. Very easy two sided roof shape being interpretted wrong. ",
+   "mine": "live"
+  },
+  {
+   "key": "r23",
+   "id": 4737822,
+   "outline": "same",
+   "lines": "same",
+   "obstructions": "same",
+   "panels": "same",
+   "note": "Both very bad",
+   "mine": "section"
+  },
+  {
+   "key": "r24",
+   "id": 4732075,
+   "outline": "section",
+   "lines": "section",
+   "obstructions": "section",
+   "panels": "section",
+   "note": "A is much better, though still some panels being placed over empty area",
+   "mine": "section"
+  }
+ ]
+}

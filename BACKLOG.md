@@ -559,9 +559,27 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     the 324, live beside section: `data/review/steep_4dec/sample_24.jpg`.
     The agent's calls before review: section better on 8, live on 3, the
     same on 13 (`data/review/steep_4dec/pairs.json`).
-  - *Blind review sent.* https://claude.ai/artifact/BsgtUAY7J8SoivT6d52h8s
-    (key `data/blind_check/answer_key_steep_4dec.json`). Nothing is built
-    into a region or published until it is answered.
+  - *Owner's blind review, 24 homes (4 Dec 2026): not good enough to
+    ship.* Roof lines: section better on 9, live on 5, the same on 7, 3 he
+    could not judge (trees; no building). Panels 9, 6, 6. Outline 8, 5, 8.
+    (`data/blind_check/owner_steep_4dec.json`; the agent's own calls agreed
+    on 13 of 21 for lines.) Five roofs worse is a regression rate of one in
+    four, and on 9 of the 21 he called both drawings bad or terrible: steep
+    roofs are poor under either reading. The share of returns explained
+    does not separate his picks: the five where live won have the section
+    at 0.90 to 0.98 (#3491169, #3490621, #2098633, #4725170, #4747921).
+    Three of those five are plain two-face gables where both readings have
+    two faces, so the difference is where the lines and outline sit, not
+    how many there are. His notes point at two things to test next:
+    (1) "middle roof line is not aligned with the ridge in photo
+    underneath": the section's ridge is where the LiDAR has it, and on a
+    steep roof the photo shows the ridge leaning away from the eaves by the
+    photo's lean times the ridge's height, so a true line can look wrong on
+    the photo the map draws on. Measure the lean per line height before
+    judging these as wrong. (2) "a wrong building outline is having too
+    much influence": the section cuts its faces from the surveyed outline
+    as it lies, with no slide onto the returns. The switch stays off and
+    nothing is built with it.
   - *Not covered.* Steep roofs that are not one prism: L-shaped and
     multi-wing roofs (#5371144, next door to Stanley Street: best direction
     explains 53%; #4741366 Kelvin Heights 79%). Next: read each wing's own
