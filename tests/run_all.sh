@@ -71,6 +71,7 @@ run "cloud profiles"        $PY tests/test_cloud_profiles.py
 run "cloud preview publishing" $PY tests/test_publish_preview.py
 run "version pruning keeps milestones" $PY tests/test_publish_prune.py
 run "static documentation"  $PY tests/test_render_docs.py
+run "site password gate"    $PY -m unittest tests.test_site_gate
 run "canonical map links"   $PY tests/test_canonical_map_links.py
 run "ridge snap"            $PY tests/test_ridge_snap.py
 run "terrain ground"        $PY tests/test_terrain_ground.py

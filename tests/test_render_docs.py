@@ -137,6 +137,9 @@ class DocumentationTests(unittest.TestCase):
                  "how-a-roof-estimate-is-made.html").is_file())
             self.assertFalse((output / "method.html").exists())
             self.assertTrue((output / ".nojekyll").is_file())
+            self.assertIn("Disallow: /", (output / "robots.txt").read_text())
+            for page in output.rglob("*.html"):
+                self.assertIn('content="noindex', page.read_text(), page)
             self.assertFalse((output / ".env").exists())
             self.assertFalse((output / "source.py").exists())
             self.assertFalse((output / "docs" / "index.md").exists())

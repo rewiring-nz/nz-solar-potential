@@ -665,6 +665,14 @@ figure for the same thing. Code enforces this:
 - Published data is a version folder in the tiles bucket; the site on
   GitHub Pages reads it through `site-config.js` (`dataBase`,
   `dataVersion`).
+- **The published site is behind a shared password** (`tools/site_gate.py`,
+  added by `tools/build_static_site.py` to every built HTML page with a
+  noindex tag and a `robots.txt` that disallows all). A page without the
+  password stops before its own scripts run; a correct one is remembered in
+  that browser's localStorage. No accounts. It keeps out casual visitors and
+  search engines only: the repository and tile bucket are public. Change the
+  password with `python tools/site_gate.py --set-password`; an empty
+  `PASSWORD_SHA256` removes the gate. Local previews are not gated.
 
 ### Geometry, sunlight and front end
 - Roof precedence: hand-drawn markup > photo reading > selected faces >

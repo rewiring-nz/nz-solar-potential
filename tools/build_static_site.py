@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 from tools.site_assets import FRONTEND_FILES
 from tools.render_docs import _safe_file, render_docs
+from tools.site_gate import gate_site
 
 
 def build_site(root: Path = ROOT) -> Path:
@@ -39,6 +40,8 @@ def build_site(root: Path = ROOT) -> Path:
     (output / ".nojekyll").write_text("", encoding="utf-8")
     # The Status tab (methodology.js) shows which commit of the code is live.
     (output / "site_version.json").write_text(json.dumps(site_version(root)), encoding="utf-8")
+    # Shared-password gate and noindex on every page (tools/site_gate.py).
+    gate_site(output)
     return output
 
 
