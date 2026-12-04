@@ -116,15 +116,29 @@ def rerank_area(name):
         # first). This file runs after the fitter and overwrites its ranks,
         # so the fix must live here too or it silently un-happens: #4751009
         # shipped with its 598 kWh/panel array ranked BELOW its 355 one.
+        # ...and one array's faces that face different ways rank apart, as in
+        # panel_fitting._order_by_array (ORDER_BY_ORIENTATION): 5 Panorama
+        # Place's sunny north four were averaged with 34 panels on a
+        # south-falling strip they touched and filled after the south slope.
+        from src.panel_fitting import _orientation_groups
+        _probe = [{"_pf": pf, "array_id": pf["properties"].get("array_id", 0),
+                   "facet_slope_deg": pf["properties"].get("plane_slope_deg"),
+                   "facet_aspect_deg": pf["properties"].get("plane_aspect_deg")} for pf in rest]
+        _lab = _orientation_groups(_probe)
+        way = {id(d["_pf"]): _lab[id(d)] for d in _probe}
+        gkey = lambda pf: (pf["properties"].get("array_id", 0), way.get(id(pf), 0))
+        ogroups = {}
+        for pf in rest:
+            ogroups.setdefault(gkey(pf), []).append(pf)
         yield_of = {}
-        for aid, g in groups.items():
-            yield_of[aid] = (sum(pf["properties"].get("ac_kwh_year") or 0
-                                 for pf in g) / len(g))
+        for gk, g in ogroups.items():
+            yield_of[gk] = (sum(pf["properties"].get("ac_kwh_year") or 0
+                                for pf in g) / len(g))
         for pf in pocket:
-            aid = pf["properties"]["array_id"]
-            if aid not in yield_of:
-                g = [q for q in pocket if q["properties"]["array_id"] == aid]
-                yield_of[aid] = sum(q["properties"].get("ac_kwh_year") or 0 for q in g) / len(g)
+            gk = gkey(pf)
+            if gk not in yield_of:
+                g = [q for q in pocket if gkey(q) == gk]
+                yield_of[gk] = sum(q["properties"].get("ac_kwh_year") or 0 for q in g) / len(g)
         # fill_order breaks fill_rank ties. fill_rank is a banded percentile,
         # so several panels share one, and a tie fell back to their order in
         # the FILE -- which meant re-ranking an already-ranked layout (every
@@ -141,7 +155,7 @@ def rerank_area(name):
         inarr = {}
         if os.environ.get("SOLAR_RERANK_ROWS", "1") != "0":
             from src.panel_fitting import _block_order
-            for aid, g in groups.items():
+            for _gk, g in ogroups.items():
                 if len(g) < 2:
                     continue
                 try:
@@ -155,8 +169,8 @@ def rerank_area(name):
                         inarr[d["_id"]] = k
                 except Exception:
                     pass
-        key = lambda pf: (-yield_of.get(pf["properties"].get("array_id", 0), 0),
-                          pf["properties"].get("array_id", 0),
+        key = lambda pf: (-yield_of.get(gkey(pf), 0),
+                          gkey(pf),
                           inarr.get(id(pf), pf["properties"].get("fill_rank", 100)),
                           pf["properties"].get("fill_rank", 100),
                           pf["properties"].get("fill_order", 0))

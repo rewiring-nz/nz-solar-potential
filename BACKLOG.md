@@ -367,14 +367,26 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     have holes.
   - 36 Stanley St `4735292` and 32 Suburb St `4740721`, drawing off the
     photo: see Imagery, "Weak but self-consistent lean".
-  - 5 Panorama Pl `4740514`: roof lines wrong, and Auto's 28 panels sit on
-    the south slope with the north slope bare. Not yet traced: check whether
-    the north slope is read as one face with the wrong aspect (then
-    `away_from_sun` tags it shady) before touching the fill order.
-  - 24 Panorama Tce `4740515` (frankton_arm_lake): a lone panel on the shady
-    face inside Auto's 28. `assign_fill_ranks` orders the shady side by
-    array, but a one-panel array still enters before the main band ends.
-  - 22 Earnslaw Tce `4740970` (frankton_arm_lake): roof lines wrong.
+  - 5 Panorama Pl `4740512` (first logged as 4740514, which shares the
+    address), panels on the south slope first: FIXED in code, needs a rerank
+    of pilot. The north slope's 4 panels (1,424 kWh/m2) touched 34 on a
+    south-falling strip across a valley, so they were one array averaging
+    441 kWh a panel, ranked after the south slope's 492. Fill order now
+    ranks one array's faces that face different ways apart
+    (`ORDER_BY_ORIENTATION` in `panel_fitting` and `rerank_layouts`). On the
+    local pilot layouts the first 28 change on 17 of 515 roofs, 15 gaining
+    yield; this roof's first 28 go from 14,306 to 14,736 kWh a year.
+  - 24 Panorama Tce `4740515` (frankton_arm_lake), lone panel: FIXED in the
+    page. The two sunny faces hold 27 panels, and the household cap took
+    the 28th from the shady array. The cap now stops before a run of fewer
+    than 4 panels that starts a block (`home_cut.js`); this cut left a 1-3
+    panel scrap on 1,654 of 8,834 roofs over 28 panels.
+  - Roof lines, 5 Panorama Pl and 22 Earnslaw Tce `4740970`: both drawn
+    from the student (photo) reading. 22 Earnslaw is under trees: the
+    student and SAM readings are both wrong and the LiDAR is cluttered.
+    On 5 Panorama the point reading draws the valley under the top strip
+    that the built faces lack. Reading errors, not a stage bug; see Roof
+    lines.
 - **Finding bad layouts automatically: not solved.** `tools/layout_faults.py`
   measures each served roof against LINZ's open LiDAR (panels off their
   array's plane, over open air, faces that misfit the surface) and for
@@ -2880,8 +2892,8 @@ corner joins); missed joins; folds 1-4; final model on all labels; street.
   within `SECOND_LOOK_MAX_M` of the neighbours" passes 103 of pilot's 215 weak
   roofs and moves 20 by more than 0.5 m. The agent's blind calls on a
   render sheet of those 20 chose the new shift on 4 of 10 decided: not
-  evidence for it. Needs the owner's blind verdicts (sheet and key in the
-  4 Dec chat). Separately, 36 Stanley St's layout faces sit (0.6, -0.7) m
+  evidence for it. Needs the owner's blind verdicts (sheet
+  `docs/review/lean_blind_4dec.jpg`, key `data/blind_check/lean_4dec_key.json`). Separately, 36 Stanley St's layout faces sit (0.6, -0.7) m
   from its LINZ outline in the LiDAR frame, while `outline_fit` records a
   (-1.0, -0.5) slide: find which stage moves them before judging the lean.
   32 Suburb St's lean is trusted (0.9, -1.0 at 6.0) and sits on the photo
