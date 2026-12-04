@@ -122,6 +122,21 @@ def test_the_cache_key_follows_outline_and_lean():
     assert k != dm.input_key(ROOF.buffer(0.5), [0.5, -0.2, 6.0])
 
 
+def test_a_building_gone_in_the_newer_survey_is_withheld_unless_drawn(tmp_path=None):
+    import json, tempfile
+    from pathlib import Path
+    from src import demolished
+    d = Path(tempfile.mkdtemp())
+    (d / "surface_merge.json").write_text(json.dumps({"changed": [1, 2, 3], "gone": [2, 3]}))
+    keep = demolished.drawn_ids
+    try:
+        demolished.drawn_ids = lambda: {3}
+        assert demolished.survey_gone({"dir": d}) == {2}
+        assert demolished.survey_gone({"dir": d / "none"}) == set()
+    finally:
+        demolished.drawn_ids = keep
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

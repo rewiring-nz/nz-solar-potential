@@ -62,6 +62,18 @@ ROUGH_MAX_M = 0.8      # newer surface this close to one plane: a roof, not tree
 MIN_AREA_M2 = 40.0     # smaller outlines (sheds, garages) lose more than they gain
 PASTE_PAD_M = 2.0      # newer surface pasted this far past the outline (eaves, walls)
 WITHHOLD_PAD_M = 1.0   # older returns withheld this far past the outline
+# A changed building that dropped and now stands under GONE_MAX_M above the
+# ground around it has been taken down: src/demolished.py withholds it. The
+# ground is the GROUND_PCT-th percentile of the newer surface in a ring
+# GROUND_RING_M outside the outline, the low side of a sloping site, so the
+# height errs high and a standing building is not taken for a gone one.
+# Cashmere, Christchurch (4 Dec 2026): of 41 changed buildings 16 stood under
+# 1.5 m (15 of them under 0.5 m) and the next lowest at 1.7 m; every one
+# stood 1.8 m or more in the older survey. The photo shows bare ground at the
+# ones rendered, and both builds had laid panels on it.
+GONE_MAX_M = 1.5
+GROUND_RING_M = (2.0, 6.0)
+GROUND_PCT = 10
 
 
 def building_changes(outlines, older, newer):
@@ -104,6 +116,32 @@ def _roughness(surface, ok):
     return float(np.median(np.abs(z - A @ coef)))
 
 
+def height_above_ground(inside, ring):
+    """Height (m) of a building over the ground around it: the median of the
+    surface inside its outline less the low ground in the ring outside."""
+    inside, ring = np.asarray(inside, float), np.asarray(ring, float)
+    inside, ring = inside[np.isfinite(inside)], ring[np.isfinite(ring)]
+    if len(inside) < 10 or len(ring) < 10:
+        return None
+    return float(np.median(inside) - np.percentile(ring, GROUND_PCT))
+
+
+def is_gone(median_offset, height):
+    """A changed building that dropped and no longer stands above the ground."""
+    return median_offset < -CHANGED_M and height is not None and height < GONE_MAX_M
+
+
+def _standing_height(newer, geom):
+    from rasterio.mask import mask
+    try:
+        a, _ = mask(newer, [geom], crop=True, filled=False)
+        ring = geom.buffer(GROUND_RING_M[1]).difference(geom.buffer(GROUND_RING_M[0]))
+        b, _ = mask(newer, [ring], crop=True, filled=False)
+    except ValueError:
+        return None
+    return height_above_ground(a.compressed(), b.compressed())
+
+
 def is_changed(share, rough):
     return share > CHANGED_SHARE and rough <= ROUGH_MAX_M
 
@@ -141,12 +179,15 @@ def merge(region, dry=False):
     with rasterio.open(older_path) as older, rasterio.open(newer_path) as newer:
         rows, offset = building_changes(outlines, older, newer)
     changed = [(bid, geom, med, share) for bid, geom, med, share, rough in rows if is_changed(share, rough)]
+    with rasterio.open(newer_path) as newer:
+        gone = sorted(int(bid) for bid, geom, med, _ in changed if is_gone(med, _standing_height(newer, geom)))
     print(f"[{region}] {len(rows)} buildings compared, surveys {offset:+.2f} m apart, "
           f"{len(changed)} changed ({100 * len(changed) / max(1, len(rows)):.1f}%): "
           f"{sum(1 for r in changed if r[2] > CHANGED_M)} higher, "
-          f"{sum(1 for r in changed if r[2] < -CHANGED_M)} lower")
+          f"{sum(1 for r in changed if r[2] < -CHANGED_M)} lower, "
+          f"{len(gone)} gone (under {GONE_MAX_M} m above the ground)")
     if dry:
-        return {"compared": len(rows), "changed": len(changed), "offset_m": offset}
+        return {"compared": len(rows), "changed": len(changed), "gone": len(gone), "offset_m": offset}
 
     # The newer surface, brought to the older survey's level, over each changed building.
     shutil.copy2(older_path, paths["dsm"])
@@ -175,7 +216,9 @@ def merge(region, dry=False):
     record = {"region": region, "newer_dsm_s3": source, "offset_m": round(offset, 3),
               "rule": (f"outline of {MIN_AREA_M2:.0f} m2 or more, more than {CHANGED_SHARE:.0%} of roof pixels over "
                        f"{CHANGED_M} m from the older surface, newer surface within {ROUGH_MAX_M} m of a plane"),
-              "compared": len(rows), "changed": sorted(int(r[0]) for r in changed)}
+              "compared": len(rows), "changed": sorted(int(r[0]) for r in changed),
+              # taken down since the older survey: withheld by src/demolished.py
+              "gone": gone}
     write_json_atomic(d / "surface_merge.json", record)
     return record
 

@@ -21,6 +21,25 @@ def _raster(path, array):
 
 
 class MergeSurfacesTests(unittest.TestCase):
+    def test_a_building_taken_down_is_gone_and_a_lowered_one_is_not(self):
+        ground = np.full(200, 20.0)
+        # flat ground where the building stood: gone
+        h = merge_surfaces.height_above_ground(np.full(80, 20.1), ground)
+        self.assertTrue(merge_surfaces.is_gone(-3.5, h))
+        # a storey taken off, a storey left: standing
+        h = merge_surfaces.height_above_ground(np.full(80, 23.0), ground)
+        self.assertFalse(merge_surfaces.is_gone(-3.0, h))
+        # low in the newer survey but not dropped (a deck or a pool cover): not this rule's
+        self.assertFalse(merge_surfaces.is_gone(0.2, 0.3))
+        # too little surface to measure
+        self.assertIsNone(merge_surfaces.height_above_ground(np.full(3, 20.0), ground))
+        self.assertFalse(merge_surfaces.is_gone(-3.0, None))
+
+    def test_the_ground_is_the_low_side_of_a_sloping_site(self):
+        ring = np.linspace(20.0, 26.0, 200)      # ground rises 6 m across the site
+        h = merge_surfaces.height_above_ground(np.full(80, 23.0), ring)
+        self.assertGreater(h, merge_surfaces.GONE_MAX_M)   # mid-slope ground errs high: kept
+
     def test_changed_building_is_found_after_the_survey_offset(self):
         import geopandas as gpd
         import rasterio
