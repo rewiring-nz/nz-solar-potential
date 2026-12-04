@@ -57,11 +57,28 @@ Run in the browser console on the page, in both themes:
 and [`tools/overflow_check.js`](../../tools/overflow_check.js). Look at it at
 375 px and 1400 px wide.
 
+## The map page
+
+`rooftop-solar.html` keeps its own class names, because its script switches
+them (`.active`, `.on`), and styles them from `ui.css` tokens in one block
+("Map controls on the design standard"); `bill_tool.js` does the same for
+the roof card's choices, with fallbacks for a page without `ui.css`.
+
+| Map control | Standard type |
+| --- | --- |
+| Heat Map / Panel Layout (`.toggle-btn`, desktop and phone), Average / Sunny day (`.curve-seg`), the card's choices (`.sx-seg`) | Segmented |
+| Layer switches in Advanced (`.corner-btn.active`, `aria-pressed`), building types (`.btype-chip`), report reasons (`.flag-chip`) | Chips |
+| Assumptions dialog (`.settings-tab`), chart lightbox (`.sx-bigtabs`) | Tabs |
+| Corner and Advanced buttons, search toggle, card actions (`.flag-btn`, `.sx-btn`, `.sx-explore`), edit-panels bar | Secondary button; the edit bar's current tool and Send are primary |
+| Collapse, "Totals for all buildings", "Building types", card close and share | Ghost |
+
+Left as they are, because their colour carries meaning rather than marking
+a choice: the green saving box and money pills, the heat-map, payback and
+facet legends, the slider fills, and the Sun simulation panel.
+
 ## Not yet on the standard
 
-The map's own controls in `rooftop-solar.html` (the dashboard, roof card,
-corner buttons, Heat Map / Panel Layout switch), `wholesale.html`,
-`pipeline.html` and the contributor tools (`mark_roofs.html`,
-`rate_roofs.html`, `ridge_tracer.html`) predate it and keep their own
-styles. Move each onto `ui.css` in its own change, judged on renders in
-both themes.
+`wholesale.html`, `pipeline.html` and the contributor tools
+(`mark_roofs.html`, `rate_roofs.html`, `ridge_tracer.html`) predate it and
+keep their own styles. Move each onto `ui.css` in its own change, judged on
+renders in both themes.
