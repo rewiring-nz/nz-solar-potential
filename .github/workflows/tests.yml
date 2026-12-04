@@ -48,7 +48,7 @@ jobs:
                    region_ids regional_staging repeat_roofs seam_fixes seam_steps \
                    surveys terrain_ground reports_to_issues \
                    publish_prune reading_shift_frame roof_benchmark score_review trim_keeps_holes \
-                   ci_coverage order_by_orientation; do
+                   ci_coverage order_by_orientation schedule_watchdog; do
             echo "::group::$t"
             python tests/test_$t.py || failed=1
             echo "::endgroup::"
@@ -59,7 +59,7 @@ jobs:
         run: |
           set +e
           failed=0
-          for t in workings generation economics bill_tool low_solar_battery low_solar_fog reference_cases wholesale; do
+          for t in workings generation economics bill_tool low_solar_battery low_solar_fog reference_cases wholesale site_checks; do
             echo "::group::$t (js)"
             node tests/test_$t.mjs || failed=1
             echo "::endgroup::"

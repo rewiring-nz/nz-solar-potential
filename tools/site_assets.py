@@ -27,5 +27,8 @@ FRONTEND_FILES = (
     # pages were 404 on the live site while they were missing from it (the
     # map's own link to rate_roofs.html included, 4 Dec 2026).
     "rate_roofs.html", "mark_roofs.html", "label_progress.json",
+    # every page's tab icon; without one each visit asked for /favicon.ico
+    # at the domain root and got a 404
+    "favicon.svg",
     *CLIMATE_FILES,
 )

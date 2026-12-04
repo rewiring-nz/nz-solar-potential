@@ -803,7 +803,21 @@ figure for the same thing. Code enforces this:
   `tools/money_check.js` (a roof's money pill equals its card's figure),
   `tools/card_check.js` (the open card at size 0, half and density 0: no
   clipped box, the yellow box's count equals the slider's, no "No layout"
-  on a roof with panels, no saving for 0 panels). None of these run in CI.
+  on a roof with panels, no saving for 0 panels).
+  `tools/site_checks.mjs` runs all six on the live site at desktop and phone
+  size, with the Resilience Analysis record, every request (a failed one
+  included) and every script error, and the other public pages; it drives
+  Chrome over the DevTools protocol, no npm packages. `--block PATTERN`
+  refuses matching requests to prove a check fails. The **Live site checks**
+  workflow runs it after each site deploy (once the new build is live),
+  daily and on request.
+- **Watchdog** (`tools/schedule_watchdog.py`, workflow `watchdog.yml`,
+  hourly and on every push to main): a scheduled workflow with no run since
+  it was due (grace 2 h for hourly schedules, 8 h otherwise), a scheduled
+  workflow whose newest run failed, `wholesale_prices.json` more than 45 days
+  old, or the live site 6 h behind main. Both monitors keep one open issue
+  each (labels `watchdog`, `site-check`, via `tools/ci_issue.sh`) while they
+  fail and close it when they pass.
 - The site is published from `tools/site_assets.FRONTEND_FILES` alone,
   including `climate/era5/*.json` (`CLIMATE_FILES`, the Resilience Analysis
   data `low_solar.js` fetches). `tests/test_site_assets.py` fails when a
