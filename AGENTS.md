@@ -1050,6 +1050,11 @@ leads (`roof_partition.selected_doc`, `register_imagery._reading_shifts`,
 `vision_roof.reading_path`, `build_keys.reading_hash`) all ask it. Not
 reviewed blind by the owner; not in `tools/reader_build.sh`.
 
+**A page is on the live site only if `tools/site_assets.py` lists it.** The
+"Publish static site" workflow replaces the whole-repository Pages build a few
+minutes after each push to `main`, so a page checked straight after a push
+can be gone ten minutes later: check after that workflow has finished.
+
 **Rate a roof.** `rate_roofs.html` is generated, not hand-edited:
 `tools/rate_game.py sample` and `render` run on the build VM (they read
 `data/out` and `data/regions`), `page` writes the file, and the pictures go to

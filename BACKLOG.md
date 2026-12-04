@@ -539,7 +539,11 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   (`towns`: Cashmere at 172.6347, -43.5737; `priceRegionByArea`: 30, Orion),
   `methodology.json`, live check of the address.
 - **The map links to the rate-a-roof page** ("Help check roofs" beside "How
-  this map is made", `main` b5a3b0a2).
+  this map is made", `main` b5a3b0a2). The page was a 404 for about an hour
+  after the link went in: the site is published from `tools/site_assets.py`
+  and neither `rate_roofs.html` nor `mark_roofs.html` was listed (the markup
+  tool had been a 404 too). Both are listed now, with a test, and return
+  200 after the publish workflow (`main` 3b8be392).
 - **Steep roofs read from their section (4 Dec 2026, `SOLAR_PRISM_ROOF`,
   off; awaiting the owner's blind review).** Reported on 25 Stanley Street
   (#5371147): panels across the ridges of a steep sawtooth roof.
