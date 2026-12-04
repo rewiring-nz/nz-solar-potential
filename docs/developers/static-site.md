@@ -57,6 +57,13 @@ It does not copy raw Markdown, local data, credentials, Python source, or
 the checkout history. Production map data remains at `site-config.js`'s
 configured data URL; no cloud operation is needed to render or build the site.
 
+In the built pages every local script and stylesheet link carries
+`?v=<content hash>` (`stamp_asset_links` in `tools/build_static_site.py`).
+GitHub Pages lets a browser keep each file for 10 minutes, so without the
+stamp a returning visitor could get a new page with an old script straight
+after a deploy. A file that did not change keeps its hash and its cached
+copy. The pages in git stay unstamped.
+
 ## Developer previews
 
 `tools/publish_preview.py` renders the same documentation source and includes
