@@ -15,6 +15,8 @@ SOLAR_LINE_READER=graph SOLAR_LINE_READER_MODEL=<model.pt> reads with the
 typed reader instead (src/line_reader.py): the map's display photo, the roof
 read twice, faces from joins and straight lines.
 SOLAR_LINE_READER_SURVEY_EDGE=1 hands it the surveyed outline as the edge.
+SOLAR_READ_LEAN=1 lays each roof's returns on the photo by the lean of its own
+point faces (register_imagery.read_shifts) instead of its drawing shift.
 SOLAR_PRISM_ROOF=1 reads a prism roof from the section of its returns instead,
 where that explains them better (src/prism_roof.py).
 """
@@ -37,6 +39,12 @@ GRAPH = os.environ.get("SOLAR_LINE_READER", "") == "graph"
 # of 99 against 34 with the reader's own edge); src/line_reader.py slides it
 # onto the reader's edge map (SOLAR_LINE_EDGE_FIT=1).
 SURVEY_EDGE = os.environ.get("SOLAR_LINE_READER_SURVEY_EDGE", "0") == "1"
+# The move that lays a roof's returns on the photo. Off: the roof's drawing
+# shift, which is empty for a region read before it was built. On: the lean
+# of the roof's own point faces in the photo (register_imagery.read_shifts,
+# with the measurement and the reason), the drawing shift where a roof has
+# no point faces.
+READ_LEAN = os.environ.get("SOLAR_READ_LEAN", "0") == "1"
 _W = {}
 
 
@@ -50,6 +58,9 @@ def _init(region):
     _W["tiles"] = ri._Tiles(p["dir"] / "display_tiles")
     _W["O"] = pr.outlines(region)
     _W["shift"] = ri.drawing_shifts(p["dir"])
+    if READ_LEAN:
+        # measured and written by main() before the workers start
+        _W["shift"] = {**_W["shift"], **ri.read_shifts(region)}
     _W["pc"] = PointCloudSource(max_cached_tiles=3)
 
 
@@ -118,6 +129,9 @@ def main():
     from src import point_roof as pr
     O = pr.outlines(a.region)
     ids = [b for b in (a.ids or sorted(O)) if b in O]
+    if READ_LEAN:
+        from src import register_imagery as ri
+        ri.read_shifts(a.region)
     from concurrent.futures import ProcessPoolExecutor
     with ProcessPoolExecutor(a.jobs, initializer=_init, initargs=(a.region,)) as ex:
         res = list(ex.map(_one, [(b, a.out) for b in ids], chunksize=4))

@@ -428,7 +428,7 @@ def _labelled_ids():
     return {int(b) for b, v in B.items() if v.get("faces") or v.get("lines") or v.get("obstructions")}
 
 
-def _point_leans(out, building_ids, tiles, reference=None):
+def _point_leans(out, building_ids, tiles, reference=None, lead_any=False):
     """Replace the shift of every roof built from the returns
     (src/point_roof.py) with the lean read off the map's own photo
     (src/photo_lean.py), in `out`. Returns how many.
@@ -486,7 +486,9 @@ def _point_leans(out, building_ids, tiles, reference=None):
         # a roof another reading leads (the reader's on a complex roof, a
         # fuller one where the point reading is thin: selected_doc) is not
         # built from these faces
-        if not drawn and (roof_partition.selected_doc(int(bid)) or {}).get("source") != "points":
+        # (lead_any: every roof with point faces is measured, whichever
+        # reading leads it -- the shift a reader reads with, read_shifts)
+        if not drawn and not lead_any and (roof_partition.selected_doc(int(bid)) or {}).get("source") != "points":
             continue
         try:
             doc = json.loads(f.read_text())
@@ -542,6 +544,54 @@ def _point_leans(out, building_ids, tiles, reference=None):
         print(f"  register_imagery: {replaced} leans replaced by their neighbours' median, "
               f"{dropped} at the search limit dropped", flush=True)
     return n
+
+
+READ_SHIFT_FILE = "read_shift.json"
+
+
+def read_shifts(region, jobs=1):
+    """{building_id: [dx, dy, sharpness]}: where each roof stands in the map's
+    photo, for the roof-line reader to read it there (tools/line_reader_faces.py,
+    SOLAR_READ_LEAN=1). Written once to data/regions/<r>/read_shift.json and
+    read from there afterwards.
+
+    WHY. The reader traces on the map's photo with the returns laid over it,
+    so the returns must first be moved to where the photo shows the roof. It
+    took that move from drawing_shifts(), which holds a lean only for roofs
+    BUILT from point faces. A region read before it was ever built has none
+    (and once read, its roofs are led by the reading and never get one): the
+    reader then lays unmoved returns over a leaning photo, and its lines are
+    stored off the surveyed roof by the lean. Cashmere, the first hillside
+    region read this way (v98): 2,207 of 3,298 roofs read with no shift,
+    where the lean of 49 sharp roofs in a sample of 148 is a median 0.66 m
+    (p90 1.32 m). The fitter then finds returns far below each face's plane
+    along one edge and keeps panels off a strip about a metre wide (edge
+    drops, obstruction_detection): 58 Rossmore Terrace's north face held one
+    row of 6 where two rows of 11 fit, 9 Karitane Drive's main face 23 where
+    32 fit.
+
+    THE RULE. Every roof with point faces is measured by the lean of its own
+    lines in the map's photo (_point_leans, with its neighbour rule for a
+    lean at the search limit or out of line), whichever reading leads it.
+    Roofs with hand-drawn markup and roofs without point faces are left out
+    and read with their drawing shift as before."""
+    paths = area_paths(region)
+    f = paths["dir"] / READ_SHIFT_FILE
+    if f.exists():
+        try:
+            return json.loads(f.read_text())
+        except ValueError:
+            pass
+    import geopandas as gpd
+    dd = paths["dir"] / "building_outlines_dedup.geojson"
+    gdf = gpd.read_file(dd if dd.exists() else paths["outlines"])
+    ids = [int(b) for b, g in zip(gdf["building_id"], gdf.geometry)
+           if g is not None and not g.is_empty and g.area >= MIN_AREA_M2]
+    out = {}
+    n = _point_leans(out, ids, _Tiles(paths["dir"] / "display_tiles"), lead_any=True)
+    write_json_atomic(f, out)
+    print(f"[{region}] read shifts: {n} of {len(ids)} roofs measured by the lean of their own lines", flush=True)
+    return out
 
 
 def _lean_pass(region, paths, out, reference=None):

@@ -174,6 +174,61 @@ def test_the_roof_alone_measures_the_roof_not_the_street():
     dx, dy, _ = ri.measure(ROOF, _reference(), _RoofOnly(2.0, -1.2), roof_only=True)
     assert abs(dx - 2.0) < 0.15 and abs(dy + 1.2) < 0.15, (dx, dy)
 
+def _lean_setup(tmp, source):
+    """One roof with point faces, led by `source`, whose lines lean 0.1 m per
+    m east at a mean height of 5 m."""
+    import json, src.point_roof as pr, src.photo_lean as pl, src.roof_partition as rp, src.outline_fit as of
+    (tmp / "77.json").write_text(json.dumps({"origin": [10.0, 20.0]}))
+    keep = (pr.POINT_FACES_DIR, pl.drawing_lean, rp.selected_doc, of._marked)
+    pr.POINT_FACES_DIR = tmp
+    pl.drawing_lean = lambda doc, img: (0.1, 0.0, 6.0, 5.0)
+    rp.selected_doc = lambda b: {"source": source}
+    of._marked = lambda: set()
+    def undo():
+        pr.POINT_FACES_DIR, pl.drawing_lean, rp.selected_doc, of._marked = keep
+    return undo
+
+
+def test_a_roof_led_by_a_reading_has_no_lean_of_its_own():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        undo = _lean_setup(Path(d), "student")
+        try:
+            out = {}
+            assert ri._point_leans(out, [77], _Display(0, 0)) == 0 and out == {}
+        finally:
+            undo()
+
+
+def test_the_readers_shift_measures_a_roof_whichever_reading_leads_it():
+    # the fault of the Cashmere read (v98): with no lean for a roof a reading
+    # leads, the reader laid unmoved returns on a leaning photo
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        undo = _lean_setup(Path(d), "student")
+        try:
+            out = {}
+            assert ri._point_leans(out, [77], _Display(0, 0), lead_any=True) == 1
+            assert out == {"77": [0.5, 0.0, 6.0]}, out
+        finally:
+            undo()
+
+
+def test_the_reader_is_handed_the_lean_only_with_the_switch():
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+    import importlib, os, line_reader_faces as L
+    keep = os.environ.get("SOLAR_READ_LEAN")
+    try:
+        os.environ.pop("SOLAR_READ_LEAN", None)
+        assert importlib.reload(L).READ_LEAN is False
+        os.environ["SOLAR_READ_LEAN"] = "1"
+        assert importlib.reload(L).READ_LEAN is True
+    finally:
+        os.environ.pop("SOLAR_READ_LEAN", None)
+        if keep is not None:
+            os.environ["SOLAR_READ_LEAN"] = keep
+        importlib.reload(L)
+
 
 if __name__ == "__main__":
     fails = 0
