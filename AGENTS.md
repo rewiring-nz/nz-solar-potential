@@ -815,7 +815,9 @@ figure for the same thing. Code enforces this:
   hourly and on every push to main): a scheduled workflow with no run since
   it was due (grace 2 h for hourly schedules, 8 h otherwise), a scheduled
   workflow whose newest run failed, `wholesale_prices.json` more than 45 days
-  old, or the live site 6 h behind main. Both monitors keep one open issue
+  old, or the live site 6 h behind main. It also starts the map reports job
+  (`reports-to-issues.yml`) on each run from main, because that job's
+  10-minute schedule never fired; a report is filed within the hour. Both monitors keep one open issue
   each (labels `watchdog`, `site-check`, via `tools/ci_issue.sh`) while they
   fail and close it when they pass.
 - The site is published from `tools/site_assets.FRONTEND_FILES` alone,

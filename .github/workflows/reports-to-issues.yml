@@ -7,6 +7,8 @@ name: File map reports as issues
 # map's How the map is made > Reported issues lists those issues.
 # Issues are opened with GITHUB_TOKEN; reading and moving the files uses the
 # github-builder service account, as the build workflow does.
+# GitHub had not fired the schedule once by 5 Dec 2026, so the watchdog
+# (watchdog.yml) also starts this job hourly and on every push to main.
 
 on:
   schedule:
