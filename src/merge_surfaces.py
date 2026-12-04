@@ -2,6 +2,7 @@
 
     python src/merge_surfaces.py <region> [--dry]
     python src/merge_surfaces.py <region> --undo     # inputs back to the older survey alone
+    python src/merge_surfaces.py <region> --gone-only   # record the buildings taken down, merge nothing
 
 THE RULE. A region whose newest LiDAR survey has no public point cloud builds
 from the newest survey that has one, and takes the newer survey's 1 m surface
@@ -38,6 +39,15 @@ roof reader needs them; the 1 m surface is one sample per square metre. So
 the older returns are the better source for a roof that has not changed, and
 the wrong source for one built or rebuilt since: they describe bare ground or
 another roof.
+
+GONE ONLY. --gone-only compares the surveys and records the buildings taken
+down (`gone`, withheld by src/demolished.py) but pastes no surface and
+withholds no returns: every standing building stays on the older survey.
+Cashmere, Christchurch (4 Dec 2026), merged in full: of the 25 changed
+buildings still standing, renders before and after were mixed, and two
+standing houses lost every panel (#2092186 41 -> 0, #2147028 13 -> 0). The
+16 gone were clear in both the measure and the photo. So Cashmere ships gone
+only until the standing ones are understood.
 
 INPUTS. data/regions/<region>/survey_pins.json names the newer surface as
 `newer_dsm_s3` (an open LINZ S3 collection folder). The older surface is kept
@@ -146,7 +156,7 @@ def is_changed(share, rough):
     return share > CHANGED_SHARE and rough <= ROUGH_MAX_M
 
 
-def merge(region, dry=False):
+def merge(region, dry=False, gone_only=False):
     import geopandas as gpd
     import rasterio
     from rasterio.features import geometry_mask
@@ -189,6 +199,19 @@ def merge(region, dry=False):
     if dry:
         return {"compared": len(rows), "changed": len(changed), "gone": len(gone), "offset_m": offset}
 
+    rule = (f"outline of {MIN_AREA_M2:.0f} m2 or more, more than {CHANGED_SHARE:.0%} of roof pixels over "
+            f"{CHANGED_M} m from the older surface, newer surface within {ROUGH_MAX_M} m of a plane")
+    if gone_only:
+        # nothing merged: the older surface and every return stay as they are
+        if kept.exists():
+            shutil.copy2(kept, paths["dsm"])
+        (SUPERSEDED_DIR / f"{file_slug(region)}.geojson").unlink(missing_ok=True)
+        record = {"region": region, "newer_dsm_s3": source, "offset_m": round(offset, 3), "rule": rule,
+                  "mode": "gone only", "compared": len(rows), "changed": [],
+                  "changed_not_merged": sorted(int(r[0]) for r in changed), "gone": gone}
+        write_json_atomic(d / "surface_merge.json", record)
+        return record
+
     # The newer surface, brought to the older survey's level, over each changed building.
     shutil.copy2(older_path, paths["dsm"])
     with rasterio.open(paths["dsm"], "r+") as out, rasterio.open(newer_path) as newer:
@@ -213,9 +236,7 @@ def merge(region, dry=False):
         {"type": "Feature", "properties": {"building_id": int(bid)},
          "geometry": mapping(geom.buffer(WITHHOLD_PAD_M))} for bid, geom, _, _ in changed]}
     write_json_atomic(SUPERSEDED_DIR / f"{file_slug(region)}.geojson", zones)
-    record = {"region": region, "newer_dsm_s3": source, "offset_m": round(offset, 3),
-              "rule": (f"outline of {MIN_AREA_M2:.0f} m2 or more, more than {CHANGED_SHARE:.0%} of roof pixels over "
-                       f"{CHANGED_M} m from the older surface, newer surface within {ROUGH_MAX_M} m of a plane"),
+    record = {"region": region, "newer_dsm_s3": source, "offset_m": round(offset, 3), "rule": rule,
               "compared": len(rows), "changed": sorted(int(r[0]) for r in changed),
               # taken down since the older survey: withheld by src/demolished.py
               "gone": gone}
@@ -259,4 +280,4 @@ if __name__ == "__main__":
         if "--undo" in sys.argv:
             undo(name)
         else:
-            merge(name, dry="--dry" in sys.argv)
+            merge(name, dry="--dry" in sys.argv, gone_only="--gone-only" in sys.argv)

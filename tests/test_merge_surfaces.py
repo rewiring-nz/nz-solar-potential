@@ -40,6 +40,21 @@ class MergeSurfacesTests(unittest.TestCase):
         h = merge_surfaces.height_above_ground(np.full(80, 23.0), ring)
         self.assertGreater(h, merge_surfaces.GONE_MAX_M)   # mid-slope ground errs high: kept
 
+    def test_height_above_ground_is_read_from_the_newer_surface(self):
+        import rasterio
+        from shapely.geometry import box
+        newer = np.full((100, 100), 10.0)
+        newer[10:22, 60:72] += 4.0               # a building stands here
+        with tempfile.TemporaryDirectory() as d:
+            _raster(Path(d) / "b.tif", newer)
+            with rasterio.open(Path(d) / "b.tif") as b:
+                standing = merge_surfaces._standing_height(b, box(1061, 1079, 1071, 1089))
+                cleared = merge_surfaces._standing_height(b, box(1010, 1060, 1020, 1070))
+        self.assertAlmostEqual(standing, 4.0, places=3)
+        self.assertAlmostEqual(cleared, 0.0, places=3)
+        self.assertFalse(merge_surfaces.is_gone(-4.0, standing))
+        self.assertTrue(merge_surfaces.is_gone(-4.0, cleared))
+
     def test_changed_building_is_found_after_the_survey_offset(self):
         import geopandas as gpd
         import rasterio
