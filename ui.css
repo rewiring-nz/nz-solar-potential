@@ -1,0 +1,144 @@
+/* The project's design standard: tokens and shared components.
+   Rules and the reasons for them: docs/developers/design-standard.md.
+
+   A page defines its palette (--ink, --ink-2, --ink-3, --line, --surface,
+   --surface-2, --accent) for both themes; this file adds the tokens every
+   page shares and the components built on them. The dark theme is the base
+   and html.light re-colours, as on rooftop-solar.html.
+
+   The one rule that most often went wrong: --accent is a text and line
+   colour. In the light theme it is a dark brown (#8a5d00) chosen to read
+   on white; filled behind dark text it measured 3.3:1 and was unreadable.
+   A selected or primary control is filled with the brand gradient and
+   carries --on-brand text (7.6:1 or better along the whole gradient) in
+   both themes. */
+:root {
+  /* brand: the map's own yellow-to-orange, as on the heat map switch and
+     the building-type boxes */
+  --brand-grad: linear-gradient(100deg, #ffe600 0%, #ffb800 50%, #ff8c00 100%);
+  --brand-mid: #ffb000;          /* a flat stand-in where a gradient cannot go */
+  --on-brand: #16181d;           /* text on the brand: 14:1 at #ffe600, 7.6:1 at #ff8c00 */
+
+  /* raised surfaces: a dialog card and the panels inside it */
+  --card: #1c1f26;
+  --card-2: #23272f;
+  --card-hover: #2a2f38;
+  --card-line: rgba(255,255,255,.1);
+
+  /* shape */
+  --r-sm: 8px;                   /* buttons, inputs, small cards */
+  --r-md: 12px;                  /* cards and panels */
+  --r-lg: 16px;                  /* dialogs */
+  --r-pill: 999px;               /* segmented controls, chips */
+
+  /* depth: two levels only */
+  --shadow-1: 0 1px 2px rgba(0,0,0,.25), 0 2px 8px rgba(0,0,0,.12);
+  --shadow-pop: 0 24px 70px rgba(0,0,0,.55);
+
+  /* focus: an orange ring outside a gap, visible on any ground */
+  --focus-ring: 0 0 0 2px var(--card), 0 0 0 4px #ff9f1a;
+
+  --ease: .15s ease;
+}
+html.light {
+  --card: #ffffff;
+  --card-2: #f5f6f8;
+  --card-hover: #eceef2;
+  --card-line: rgba(15,20,30,.12);
+  --shadow-1: 0 1px 2px rgba(15,20,30,.08), 0 2px 8px rgba(15,20,30,.06);
+  --shadow-pop: 0 24px 70px rgba(15,20,30,.28);
+}
+
+/* ---- Segmented control: one choice among a few views or filters --------
+   <div class="ui-seg" role="tablist"><button aria-selected="true">…</button>…</div>
+   Selected: the brand gradient, --on-brand text. Not selected: --ink-2 on
+   the track, --ink on hover. */
+.ui-seg { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px; border-radius: var(--r-pill);
+  background: var(--card-2); border: 1px solid var(--card-line); }
+.ui-seg > button { appearance: none; border: 0; background: none; color: var(--ink-2); font: inherit;
+  font-size: 13px; font-weight: 600; line-height: 1; padding: 8px 14px; border-radius: var(--r-pill);
+  cursor: pointer; white-space: nowrap; transition: background var(--ease), color var(--ease); }
+.ui-seg > button:hover { color: var(--ink); background: var(--card-hover); }
+.ui-seg > button[aria-selected="true"], .ui-seg > button[aria-pressed="true"] {
+  background: var(--brand-grad); color: var(--on-brand); box-shadow: var(--shadow-1); }
+
+/* ---- Filter chips: several optional filters, each on or off -------------
+   <button class="ui-chip" aria-pressed="true">Roofs</button> */
+.ui-chip { appearance: none; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--card-line);
+  background: var(--card); color: var(--ink-2); font: inherit; font-size: 12.5px; font-weight: 600;
+  padding: 5px 12px; border-radius: var(--r-pill); cursor: pointer; text-decoration: none;
+  transition: background var(--ease), color var(--ease), border-color var(--ease); }
+.ui-chip:hover { color: var(--ink); border-color: var(--ink-3); }
+.ui-chip[aria-pressed="true"] { background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+.ui-chip b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.ui-chip[aria-pressed="true"] b { color: var(--on-brand); }
+
+/* ---- Tabs: sections of one thing (a part's how / problems / developer) --
+   Underlined, never filled, so they do not compete with the segmented
+   control above them. Selected: --ink text and a 3px brand bar. */
+.ui-tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--card-line); overflow-x: auto; scrollbar-width: none; }
+.ui-tabs::-webkit-scrollbar { display: none; }
+.ui-tabs > button { appearance: none; position: relative; border: 0; background: none; color: var(--ink-2);
+  font: inherit; font-size: 13.5px; font-weight: 600; padding: 10px 12px 11px; cursor: pointer; white-space: nowrap;
+  transition: color var(--ease); }
+.ui-tabs > button:hover { color: var(--ink); }
+.ui-tabs > button[aria-selected="true"] { color: var(--ink); }
+.ui-tabs > button[aria-selected="true"]::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px;
+  height: 3px; border-radius: 3px 3px 0 0; background: var(--brand-grad); }
+.ui-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px;
+  border-radius: var(--r-pill); background: var(--card-hover); color: var(--ink-2); font-size: 11px; font-weight: 700;
+  font-variant-numeric: tabular-nums; box-sizing: border-box; }
+
+/* ---- Buttons ------------------------------------------------------------
+   .ui-btn            secondary: outline, for most actions
+   .ui-btn.primary    the one main action in a view: brand gradient
+   .ui-btn.ghost      quiet: text only, for next/previous and links-as-buttons
+   .ui-btn.sm         compact, inside lists */
+.ui-btn { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  border: 1px solid var(--card-line); background: var(--card); color: var(--ink); font: inherit; font-size: 13px;
+  font-weight: 600; line-height: 1.2; padding: 8px 14px; border-radius: var(--r-sm); cursor: pointer;
+  text-decoration: none; white-space: nowrap;
+  transition: background var(--ease), border-color var(--ease), color var(--ease); }
+.ui-btn:hover { background: var(--card-hover); border-color: var(--ink-3); }
+.ui-btn:disabled { opacity: .55; cursor: default; }
+.ui-btn.primary { background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+.ui-btn.primary:hover { filter: brightness(1.05); }
+.ui-btn.ghost { background: none; border-color: transparent; color: var(--ink-2); padding-left: 8px; padding-right: 8px; }
+.ui-btn.ghost:hover { color: var(--ink); background: var(--card-hover); }
+.ui-btn.sm { font-size: 12.5px; padding: 5px 10px; }
+
+/* ---- Cards --------------------------------------------------------------
+   .ui-card              a panel of content on the dialog
+   .ui-card.pick         a card that is itself a choice (a button)
+   .pick[aria-current]   the chosen card: a 2px brand ring, nothing else
+                         changes, so its text stays as readable as the rest */
+.ui-card { background: var(--card-2); border: 1px solid var(--card-line); border-radius: var(--r-md); }
+.ui-card.pick { appearance: none; position: relative; font: inherit; color: var(--ink); text-align: left; cursor: pointer;
+  transition: background var(--ease), border-color var(--ease), box-shadow var(--ease); }
+.ui-card.pick:hover { background: var(--card-hover); border-color: var(--ink-3); }
+.ui-card.pick[aria-current="true"], .ui-card.pick[aria-current="step"] {
+  background: linear-gradient(180deg, rgba(255,176,0,.12), rgba(255,176,0,0) 70%), var(--card);
+  border-color: transparent; box-shadow: var(--shadow-1); }
+.ui-card.pick[aria-current="true"]::before, .ui-card.pick[aria-current="step"]::before {
+  content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 2px; pointer-events: none;
+  background: var(--brand-grad);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude; }
+
+/* ---- Badges: a number in a circle (steps), on the brand when chosen ----- */
+.ui-badge { display: inline-grid; place-items: center; flex: none; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--card-hover); color: var(--ink); font-size: 12.5px; font-weight: 800;
+  font-variant-numeric: tabular-nums; }
+[aria-current="true"] > .ui-badge, [aria-current="step"] > .ui-badge,
+[aria-current="true"] .ui-badge, [aria-current="step"] .ui-badge { background: var(--brand-grad); color: var(--on-brand); }
+
+/* ---- Small type roles ---------------------------------------------------- */
+.ui-eyebrow { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+
+/* ---- Focus: keyboard only, the same ring on every control ---------------- */
+.ui-seg > button:focus-visible, .ui-chip:focus-visible, .ui-tabs > button:focus-visible,
+.ui-btn:focus-visible, .ui-card.pick:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-seg > button, .ui-chip, .ui-tabs > button, .ui-btn, .ui-card.pick { transition: none; }
+}

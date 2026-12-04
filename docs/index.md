@@ -45,6 +45,7 @@ Background and detail:
 | [Tooling and execution](developers/tooling-execution.md) | Trace commands across machines; compare build engines and the proposed common interface. |
 | [Static site and documentation](developers/static-site.md) | Render and publish the same documentation on GitHub Pages, local servers and developer previews. |
 | [Reviewer's guide](developers/reviewers-guide.md) | Check geometry rules, inspect changes and choose validation tools. |
+| [Design standard](developers/design-standard.md) | Build or restyle a page: brand colour, controls, cards, focus and both themes (`ui.css`). |
 
 ## Researchers
 

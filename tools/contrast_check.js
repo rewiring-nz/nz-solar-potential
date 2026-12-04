@@ -60,8 +60,17 @@
   };
   document.querySelectorAll("details").forEach(d => { d.open = true; });
   const root = document.documentElement, wasLight = root.classList.contains("light");
+  // Colours are read straight after the theme switch. A button with a colour
+  // transition still reports the other theme's colour then (the phone's Heat
+  // Map button read light-theme grey on the dark bar, 2.0:1, and never
+  // settled while the tab was in the background), so transitions are off
+  // while measuring.
+  const still = document.createElement("style");
+  still.textContent = "*, *::before, *::after { transition: none !important; }";
+  document.head.appendChild(still);
   root.classList.add("light"); const light = check();
   root.classList.remove("light"); const dark = check();
   root.classList.toggle("light", wasLight);
+  still.remove();
   return "LIGHT " + light.length + "\n" + light.join("\n") + "\n\nDARK " + dark.length + "\n" + dark.join("\n");
 })();

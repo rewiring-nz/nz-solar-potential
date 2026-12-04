@@ -33,6 +33,8 @@
 <script src="home_cut.js"></script>
 <link href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" rel="stylesheet">
 <link href="map_layers.css" rel="stylesheet">
+<link href="ui.css" rel="stylesheet">
+<link href="methodology.css" rel="stylesheet">
 <script>
   // LIGHT BY DEFAULT, dark on request (the corner switch); the choice is
   // remembered in this browser. Set before the page paints, so it never flashes.
@@ -372,182 +374,6 @@
     border-radius: 11px; padding: 3px 9px; font-size: 12px; font-variant-numeric: tabular-nums; }
   .live-badge b { color: #f5b82e; }
   .live-badge .ed { color: #7fd18e; margin-left: 6px; }
-  /* "How this map is made" (methodology.js draws methodology.json): steps
-     along the top, the step's parts on the left, three tabs for the chosen
-     part. One surface, no paging through documents. */
-  #methodology-lightbox { position: fixed; inset: 0; z-index: 4600; background: rgba(0,0,0,.6);
-    display: flex; align-items: flex-start; justify-content: center; padding: 24px 16px; overflow: auto; }
-  #methodology-lightbox[hidden] { display: none; }
-  .mth-card { width: min(1080px, 100%); background: #1c1f26; color: var(--ink); border: 1px solid rgba(255,255,255,.1);
-    border-radius: 16px; padding: 18px 22px 20px; box-shadow: 0 24px 70px rgba(0,0,0,.55); }
-  html.light .mth-card { background: #fff; border-color: rgba(15,20,30,.12); }
-  .mth-card a { color: var(--ink); }
-  .mth-card code { overflow-wrap: anywhere; font-size: 12px; }
-  .mth-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  /* the three views: How it's made, Status, Roadmap */
-  .mth-views { display: flex; gap: 6px; margin: 10px 0 14px; flex-wrap: wrap; }
-  .mth-view { background: rgba(255,255,255,.06); border: 1px solid var(--line); color: var(--ink-2); border-radius: 999px;
-    padding: 6px 14px; font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
-  .mth-view:hover { color: var(--ink); }
-  .mth-views .mth-view.on { background: var(--accent); border-color: var(--accent); color: #111; }
-  .mth-view:focus-visible, .mth-fl:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  html.light .mth-view { background: rgba(15,20,30,.04); }
-  .mth-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 16px; }
-  .mth-tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; display: grid; gap: 2px; min-width: 0; }
-  .mth-tl { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--ink-3); }
-  .mth-tv { font-size: 20px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .mth-ts { font-size: 12px; color: var(--ink-2); }
-  .mth-cols2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 8px 24px; }
-  .mth-cols2 > div { min-width: 0; }
-  .mth-num { text-align: right; font-variant-numeric: tabular-nums; }
-  .mth-measures td { vertical-align: top; }
-  .mth-measures .mth-v { font-weight: 700; white-space: nowrap; }
-  .mth-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
-  .mth-fl { background: none; border: 1px solid var(--line); color: var(--ink-2); border-radius: 999px; padding: 3px 10px;
-    font: inherit; font-size: 12px; cursor: pointer; }
-  .mth-fl.on { border-color: var(--accent); color: var(--ink); }
-  .mth-rg h4 { margin: 14px 0 8px; font-size: 14px; }
-  .mth-rl { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-  .mth-ri { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; font-size: 13.5px; line-height: 1.5; }
-  .mth-ri p { margin: 4px 0 6px; max-width: 720px; color: var(--ink-2); }
-  .mth-rh { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; }
-  .mth-rh h5 { margin: 0; font-size: 14px; flex: 1 1 260px; }
-  .mth-chip { font-size: 11px; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; color: var(--ink-2); }
-  .mth-rd { margin-top: 6px; font-size: 12.5px; }
-  .mth-rd summary { cursor: pointer; color: var(--ink-2); }
-  .mth-ev li { overflow-wrap: anywhere; }
-  .mth-howlink { margin-top: 8px; }
-  .mth-stale { color: #e0645f; font-weight: 600; }
-  .mth-head h2 { margin: 0; font-size: 20px; }
-  .mth-close { background: none; border: 0; color: var(--ink-2); font-size: 26px; line-height: 1; cursor: pointer; padding: 2px 8px; }
-  .mth-intro { color: var(--ink-2); font-size: 13.5px; line-height: 1.5; margin: 4px 0 14px; max-width: 760px; }
-  .mth-dim { color: var(--ink-3); }
-  /* the steps: numbered stops on one line */
-  .mth-flow { list-style: none; margin: 0; padding: 0; display: flex; gap: 0; position: relative; }
-  .mth-flow li { flex: 1 1 0; min-width: 0; position: relative; }
-  .mth-flow li + li::before { content: ""; position: absolute; top: 19px; left: -50%; right: 50%; height: 2px;
-    background: var(--line); z-index: 0; }
-  .mth-step { position: relative; z-index: 1; width: 100%; background: none; border: 0; color: var(--ink-2); cursor: pointer;
-    font: inherit; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 4px 2px; border-radius: 10px; }
-  .mth-step .mth-n { width: 30px; height: 30px; font-size: 13px; background: var(--surface-2); color: var(--ink);
-    border: 2px solid var(--line); box-sizing: border-box; }
-  .mth-step .mth-t { font-size: 12.5px; font-weight: 600; text-align: center; line-height: 1.25; }
-  .mth-step:hover .mth-n { border-color: var(--accent); }
-  .mth-step.on { color: var(--ink); }
-  .mth-step.on .mth-n { background: var(--accent); border-color: var(--accent); color: #111; }
-  html.light .mth-step.on .mth-n { color: #fff; }
-  .mth-step:focus-visible, .mth-it:focus-visible, .mth-tab:focus-visible, .mth-pg:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .mth-n { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
-    background: var(--accent); color: #111; font-weight: 800; font-size: 12px; }
-  .mth-sum { margin: 16px 0 12px; font-size: 14px; color: var(--ink-2); }
-  /* the parts of the step, and the chosen part */
-  .mth-main { display: grid; grid-template-columns: minmax(180px, 250px) 1fr; gap: 14px; align-items: start; }
-  .mth-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
-  .mth-it { width: 100%; text-align: left; background: none; border: 0; border-left: 3px solid transparent; color: var(--ink-2);
-    font: inherit; font-size: 13.5px; padding: 8px 10px; border-radius: 0 8px 8px 0; cursor: pointer;
-    display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-  .mth-it:hover { background: var(--surface-2); color: var(--ink); }
-  .mth-it.on { background: var(--surface-2); color: var(--ink); border-left-color: var(--accent); font-weight: 600; }
-  .mth-pane { background: var(--surface-2); border-radius: 12px; padding: 14px 16px 16px; min-width: 0; min-height: 260px; }
-  .mth-pane h3 { margin: 0 0 10px; font-size: 17px; }
-  .mth-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--line); margin-bottom: 12px; }
-  .mth-tab { background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; color: var(--ink-2);
-    font: inherit; font-size: 13px; font-weight: 600; padding: 6px 10px; cursor: pointer; }
-  .mth-tab:hover { color: var(--ink); }
-  .mth-tab.on { color: var(--ink); border-bottom-color: var(--accent); }
-  .mth-count { font-weight: 500; color: var(--ink-3); margin-left: 2px; }
-  .mth-count::before { content: "("; } .mth-count::after { content: ")"; }
-  .mth-why { margin: 14px 0 0; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
-  .mth-why b { display: block; color: var(--ink); font-size: 12px; margin-bottom: 2px; }
-  .mth-tabbody { font-size: 13.5px; line-height: 1.55; max-width: 720px; }
-  .mth-tabbody h5 { margin: 12px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-2); }
-  .mth-tabbody h5:first-child { margin-top: 0; }
-  .mth-lead { margin: 0; font-size: 14px; }
-  .mth-list { margin: 0; padding-left: 18px; }
-  .mth-list li + li { margin-top: 4px; }
-  .mth-hint { font-size: 12.5px; color: var(--ink-2); margin: 10px 0 0; }
-  .mth-chips { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
-  .mth-chips li { display: flex; gap: 6px; align-items: baseline; padding: 4px 10px; border-radius: 999px;
-    border: 1px solid var(--line); font-size: 12.5px; cursor: help; }
-  .mth-chips span { color: var(--ink-2); }
-  /* pictures: a threshold slider, a losses bar */
-  .mth-fig { margin: 14px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; }
-  .mth-fig figcaption { font-size: 12px; color: var(--ink-2); font-weight: 600; margin-bottom: 8px; }
-  .mth-fig { --mth-bad: rgba(232,93,74,.6); --mth-mid: rgba(245,184,46,.6); --mth-good: rgba(80,190,110,.6); }
-  .mth-verdict.bad { background: var(--mth-bad); } .mth-verdict.mid { background: var(--mth-mid); }
-  .mth-verdict.good { background: var(--mth-good); }
-  .mth-range { position: relative; margin: 4px 9px 0; }
-  .mth-cut { position: absolute; top: 2px; height: 14px; width: 0; border-left: 2px solid var(--ink); opacity: .6;
-    pointer-events: none; z-index: 1; }
-  .mth-range input { -webkit-appearance: none; appearance: none; display: block; width: calc(100% + 18px); margin: 0 -9px;
-    height: 18px; background: transparent; cursor: pointer; }
-  .mth-range input::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: var(--mth-track); }
-  .mth-range input::-moz-range-track { height: 8px; border-radius: 4px; background: var(--mth-track); }
-  .mth-range input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -5px; border-radius: 50%;
-    background: #fff; border: 2px solid var(--ink); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
-  .mth-range input::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 2px solid var(--ink); }
-  .mth-out { margin: 6px 0 0; font-size: 13.5px; }
-  .mth-verdict { display: inline-block; padding: 1px 8px; border-radius: 6px; color: var(--ink); font-weight: 600; margin-left: 4px; }
-  .mth-bar { display: flex; height: 22px; border-radius: 6px; overflow: hidden; }
-  .mth-seg.kept { background: rgba(80,190,110,.75); }
-  .mth-seg.l0 { background: rgba(232,93,74,.7); }
-  .mth-seg.l1 { background: rgba(245,184,46,.7); }
-  .mth-legend { list-style: none; padding: 0; margin: 8px 0 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; }
-  .mth-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
-  .mth-legend b { margin-right: 3px; }
-  /* where it fails */
-  .mth-cases { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-  .mth-case { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 10px;
-    border: 1px solid var(--line); border-radius: 8px; }
-  .mth-defect { display: block; }
-  .mth-meta { display: block; font-size: 12px; color: var(--ink-3); }
-  .mth-st.regressed { color: #ff9b85; }
-  html.light .mth-st.regressed { color: #b8301f; }
-  .mth-go { flex: none; background: none; color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
-    font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
-  .mth-go:hover { border-color: var(--accent); }
-  a.mth-go { text-decoration: none; }
-  .mth-acts { flex: none; display: flex; gap: 6px; }
-  .mth-st.open { color: var(--accent); }
-  .mth-labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
-  .mth-label { text-decoration: none; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 12.5px; }
-  .mth-label:hover { border-color: var(--accent); }
-  .mth-label b { margin-left: 4px; color: var(--accent); }
-  /* change it */
-  .mth-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 6px 16px; }
-  .mth-code { margin: 0; padding-left: 16px; }
-  .mth-code li + li { margin-top: 3px; }
-  .mth-sym { color: var(--ink-2); }
-  .mth-judge { margin-top: 12px; padding-top: 2px; border-top: 1px solid var(--line); }
-  .mth-judge ol { margin: 0; padding-left: 20px; }
-  .mth-judge pre { margin: 8px 0 0; padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,.25); font-size: 12px;
-    white-space: pre-wrap; overflow-wrap: anywhere; }
-  html.light .mth-judge pre { background: rgba(15,20,30,.05); }
-  .mth-pager { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; }
-  .mth-pg { background: none; border: 0; color: var(--ink-2); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 2px; }
-  .mth-pg:hover { color: var(--ink); }
-  .mth-facts { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 12px; table-layout: fixed; }
-  .mth-facts td, .mth-facts th { overflow-wrap: anywhere; text-align: left; padding: 4px 6px; border-top: 1px solid var(--line); vertical-align: top; }
-  .mth-facts thead th { color: var(--ink-2); font-weight: 600; border-top: 0; }
-  .mth-sources { margin-top: 14px; font-size: 12.5px; }
-  .mth-sources summary { cursor: pointer; color: var(--ink-2); font-weight: 600; }
-  .mth-scroll { overflow-x: auto; }
-  .mth-scroll .mth-facts { min-width: 560px; }
-  .mth-foot { font-size: 12px; color: var(--ink-3); margin: 10px 0 0; }
-  .mth-foot a { color: var(--ink-2); }
-  @media (max-width: 760px) {
-    .mth-card { padding: 14px; }
-    .mth-flow, .mth-items, .mth-tabs { overflow-x: auto; scrollbar-width: none; }
-    .mth-flow::-webkit-scrollbar, .mth-items::-webkit-scrollbar, .mth-tabs::-webkit-scrollbar { display: none; }
-    .mth-flow li { flex: 0 0 92px; }
-    .mth-main { grid-template-columns: 1fr; }
-    .mth-items { flex-direction: row; gap: 4px; }
-    .mth-tabs { flex-wrap: nowrap; }
-    .mth-tab { white-space: nowrap; }
-    .mth-it { white-space: nowrap; border-left: 0; border-bottom: 3px solid transparent; border-radius: 8px 8px 0 0; }
-    .mth-it.on { border-bottom-color: var(--accent); }
-    .mth-pane { padding: 12px; }
-  }
   /* The headline saving under the yellow box (bill_tool.js ctx.saveBox).
      White on a green deep enough for 4.5:1+ at both ends of the gradient,
      in both themes. */
@@ -657,6 +483,10 @@
     background: rgba(20,20,20,0.95); padding: 8px 10px; margin-top: 4px;
     border: 1px solid #555; border-radius: 6px; font-size: 12px; }
   #page-navigation a { color: #b9d8ff; }
+  /* the data-source note had no colour of its own: on the dark menu it took
+     the page ink, black on near-black (contrast 1.3:1, tools/contrast_check.js) */
+  #page-navigation #map-data-source { color: #c9ced6; }
+  html.light #page-navigation #map-data-source { color: var(--ink-2); }
   #page-navigation a:focus-visible, #page-navigation summary:focus-visible {
     outline: 2px solid var(--accent); outline-offset: 2px; }
   #bug-report-btn { color: #ffb3b3; }

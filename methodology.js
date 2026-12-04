@@ -23,9 +23,11 @@
 //   Reported issues  GitHub issues labelled "reported", read live: what people
 //                  sent from the map's report buttons, filed by
 //                  tools/reports_to_issues.py
-// How it's made is one surface: steps along the top, the step's parts down
-// the left, and for the chosen part five short tabs (how, why, try instead,
-// where it fails, change it). The place is kept in the address
+// How it's made is one surface: the steps as cards along the top, the chosen
+// step's parts as cards that show their opening sentence, and the chosen
+// part's detail under them in three tabs (how it works, known problems, for
+// developers). Styles: methodology.css on ui.css, the project's design
+// standard (docs/developers/design-standard.md). The place is kept in the address
 // (#how=<step>.<item>.<tab>, #status, #roadmap, #reported) so a link opens the
 // same view.
 (function () {
@@ -131,7 +133,7 @@
   function labelChip(l) {
     const n = issueCounts[l];
     const count = n === undefined || n === null ? "" : ` <b>${n}</b>`;
-    return `<a class="mth-label" data-label="${esc(l)}" href="${repoUrl(`issues?q=is%3Aopen+label%3A${encodeURIComponent(l)}`)}" ` +
+    return `<a class="mth-label ui-chip" data-label="${esc(l)}" href="${repoUrl(`issues?q=is%3Aopen+label%3A${encodeURIComponent(l)}`)}" ` +
       `target="_blank" rel="noopener">${esc(l)}${count}</a>`;
   }
   function tabFails(it) {
@@ -139,7 +141,7 @@
     const cases = f.cases.map(c =>
       `<li class="mth-case"><div><span class="mth-defect">${esc(clip(c.defect))}</span>` +
       `<span class="mth-meta">${esc(place(c.region))} · <span class="mth-st ${esc(c.status)}">${esc(STATUS[c.status] || c.status)}</span></span></div>` +
-      (window.solarOpenBuilding ? `<button type="button" class="mth-go" data-b="${c.id}">Show on map</button>` : "") + `</li>`).join("");
+      (window.solarOpenBuilding ? `<button type="button" class="mth-go ui-btn sm" data-b="${c.id}">Show on map</button>` : "") + `</li>`).join("");
     const more = f.cases_total > f.cases.length
       ? `<p class="mth-hint">${f.cases_total - f.cases.length} more in <a href="${fileUrl("data/roof_cases.json")}" target="_blank" rel="noopener"><code>data/roof_cases.json</code></a>, the register of every reported roof.</p>` : "";
     const known = (f.known || []).map(k => `<li>${esc(k)}</li>`).join("");
@@ -220,7 +222,7 @@
   let repoOpen;   // open issues and pull requests, from GitHub's public API
 
   function tile(label, value, sub, src) {
-    return `<div class="mth-tile" title="${esc(src)}"><span class="mth-tl">${esc(label)}</span>` +
+    return `<div class="mth-tile ui-card" title="${esc(src)}"><span class="mth-tl">${esc(label)}</span>` +
       `<b class="mth-tv">${value}</b><span class="mth-ts">${sub}</span></div>`;
   }
 
@@ -260,9 +262,9 @@
       (measures ? `<h5>How accurate it is</h5><div class="mth-scroll"><table class="mth-facts mth-measures"><thead><tr><th>Measure</th><th>Result</th><th>Measured</th><th>Source</th></tr></thead><tbody>${measures}</tbody></table></div>` +
         `<p class="mth-hint">Each result is quoted from the file shown; <code>tests/test_roadmap.py</code> fails if the file no longer says it.</p>` : "") +
       `<h5>Known problems</h5><p class="mth-labels">` +
-      `<a class="mth-label" href="${fileUrl("data/roof_cases.json")}" target="_blank" rel="noopener">reported roofs <b>${num(cases)}</b></a> ` +
-      `<a class="mth-label mth-repo" href="${repoUrl("issues")}" target="_blank" rel="noopener">${open}open issues and pull requests</a> ` +
-      `<a class="mth-label" href="#roadmap" data-view="roadmap">what is planned</a></p>`;
+      `<a class="mth-label ui-chip" href="${fileUrl("data/roof_cases.json")}" target="_blank" rel="noopener">reported roofs <b>${num(cases)}</b></a> ` +
+      `<a class="mth-label mth-repo ui-chip" href="${repoUrl("issues")}" target="_blank" rel="noopener">${open}open issues and pull requests</a> ` +
+      `<a class="mth-label ui-chip" href="#roadmap" data-view="roadmap">what is planned</a></p>`;
   }
 
   function loadRepoCount() {
@@ -309,8 +311,8 @@
       `<span class="mth-meta">${esc(kind)} · ${esc(day(x.created_at))}${where} · ` +
       `<span class="mth-st ${x.state === "open" ? "open" : "closed"}">${esc(st)}</span></span></div>` +
       `<span class="mth-acts">` +
-      (meta.building && window.solarOpenBuilding ? `<button type="button" class="mth-go" data-b="${+meta.building}">Show on map</button>` : "") +
-      `<a class="mth-go" href="${esc(x.html_url)}" target="_blank" rel="noopener">#${x.number}</a></span></li>`;
+      (meta.building && window.solarOpenBuilding ? `<button type="button" class="mth-go ui-btn sm" data-b="${+meta.building}">Show on map</button>` : "") +
+      `<a class="mth-go ui-btn sm" href="${esc(x.html_url)}" target="_blank" rel="noopener">#${x.number}</a></span></li>`;
   }
   function reportedHtml() {
     const all = repoUrl(`issues?q=${encodeURIComponent(REPORTED_Q)}`);
@@ -349,24 +351,24 @@
     const age = daysAgo(rm.reviewed);
     const filt = `<div class="mth-filter" role="group" aria-label="Show one area">` +
       [["", "All"], ...areas.map(a => [a, a])].map(([k, l]) =>
-        `<button type="button" class="mth-fl${k === rmArea ? " on" : ""}" data-area="${esc(k)}" aria-pressed="${k === rmArea}">${esc(l)}</button>`).join("") + `</div>`;
+        `<button type="button" class="mth-fl ui-chip${k === rmArea ? " on" : ""}" data-area="${esc(k)}" aria-pressed="${k === rmArea}">${esc(l)}</button>`).join("") + `</div>`;
     let n = 0;
     const groups = GROUPS.map(([st, label]) => {
       const items = rm.items.filter(x => x.status === st && (!rmArea || x.area === rmArea));
       if (!items.length) return "";
-      return `<section class="mth-rg"><h4>${label} <span class="mth-dim">${items.length}</span></h4><ol class="mth-rl">` +
+      return `<section class="mth-rg"><h4>${label} <span class="ui-count">${items.length}</span></h4><ol class="mth-rl">` +
         items.map(x => {
           n++;
           const ev = x.evidence.map(e => `<li>&ldquo;${esc(e.quote)}&rdquo; ${srcLink(e.file)}</li>`).join("");
           const files = x.refs.files.map(f => srcLink(f)).join(" ");
           const sw = x.refs.switches.map(w => `<code>${esc(w)}</code>`).join(" ");
           const hp = x.refs.how && howPart(x.refs.how);
-          return `<li class="mth-ri" id="rm-${esc(x.id)}"><div class="mth-rh"><h5>${esc(x.title)}</h5>` +
-            `<span class="mth-chip">${esc(x.area)}</span><span class="mth-chip">${esc(EFFORT[x.effort] || x.effort)}</span></div>` +
+          return `<li class="mth-ri ui-card" id="rm-${esc(x.id)}"><div class="mth-rh"><h5>${esc(x.title)}</h5>` +
+            `<span class="mth-tag">${esc(x.area)}</span><span class="mth-tag">${esc(EFFORT[x.effort] || x.effort)}</span></div>` +
             `<p>${esc(x.why)}</p><ul class="mth-list">${x.fix.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` +
             `<details class="mth-rd"><summary>Evidence and code</summary><ul class="mth-list mth-ev">${ev}</ul>` +
             `<p class="mth-code">${files}${sw ? ` <span class="mth-dim">switches</span> ${sw}` : ""}</p></details>` +
-            (hp ? `<button type="button" class="mth-pg mth-howlink" data-hs="${hp.s}" data-hi="${hp.i}">How it works now: ${esc(x.refs.how)} &rarr;</button>` : "") +
+            (hp ? `<button type="button" class="mth-pg mth-howlink ui-btn ghost sm" data-hs="${hp.s}" data-hi="${hp.i}">How it works now: ${esc(x.refs.how)} &rarr;</button>` : "") +
             `</li>`;
         }).join("") + `</ol></section>`;
     }).join("");
@@ -387,30 +389,31 @@
     const it = s.items[at.i];
     const k = `${at.s}.${at.i}`;
     const flow = steps.map((st, i) =>
-      `<li><button type="button" class="mth-step${i === at.s ? " on" : ""}" data-s="${i}" aria-current="${i === at.s ? "step" : "false"}">` +
-      `<span class="mth-n">${i + 1}</span>` +
-      `<span class="mth-t">${esc(st.title)}</span></button></li>`).join("");
+      `<li><button type="button" class="mth-step ui-card pick${i === at.s ? " on" : ""}" data-s="${i}" aria-current="${i === at.s ? "step" : "false"}">` +
+      `<span class="mth-step-top"><span class="ui-badge">${i + 1}</span><span class="mth-icon" aria-hidden="true">${esc(st.icon || "")}</span></span>` +
+      `<span class="mth-t">${esc(st.title)}</span><span class="mth-s">${esc(st.summary)}</span></button></li>`).join("");
     const list = s.items.map((x, i) => {
       const n = x.fails.cases_total;
-      return `<li><button type="button" class="mth-it${i === at.i ? " on" : ""}" data-i="${i}" aria-current="${i === at.i}">` +
-        `${esc(x.title)}</button></li>`;
+      return `<li><button type="button" class="mth-it ui-card pick${i === at.i ? " on" : ""}" data-i="${i}" aria-current="${i === at.i}">` +
+        `<span class="mth-pt">${esc(x.title)}</span><span class="mth-pd">${esc(x.text)}</span>` +
+        (n ? `<span class="mth-pm">${n} reported roof${n > 1 ? "s" : ""}</span>` : "") + `</button></li>`;
     }).join("");
     const tabs = TABS.map(([id, label]) => {
-      const n = id === "fails" && it.fails.cases_total ? ` <span class="mth-count">${it.fails.cases_total}</span>` : "";
+      const n = id === "fails" && it.fails.cases_total ? `<span class="ui-count">${it.fails.cases_total}</span>` : "";
       return `<button type="button" role="tab" class="mth-tab${id === at.t ? " on" : ""}" data-tab="${id}" aria-selected="${id === at.t}">${label}${n}</button>`;
     }).join("");
     const prev = at.s > 0 ? steps[at.s - 1] : null, next = at.s < steps.length - 1 ? steps[at.s + 1] : null;
     box.querySelector(".mth-body").innerHTML =
       `<ol class="mth-flow" aria-label="Steps">${flow}</ol>` +
-      `<p class="mth-sum">${esc(s.summary)}</p>` +
-      `<div class="mth-main">` +
+      `<div class="mth-stephead"><span class="ui-eyebrow">Step ${at.s + 1} of ${steps.length}</span>` +
+      `<h3>${esc(s.title)}</h3><p>${esc(s.summary)}</p></div>` +
       `<ul class="mth-items" aria-label="Parts of this step">${list}</ul>` +
-      `<section class="mth-pane" aria-live="polite"><h3>${esc(it.title)}</h3>` +
-      `<div class="mth-tabs" role="tablist">${tabs}</div>` +
-      `<div class="mth-tabbody" role="tabpanel">${TAB_HTML[at.t](it, k)}</div></section></div>` +
+      `<section class="mth-pane" aria-live="polite"><div class="mth-pane-head"><h3>${esc(it.title)}</h3>` +
+      `<div class="mth-tabs ui-tabs" role="tablist">${tabs}</div></div>` +
+      `<div class="mth-tabbody" role="tabpanel">${TAB_HTML[at.t](it, k)}</div></section>` +
       `<nav class="mth-pager">` +
-      (prev ? `<button type="button" class="mth-pg" data-s="${at.s - 1}">&larr; ${esc(prev.title)}</button>` : "<span></span>") +
-      (next ? `<button type="button" class="mth-pg" data-s="${at.s + 1}">${esc(next.title)} &rarr;</button>` : "<span></span>") +
+      (prev ? `<button type="button" class="mth-pg ui-btn ghost" data-s="${at.s - 1}">&larr; ${esc(prev.title)}</button>` : "<span></span>") +
+      (next ? `<button type="button" class="mth-pg ui-btn" data-s="${at.s + 1}">Next: ${esc(next.title)} &rarr;</button>` : "<span></span>") +
       `</nav>`;
     const fig = box.querySelector(".mth-thr");
     if (fig) wireThreshold(fig, it.show);
@@ -471,7 +474,14 @@
     else if (b.dataset.area !== undefined) { rmArea = b.dataset.area; go(`.mth-fl[data-area="${CSS.escape(rmArea)}"]`); }
     else if (b.dataset.hs !== undefined) { view = "how"; at = { s: +b.dataset.hs, i: +b.dataset.hi, t: "how" }; go(".mth-it.on"); }
     else if (b.dataset.s !== undefined) { at = { s: +b.dataset.s, i: 0, t: at.t }; go(".mth-step.on"); }
-    else if (b.dataset.i !== undefined) { at.i = +b.dataset.i; go(".mth-it.on"); }
+    else if (b.dataset.i !== undefined) {
+      at.i = +b.dataset.i; go(".mth-it.on");
+      // the detail opens under the cards: bring it into view if it is below
+      const pane = box.querySelector(".mth-pane");
+      if (pane && pane.getBoundingClientRect().top > innerHeight - 120) {
+        pane.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      }
+    }
     else if (b.dataset.tab) { e.preventDefault(); at.t = b.dataset.tab; go(`.mth-tab[data-tab="${at.t}"]`); }
     else if (b.dataset.b) {
       const id = +b.dataset.b;
@@ -496,8 +506,8 @@
     if (e.target.closest(".mth-tabs") && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       at.t = tabs[(tabs.indexOf(at.t) + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
       render(`.mth-tab[data-tab="${at.t}"]`); e.preventDefault();
-    } else if (e.target.closest(".mth-items") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
-      at.i += e.key === "ArrowDown" ? 1 : -1; render(".mth-it.on"); e.preventDefault();
+    } else if (e.target.closest(".mth-items") && ["ArrowDown", "ArrowUp", "ArrowRight", "ArrowLeft"].includes(e.key)) {
+      at.i += e.key === "ArrowDown" || e.key === "ArrowRight" ? 1 : -1; render(".mth-it.on"); e.preventDefault();
     } else if (e.target.closest(".mth-flow") && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
       at = { s: at.s + (e.key === "ArrowRight" ? 1 : -1), i: 0, t: at.t }; render(".mth-step.on"); e.preventDefault();
     }
@@ -511,8 +521,8 @@
       box.setAttribute("aria-modal", "true");
       box.setAttribute("aria-label", "How this map is made");
       box.innerHTML = `<div class="mth-card"><div class="mth-head"><h2>How this map is made</h2>` +
-        `<button type="button" class="mth-close" aria-label="Close">&times;</button></div>` +
-        `<div class="mth-views" role="tablist" aria-label="Views">` +
+        `<button type="button" class="mth-close ui-btn ghost" aria-label="Close">&times;</button></div>` +
+        `<div class="mth-views ui-seg" role="tablist" aria-label="Views">` +
         VIEWS.map(([id, label]) => `<button type="button" role="tab" class="mth-view" data-view="${id}">${label}</button>`).join("") +
         `</div><div class="mth-body" role="tabpanel"><p>Loading&hellip;</p></div></div>`;
       document.body.appendChild(box);
