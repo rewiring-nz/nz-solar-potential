@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The public "rate a roof" page: anyone looks at roofs as the map draws them,
+"""The public Roof Improvement Game (rate_roofs.html): anyone looks at roofs as the map draws them,
 says whether each is right, and pins comments on the picture.
 
     python tools/rate_game.py sample --homes 200 --business 100 --out ~/rate/manifest.json   # build VM
@@ -13,6 +13,8 @@ as the live map draws it (faces red, panels blue, obstructions orange) with
 the plain photo one tap away. Four answers: "Near perfect" throws streamers
 and moves on; "Good(ish)", "Small faults" and "Wrong" open an "Any comments?"
 box with a Next button. A tap on the picture adds a numbered pin with a kind.
+The picture zooms (pinch, trackpad, double tap, the + and - buttons) and takes
+a double-size picture when it does (<key>_p2.jpg, <key>_d2.jpg).
 The tenth roof earns confetti and the offer of another ten.
 
 THE REASON. The owner's review of 30 homes (3-4 Dec 2026) set the placement
@@ -166,7 +168,8 @@ def render(manifest, tiles):
 PAGE = r"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Rate a roof: help check New Zealand's rooftop solar map</title>
+<title>Roof Improvement Game: help fix New Zealand's rooftop solar map</title>
+<meta name="theme-color" content="#fff3d6">
 <style>
   :root { --ink:#18202b; --ink2:#5b6676; --line:#e1e6ee; --bg:#f3f5f9; --card:#fff; --accent:#f59e0b; --accent2:#fbbf24;
           --perfect:#0e9f6e; --good:#3b82f6; --minor:#d97706; --wrong:#dc2626; --shadow: 0 10px 30px rgba(20,30,50,.10), 0 2px 6px rgba(20,30,50,.06); }
@@ -175,10 +178,20 @@ PAGE = r"""<!doctype html>
   html { -webkit-text-size-adjust: 100%; }
   body { margin:0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink);
          background: radial-gradient(1200px 500px at 50% -200px, #ffe9b8 0%, transparent 70%), var(--bg); min-height: 100vh; }
-  main { max-width: 640px; margin: 0 auto; padding: 18px 14px 48px; }
+  main { max-width: 640px; margin: 0 auto; padding: 18px max(14px, env(safe-area-inset-left)) calc(40px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-right)); }
   header { text-align:center; margin: 4px 0 14px; }
-  h1 { font-size: 30px; letter-spacing: -.02em; margin: 0; }
-  h1 span { background: linear-gradient(90deg, #f59e0b, #ef4444); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .badge { position: relative; width: 64px; height: 64px; margin: 2px auto 8px; border-radius: 20px; display:flex; align-items:center; justify-content:center; font-size: 34px;
+           background: linear-gradient(135deg, #fde68a, #f59e0b); box-shadow: 0 10px 24px rgba(245,158,11,.35), inset 0 -4px 0 rgba(0,0,0,.08); animation: float 4s ease-in-out infinite; }
+  .badge i { position:absolute; right:-8px; top:-8px; font-style: normal; font-size: 20px; animation: twinkle 1.8s ease-in-out infinite; }
+  @keyframes float { 0%,100% { transform: translateY(0) rotate(-2deg); } 50% { transform: translateY(-5px) rotate(2deg); } }
+  @keyframes twinkle { 0%,100% { transform: scale(.7) rotate(0); opacity:.6; } 50% { transform: scale(1.15) rotate(20deg); opacity:1; } }
+  h1 { font-size: 31px; letter-spacing: -.03em; margin: 0; font-weight: 800; }
+  h1 span { background: linear-gradient(90deg, #f59e0b, #ef4444, #f59e0b); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: shine 6s linear infinite; }
+  @keyframes shine { to { background-position: 200% 0; } }
+  .level { display:inline-flex; gap:8px; align-items:center; margin-top: 10px; padding: 6px 14px; border-radius: 99px; font-size: 14px; font-weight: 700;
+           background: var(--card); border: 1px solid var(--line); box-shadow: 0 2px 8px rgba(20,30,50,.06); }
+  .level b { color: #b45309; }
+  body.playing .badge { display:none; } body.playing .level { margin-top: 4px; padding: 3px 10px; font-size: 12.5px; }
   .sub { color: var(--ink2); font-size: 15px; margin: 4px 0 0; }
   /* while a roof is on screen the header steps back, so picture and buttons fit a phone */
   body.playing header { margin: 0 0 8px; } body.playing h1 { font-size: 20px; } body.playing .sub { display: none; }
@@ -188,8 +201,9 @@ PAGE = r"""<!doctype html>
   @keyframes rise { from { opacity:0; transform: translateY(14px) scale(.985); } to { opacity:1; transform:none; } }
   button { font: inherit; cursor: pointer; border-radius: 14px; border:1px solid var(--line); background:#fff; color:var(--ink); padding: 11px 12px;
            transition: transform .12s ease, box-shadow .15s ease, background .15s ease, border-color .15s ease, opacity .15s ease; }
-  button:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(20,30,50,.12); }
-  button:active { transform: translateY(0) scale(.97); box-shadow: none; }
+  button { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  @media (hover: hover) { button:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(20,30,50,.12); } }   /* a phone keeps :hover after a tap */
+  button:active { transform: translateY(0) scale(.96); box-shadow: none; }
   button:focus-visible, .stage:focus-visible, textarea:focus-visible { outline: 3px solid #2b6cff; outline-offset: 2px; }
   /* start */
   .kinds { display:grid; gap:10px; margin-top: 12px; }
@@ -197,7 +211,8 @@ PAGE = r"""<!doctype html>
   .kind .ico { font-size: 28px; width: 46px; height: 46px; border-radius: 12px; display:flex; align-items:center; justify-content:center; background: #fff5dc; flex: 0 0 auto; }
   .kind b { display:block; font-size: 17px; } .kind small { color:var(--ink2); }
   .kind .go { margin-left:auto; color: var(--ink2); font-size: 22px; transition: transform .15s ease; }
-  .kind:hover .go { transform: translateX(4px); color: var(--ink); }
+  @media (hover: hover) { .kind:hover .go { transform: translateX(4px); color: var(--ink); } }
+  .kind .ico { box-shadow: inset 0 -3px 0 rgba(0,0,0,.06); }
   .key { display:grid; gap:6px; font-size: 14px; color: var(--ink2); margin: 14px 0 0; }
   .key i { display:inline-block; width:14px; height:14px; border-radius:4px; vertical-align:-2px; margin-right:6px; }
   .muted { color: var(--ink2); font-size: 14px; }
@@ -209,12 +224,20 @@ PAGE = r"""<!doctype html>
   .dots i.now { background: #c9d1dd; transform: scaleY(1.5); }
   .stage { position: relative; margin: 14px auto 0; width: min(100%, 56vh); border-radius: 16px; overflow: hidden; background:#111; aspect-ratio: 1 / 1;
            cursor: crosshair; touch-action: manipulation; box-shadow: 0 8px 22px rgba(0,0,0,.18); }
-  .stage img { position:absolute; inset:0; width:100%; height:100%; object-fit: cover; user-select:none; -webkit-user-drag:none; transition: opacity .25s ease; }
+  .stage { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }   /* one finger scrolls the page; two fingers and the trackpad zoom the roof */
+  .stage.zoomed { touch-action: none; cursor: grab; }
+  .zoomer { position:absolute; inset:0; transform-origin: 0 0; will-change: transform; }
+  .zoomer.anim { transition: transform .28s cubic-bezier(.2,.8,.2,1); }
+  .stage img { position:absolute; inset:0; width:100%; height:100%; object-fit: cover; user-select:none; -webkit-user-drag:none; pointer-events:none; transition: opacity .25s ease; }
+  .zoomctl { position:absolute; right:8px; bottom:8px; display:flex; gap:6px; z-index:2; }
+  .zoomctl button { width:42px; height:42px; padding:0; border-radius: 50%; font-size: 21px; font-weight: 700; line-height:1; background: rgba(255,255,255,.92); color:#111; border:0; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+  .zoomctl button:disabled { opacity:.45; }
+  .ztip { position:absolute; left:8px; bottom:10px; z-index:2; font-size: 12.5px; font-weight:600; color:#fff; background: rgba(17,24,39,.72); padding: 5px 10px; border-radius: 99px; pointer-events:none; transition: opacity .4s ease; }
   .stage.swap { animation: swap .38s cubic-bezier(.2,.8,.2,1); }
   @keyframes swap { from { opacity:0; transform: translateX(26px) scale(.98); } to { opacity:1; transform:none; } }
   .stage.leave { animation: leave .22s ease forwards; }
   @keyframes leave { to { opacity:0; transform: translateX(-26px) scale(.98); } }
-  .pin { position:absolute; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; background:#fff; color:#111; border:2px solid #111;
+  .pin { scale: var(--inv, 1); position:absolute; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; background:#fff; color:#111; border:2px solid #111;
          font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0; animation: drop .28s cubic-bezier(.3,1.6,.5,1) both; }
   @keyframes drop { from { transform: translateY(-18px) scale(.4); opacity:0; } to { transform:none; opacity:1; } }
   .pin.on { background: var(--accent); color:#fff; border-color:#fff; }
@@ -256,7 +279,7 @@ PAGE = r"""<!doctype html>
   .exbtn { width:100%; margin-top: 14px; padding: 15px; font-weight: 800; font-size: 17px; border: 2px dashed #f0c36a; background: #fff8e6; color: #7a4b00; border-radius: 16px; }
   .sheet { position: fixed; inset: 0; background: rgba(15,20,30,.55); z-index: 30; display:flex; align-items:flex-end; justify-content:center; animation: fade .2s ease both; overflow:auto; }
   @keyframes fade { from { opacity:0; } to { opacity:1; } }
-  .sheet-card { background: var(--card); width: min(100%, 680px); max-height: 92vh; overflow:auto; border-radius: 22px 22px 0 0; padding: 18px; animation: up .32s cubic-bezier(.2,.8,.2,1) both; }
+  .sheet-card { background: var(--card); width: min(100%, 680px); max-height: 92vh; max-height: 92dvh; overflow:auto; overscroll-behavior: contain; padding-bottom: calc(18px + env(safe-area-inset-bottom)) !important; border-radius: 22px 22px 0 0; padding: 18px; animation: up .32s cubic-bezier(.2,.8,.2,1) both; }
   @media (min-width: 720px) { .sheet { align-items:center; } .sheet-card { border-radius: 22px; } }
   @keyframes up { from { transform: translateY(40px); opacity:0; } to { transform:none; opacity:1; } }
   .ex-h { display:flex; align-items:center; gap:8px; margin: 18px 0 8px; font-weight: 800; font-size: 17px; }
@@ -284,12 +307,14 @@ PAGE = r"""<!doctype html>
 <canvas id="fx" aria-hidden="true"></canvas>
 <main>
   <header>
-    <h1>Rate a <span>roof</span></h1>
-    <p class="sub">A computer drew these roofs for <a href="rooftop-solar.html">New Zealand's rooftop solar map</a>. Tell it how it did.</p>
+    <div class="badge" aria-hidden="true"><span>&#127968;</span><i>&#10024;</i></div>
+    <h1>Roof <span>Improvement</span> Game</h1>
+    <p class="sub">A robot drew these roofs for <a href="rooftop-solar.html">New Zealand's rooftop solar map</a>. Rate its work and make it better.</p>
+    <div class="level" id="level" hidden></div>
   </header>
 
   <section class="card" id="start">
-    <b style="font-size:18px">Pick ten roofs to check</b>
+    <b style="font-size:18px">Pick ten roofs to improve</b>
     <div class="kinds" id="kinds"></div>
     <div class="key">
       <span><i style="background:#e02020"></i>Red lines: the roof's edge and the lines between its faces</span>
@@ -304,7 +329,9 @@ PAGE = r"""<!doctype html>
     <div class="card">
       <div class="top"><div class="dots" id="dots" role="img"></div><span class="muted" id="place"></span></div>
       <div class="stage" id="stage" tabindex="0" role="group" aria-label="The roof. Tap a spot to pin what is wrong there.">
-        <img id="img-photo" alt="Aerial photo of the roof"><img id="img-draw" alt="The same photo with the drawn roof faces, panels and obstructions">
+        <div class="zoomer" id="zoomer"><img id="img-photo" alt="Aerial photo of the roof"><img id="img-draw" alt="The same photo with the drawn roof faces, panels and obstructions"></div>
+        <span class="ztip" id="ztip">Pinch or double-tap to zoom</span>
+        <div class="zoomctl"><button type="button" id="zout" aria-label="Zoom out">&minus;</button><button type="button" id="zin" aria-label="Zoom in">+</button></div>
       </div>
       <div class="tools">
         <button type="button" class="pill" id="toggle" aria-pressed="false">&#128065; Show the photo only</button>
@@ -330,7 +357,7 @@ PAGE = r"""<!doctype html>
     <span class="trophy" id="trophy">&#127942;</span>
     <h2 id="cheer-text"></h2>
     <p class="muted" id="cheer-sub"></p>
-    <button type="button" class="big" id="more">Check another ten &rarr;</button>
+    <button type="button" class="big" id="more">Improve another ten &rarr;</button>
     <p style="margin:12px 0 0"><button type="button" class="link" id="switch">Choose a different kind of roof</button></p>
   </section>
 </main>
@@ -408,6 +435,8 @@ function show() {
   cur = queue.shift();
   if (!cur) return roundEnd(false);
   pins = []; sel = -1; picked = null; busy = false;
+  clearTimeout(tapTimer); lastTap = null; ptrs.clear(); pinch = drag = null;
+  Z.s = 1; Z.x = 0; Z.y = 0; applyZoom(); el("ztip").style.opacity = rated() < 3 ? 1 : 0;
   el("img-photo").src = IMG + cur.key + "_p.jpg";
   el("img-draw").src = IMG + cur.key + "_d.jpg";
   el("img-draw").style.opacity = 1; el("toggle").setAttribute("aria-pressed", "false"); el("toggle").innerHTML = "&#128065; Show the photo only";
@@ -420,7 +449,7 @@ function show() {
   document.querySelectorAll(".say").forEach(o => { o.classList.add("out"); setTimeout(() => o.remove(), 240); });
   if (scrollY > st.offsetTop) scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });      // the next roof starts at its picture
   if (queue[0]) { new Image().src = IMG + queue[0].key + "_d.jpg"; new Image().src = IMG + queue[0].key + "_p.jpg"; }
-  dots(); drawPins();
+  dots(); drawPins(); showLevel();
 }
 
 function record(verdict) {
@@ -485,8 +514,10 @@ function roundEnd(none) {
     el("cheer-sub").textContent = `That's ${n} roofs in all. Thank you!`; el("more").hidden = true; return;
   }
   el("trophy").innerHTML = "&#127942;"; el("trophy").style.animation = "none"; void el("trophy").offsetWidth; el("trophy").style.animation = "";
-  el("cheer-text").textContent = `${done} roofs checked!`;
-  el("cheer-sub").textContent = n > done ? `That's ${n} in all. Every one helps fix the map.` : "Every one helps fix the map.";
+  const up = levelOf(n)[0] > 0 && levelOf(n)[0] !== levelOf(n - done)[0];
+  el("cheer-text").textContent = up ? `Level up: ${levelOf(n)[1]}!` : `${done} roofs improved!`;
+  el("cheer-sub").textContent = n > done ? `That's ${n} in all. Every one helps the robot learn.` : "Every one helps the robot learn.";
+  showLevel();
   el("more").hidden = left === 0;
   confetti();
   if (!el("more").hidden) el("more").focus();
@@ -496,7 +527,7 @@ el("switch").addEventListener("click", () => { document.body.classList.remove("p
 
 // --- pins ---
 function drawPins() {
-  const stage = el("stage");
+  const stage = el("zoomer");
   stage.querySelectorAll(".pin").forEach(p => p.remove());
   pins.forEach((p, i) => {
     const b = document.createElement("button");
@@ -505,6 +536,7 @@ function drawPins() {
     if (!p.fresh) b.style.animation = "none";
     p.fresh = false;
     b.setAttribute("aria-label", `Pin ${i + 1}`);
+    b.addEventListener("pointerdown", e => e.stopPropagation());
     b.addEventListener("click", e => { e.stopPropagation(); sel = i; drawPins(); });
     stage.appendChild(b);
   });
@@ -521,10 +553,95 @@ function drawPins() {
   });
 }
 function addPin(x, y) { if (busy) return; pins.push({ x, y, kind: "other", fresh: true }); sel = pins.length - 1; drawPins(); }
-el("stage").addEventListener("click", e => {
-  const r = el("stage").getBoundingClientRect();
-  addPin(+((e.clientX - r.left) / r.width).toFixed(4), +((e.clientY - r.top) / r.height).toFixed(4));
+// --- zoom: two fingers pinch, a trackpad pinches or scrolls, a double tap zooms in and out, one finger drags a zoomed roof.
+// A tap that is none of those drops a pin. Pins are placed in the picture's own frame, so they hold their roof when it is zoomed.
+const Z = { s: 1, x: 0, y: 0, max: 6 };
+function applyZoom(anim) {
+  const w = el("stage").clientWidth, h = el("stage").clientHeight;
+  Z.s = Math.max(1, Math.min(Z.max, Z.s));
+  Z.x = Math.min(0, Math.max(w * (1 - Z.s), Z.x)); Z.y = Math.min(0, Math.max(h * (1 - Z.s), Z.y));
+  const zm = el("zoomer");
+  zm.classList.toggle("anim", !!anim && !calm);
+  zm.style.transform = `translate(${Z.x}px, ${Z.y}px) scale(${Z.s})`;
+  zm.style.setProperty("--inv", String(1 / Z.s));
+  el("stage").classList.toggle("zoomed", Z.s > 1.01);
+  el("zout").disabled = Z.s <= 1.01; el("zin").disabled = Z.s >= Z.max - 0.01;
+  if (Z.s > 1.01) el("ztip").style.opacity = 0;
+  if (Z.s > 1.25) sharpen();
+}
+function zoomAt(cx, cy, ns, anim) {          // keep the point under (cx, cy), in stage pixels, where it is
+  ns = Math.max(1, Math.min(Z.max, ns));
+  Z.x = cx - (cx - Z.x) * (ns / Z.s); Z.y = cy - (cy - Z.y) * (ns / Z.s); Z.s = ns;
+  applyZoom(anim);
+}
+function sharpen() {                         // the double-size pictures, fetched the first time a roof is zoomed
+  if (!cur || cur.sharp) return;
+  cur.sharp = true; const mine = cur;
+  [["img-photo", "_p2.jpg"], ["img-draw", "_d2.jpg"]].forEach(([id, tail]) => {
+    const im = new Image();
+    im.onload = () => { if (cur === mine) el(id).src = im.src; };
+    im.src = IMG + mine.key + tail;
+  });
+}
+const stageXY = e => { const r = el("stage").getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+const ptrs = new Map(); let pinch = null, drag = null, lastTap = null, tapTimer = 0;
+el("stage").addEventListener("pointerdown", e => {
+  if (e.target.closest(".zoomctl, .pin") || (e.pointerType === "mouse" && e.button !== 0)) return;
+  el("stage").setPointerCapture(e.pointerId);
+  ptrs.set(e.pointerId, stageXY(e));
+  if (ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, s: Z.s, mx: (a[0] + b[0]) / 2, my: (a[1] + b[1]) / 2 };
+    drag = null; clearTimeout(tapTimer);
+  } else if (ptrs.size === 1) {
+    drag = { x0: e.clientX, y0: e.clientY, px: e.clientX, py: e.clientY, moved: false, t: performance.now() };
+  }
 });
+el("stage").addEventListener("pointermove", e => {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.set(e.pointerId, stageXY(e));
+  if (pinch && ptrs.size >= 2) {
+    const [a, b] = [...ptrs.values()];
+    const d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+    Z.x += mx - pinch.mx; Z.y += my - pinch.my; pinch.mx = mx; pinch.my = my;      // two fingers also carry the roof
+    zoomAt(mx, my, pinch.s * d / pinch.d); pinch.s = Z.s; pinch.d = d;
+    e.preventDefault();
+  } else if (drag) {
+    if (Math.hypot(e.clientX - drag.x0, e.clientY - drag.y0) > 7) drag.moved = true;
+    if (Z.s > 1.01 && drag.moved) { Z.x += e.clientX - drag.px; Z.y += e.clientY - drag.py; applyZoom(); }
+    drag.px = e.clientX; drag.py = e.clientY;
+  }
+});
+function pointerEnd(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  ptrs.delete(e.pointerId);
+  if (pinch) { if (ptrs.size < 2) pinch = null; drag = null; return; }
+  const d = drag; drag = null;
+  if (!d || d.moved || e.type === "pointercancel" || performance.now() - d.t > 700) return;
+  const [cx, cy] = stageXY(e);
+  if (lastTap && performance.now() - lastTap.t < 320 && Math.hypot(cx - lastTap.x, cy - lastTap.y) < 34) {      // double tap
+    clearTimeout(tapTimer); lastTap = null;
+    return Z.s > 1.01 ? (Z.s = 1, Z.x = 0, Z.y = 0, applyZoom(true)) : zoomAt(cx, cy, 2.6, true);
+  }
+  lastTap = { t: performance.now(), x: cx, y: cy };
+  const r = el("zoomer").getBoundingClientRect();
+  const fx = +((e.clientX - r.left) / r.width).toFixed(4), fy = +((e.clientY - r.top) / r.height).toFixed(4);
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => addPin(fx, fy), 300);          // a single tap, once it is clear no second one follows
+}
+el("stage").addEventListener("pointerup", pointerEnd);
+el("stage").addEventListener("pointercancel", pointerEnd);
+el("stage").addEventListener("wheel", e => {                  // a trackpad pinch arrives as a wheel with ctrl held; two fingers scroll a zoomed roof
+  if (e.ctrlKey || e.metaKey) { e.preventDefault(); const [cx, cy] = stageXY(e); zoomAt(cx, cy, Z.s * Math.exp(-e.deltaY * 0.012)); }
+  else if (Z.s > 1.01) { e.preventDefault(); Z.x -= e.deltaX; Z.y -= e.deltaY; applyZoom(); }
+}, { passive: false });
+let gest = 1;                                                 // Safari on a Mac reports a trackpad pinch as gesture events
+el("stage").addEventListener("gesturestart", e => { e.preventDefault(); gest = Z.s; });
+el("stage").addEventListener("gesturechange", e => { e.preventDefault(); const [cx, cy] = stageXY(e); zoomAt(cx, cy, gest * e.scale); });
+const midZoom = f => { const w = el("stage").clientWidth; zoomAt(w / 2, w / 2, Z.s * f, true); };
+el("zin").addEventListener("click", e => { e.stopPropagation(); midZoom(1.6); });
+el("zout").addEventListener("click", e => { e.stopPropagation(); midZoom(1 / 1.6); });
+addEventListener("resize", () => applyZoom());
 el("stage").addEventListener("keydown", e => {            // keyboard: a pin in the middle of the picture
   if (e.target !== el("stage") || (e.key !== "Enter" && e.key !== " ")) return;
   e.preventDefault(); addPin(0.5, 0.5);
@@ -576,7 +693,19 @@ if (EXAMPLES.length) {
   document.addEventListener("keydown", e => { if (e.key === "Escape" && !el("examples").hidden) closeExamples(); });
 }
 
+// --- the reader's level: a title for the roofs they have rated
+const LEVELS = [[0, "New recruit"], [10, "Roof spotter"], [30, "Ridge ranger"], [60, "Gutter guru"], [100, "Solar sage"], [200, "Master of roofs"]];
+const levelOf = n => LEVELS.filter(l => n >= l[0]).pop();
+function showLevel() {
+  const n = rated(), box = el("level");
+  box.hidden = n === 0; box.textContent = "";
+  if (!n) return;
+  const b = document.createElement("b"); b.textContent = levelOf(n)[1];
+  box.append(b, document.createTextNode(`${n} roof${n === 1 ? "" : "s"} improved`));
+}
+
 function intro() {
+  showLevel();
   const kinds = [["home", "Homes", "\u{1F3E0}"], ["business", "Businesses and other buildings", "\u{1F3E2}"], ["all", "A mix of both", "\u{1F3B2}"]];
   const box = el("kinds"); box.textContent = "";
   kinds.forEach(([k, label, ico]) => {
