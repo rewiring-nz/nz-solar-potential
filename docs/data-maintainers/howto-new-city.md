@@ -132,6 +132,11 @@ Where step 2 named `newer_dsm_s3`:
 .venv/bin/python src/merge_surfaces.py <region id>
 ```
 
+`--gone-only` in place of the full merge records the buildings taken down
+since the older survey (they are withheld as demolished) and leaves every
+standing building on the older survey. Use it where the before and after
+renders of the changed buildings are not clearly better (Cashmere, v99).
+
 A building that changed between the two surveys takes the newer surface, and
 the older point cloud over it is withheld from every reader. The region is
 then read and built again. The rule, its thresholds and the measured counts

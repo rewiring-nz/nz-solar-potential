@@ -525,6 +525,34 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **v99 is live: 16 Cashmere buildings taken down since the survey are
+  withheld (5 Dec 2026).** v99 is v98 with those 16 marked "demolished"
+  (375 panels removed, 1,895,625 on the map); every other building is
+  unchanged and the gate listed only them. Site on `main` (65c75676).
+  Checked live: 2 Wherstead Road (#2029229) shows "Demolished or replaced
+  since the survey" and no panels. Bucket: v99, v98, v97, v95, v91, v90.
+  - *The rule* (`src/merge_surfaces.py`, `is_gone`): a building the two
+    surveys show changed, that dropped by over 1 m and stands under 1.5 m
+    above the low ground around it in the newer surface. Cashmere: 16 of 41
+    changed buildings, 15 under 0.5 m, the next lowest at 1.7 m; all stood
+    1.8 m or more in 2020-21. `src/demolished.py` withholds them without the
+    photo screen or the paid referee.
+  - *The full merge was built and not shipped.* With the newer surface
+    pasted over all 41 (kept on the VM as `cash_merged41`), the 25 standing
+    buildings were mixed in the renders: #1976591, #1976561 and #2131731
+    read better, #2092186 (41 -> 0 panels) and #2147028 (13 -> 0) are
+    standing houses that lost everything, #2146671 fell 52 -> 11. Cashmere
+    is on `--gone-only` (older survey for every standing building) until
+    those are understood. **Open:** why a standing house built from the
+    1 m surface ends with no panels.
+  - **Open:** three sites the photo shows cleared or under construction
+    still stand over 1.5 m in the newer surface and keep panels (#2085997
+    92 panels at 2.9 m, #2132266 at 2.5 m, #2101663 at 2.9 m): on a slope
+    the low-ground measure reads high. Island Bay (merged 2 Dec) has not
+    been run through the gone rule. The card's text says "today's aerial
+    photo" for a building the survey, not the photo, showed gone. Cashmere's
+    41 changed readings were removed for the merged build; the next full
+    `reader_build.sh` reads them again.
 - **v98 is live: Cashmere, Christchurch added (4 Dec 2026).** Region
   `christchurch-city/christchurch/cashmere`, built for 9 Karitane Drive
   (#2029283) with `SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1` at
