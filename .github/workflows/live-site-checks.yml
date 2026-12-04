@@ -16,6 +16,12 @@ on:
   schedule:
     - cron: "37 19 * * *"
   workflow_dispatch:
+  # a change to the checks runs them before it merges (no issue is filed)
+  pull_request:
+    paths:
+      - tools/site_checks.mjs
+      - tools/*_check.js
+      - .github/workflows/live-site-checks.yml
 
 permissions:
   contents: read
@@ -59,7 +65,11 @@ jobs:
           echo "code=$code" >> "$GITHUB_OUTPUT"
           if [ "$code" = 2 ]; then printf 'The checks could not drive the browser; see the run log.\n' > report.md; fi
           exit 0
+      - name: Result of a pull request's run
+        if: github.event_name == 'pull_request'
+        run: cat report.md; [ "${{ steps.checks.outputs.code }}" = 0 ]
       - name: Report
+        if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
