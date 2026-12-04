@@ -11,4 +11,9 @@ FRONTEND_FILES = (
     "pipeline_ui.js",
     "methodology.js", "methodology.json", "roadmap.json", "regional_prices.js",
     "wholesale.html", "wholesale.js", "wholesale_prices.json",
+    # The public review page and the markup tool, with the progress file the
+    # markup tool reads. The site is published from this list alone: both
+    # pages were 404 on the live site while they were missing from it (the
+    # map's own link to rate_roofs.html included, 4 Dec 2026).
+    "rate_roofs.html", "mark_roofs.html", "label_progress.json",
 )

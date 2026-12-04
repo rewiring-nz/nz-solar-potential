@@ -30,6 +30,14 @@ class RateGameTests(unittest.TestCase):
         self.assertEqual((t["h001"]["wrong"], t["h001"]["minor"], len(t["h001"]["points"])), (1, 1, 1))
         self.assertNotIn("h002", t)
 
+    def test_the_site_publishes_the_page_the_map_links_to(self):
+        from tools.site_assets import FRONTEND_FILES
+        root = Path(__file__).resolve().parents[1]
+        self.assertIn('href="rate_roofs.html"', (root / "rooftop-solar.html").read_text())
+        for name in ("rate_roofs.html", "mark_roofs.html", "label_progress.json"):
+            self.assertIn(name, FRONTEND_FILES)
+            self.assertTrue((root / name).exists(), name)
+
 
 if __name__ == "__main__":
     unittest.main()
