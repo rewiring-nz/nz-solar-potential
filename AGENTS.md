@@ -202,6 +202,9 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
 
 ## Conventions
 
+- Front-end pages follow [the design standard](docs/developers/design-standard.md)
+  (`ui.css`): the brand gradient marks what is chosen, with dark
+  `--on-brand` text in both themes; `--accent` is never a fill behind text.
 - Comments and docs state the rule, the measurement and the reason.
 - Processing CRS is EPSG:2193 (NZTM2000); web output is EPSG:4326. Don't mix
   them.
@@ -744,10 +747,12 @@ figure for the same thing. Code enforces this:
 - The methodology explorer ("How this map is made", `methodology.js`) is
   written from the code by `src/methodology.py` into `methodology.json`:
   steps, then parts, each with five sections (how it works, why this way,
-  try instead, where it fails, change it). The page shows them as three
-  tabs: How it works (with why), Known problems (where it fails), For
-  developers (try instead, change it, the data layers); old `#how=` tab
-  names still open the right tab. Where it fails lists open roofs from
+  try instead, where it fails, change it). The page shows the steps as
+  cards, the chosen step's parts as cards that show their first sentence,
+  and the chosen part's detail below in three tabs: How it works (with
+  why), Known problems (where it fails), For developers (try instead,
+  change it, the data layers); old `#how=` tab names still open the right
+  tab. Its styles are `methodology.css` on `ui.css`. Where it fails lists open roofs from
   `data/roof_cases.json` picked by words in their defect (`tools/cases.py`
   rewrites the file when it saves), GitHub labels (open counts fetched live)
   and known limits; "Show on map" opens a roof through the address index
