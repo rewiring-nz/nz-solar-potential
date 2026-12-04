@@ -23,7 +23,7 @@ class RateGameTests(unittest.TestCase):
         self.assertEqual(G._place("wanaka_town"), "Wanaka")
 
     def test_answers_tally_by_roof_with_their_comments(self):
-        saved = {"who": "a", "answers": {"h001": {"id": 11, "verdict": "wrong", "comment": "ridge missing", "points": [{"x": .5, "y": .5, "kind": "outline"}]},
+        saved = {"who": "a", "answers": {"h001": {"id": 11, "verdict": "wrong", "comment": "ridge missing", "points": [{"x": .5, "y": .5, "text": "edge runs past the roof"}]},
                                          "h002": {"id": 12, "verdict": "skip", "points": []}}}
         stored = {"set": "t", "who": "b", "key": "h001", "id": 11, "verdict": "minor", "comment": " ", "points": []}
         first_version = {"set": "t", "who": "c", "key": "h001", "id": 11, "verdict": "right", "points": []}
@@ -37,7 +37,8 @@ class RateGameTests(unittest.TestCase):
         self.assertEqual([v[3] for v in G.VERDICTS], [False, True, True, True])
         html = G.page(ROWS, "https://example.org/img/", "", "t")
         self.assertIn("const ROUND = 10;", html)
-        self.assertIn('placeholder="Any comments?"', html)
+        self.assertIn('placeholder="Any other comments?"', html)
+        self.assertIn("Click on the image and tell me what's wrong in a comment", html)
         self.assertNotIn("Copy my answers", html)
 
     def test_the_robot_has_a_line_for_every_answer_and_examples_show_when_given(self):

@@ -76,6 +76,22 @@
   .pin.on { background: var(--accent); color:#fff; border-color:#fff; }
   .tools { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; align-items:center; justify-content:space-between; }
   .pill { padding: 7px 12px; font-size: 14px; border-radius: 99px; }
+  /* the comment box of a spot, at the spot */
+  .pop { position:absolute; z-index: 4; width: min(264px, calc(100% - 12px)); background: var(--card); color: var(--ink); border-radius: 14px; padding: 10px;
+         box-shadow: 0 10px 28px rgba(0,0,0,.4); cursor: default; animation: popin .2s cubic-bezier(.2,1.3,.4,1) both; }
+  @keyframes popin { from { opacity:0; transform: scale(.9); } to { opacity:1; transform:none; } }
+  .pop::before { content:""; position:absolute; left: var(--tip, 50%); top:-7px; margin-left:-7px; border: 7px solid transparent; border-top: 0; border-bottom-color: var(--card); }
+  .pop.above::before { top:auto; bottom:-7px; border: 7px solid transparent; border-bottom: 0; border-top-color: var(--card); }
+  .pop label { display:block; font-weight: 700; font-size: 13.5px; margin-bottom: 6px; }
+  .pop textarea { min-height: 54px; padding: 8px 10px; border-radius: 10px; font-size: 16px; }
+  .pill.dark { background: var(--ink); color: var(--card); border-color: var(--ink); font-weight: 700; }
+  .prompt { margin: 0 0 8px; padding: 10px 12px; border-radius: 12px; background: #fff5dc; color: #7a4b00; font-weight: 700; font-size: 15px; line-height: 1.35; animation: nudge 1.6s ease 2; }
+  .prompt.done { animation: none; background: transparent; padding: 0 2px; color: var(--ink2); font-weight: 600; font-size: 13.5px; }
+  @keyframes nudge { 0%,100% { transform: none; } 50% { transform: translateY(-3px); } }
+  .pinlist { list-style: none; margin: 0 0 8px; padding: 0; display:grid; gap: 6px; }
+  .pinrow { width:100%; display:flex; align-items:flex-start; gap: 9px; text-align:left; padding: 8px 10px; border-radius: 12px; font-size: 14.5px; line-height: 1.35; }
+  .pinrow i { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color:#fff; font-style: normal; font-weight: 700; font-size: 12.5px; display:flex; align-items:center; justify-content:center; }
+  .pinrow.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
   .pinbox { margin-top: 10px; border:1px solid var(--line); border-radius: 14px; padding: 12px; animation: open .25s ease both; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin: 8px 0 2px; }
   .chips button { padding: 7px 11px; font-size: 14px; border-radius: 99px; }
@@ -89,8 +105,8 @@
   .v-minor { background: linear-gradient(135deg, #fbbf24, #d97706); } .v-wrong { background: linear-gradient(135deg, #f87171, #dc2626); }
   .verdicts.chosen button:not(.picked) { opacity: .55; filter: saturate(.7); }
   .verdicts button.picked { transform: scale(1.03); box-shadow: 0 0 0 3px #fff, 0 0 0 6px rgba(24,32,43,.25); }
-  .comment { overflow: hidden; margin-top: 12px; animation: open .3s cubic-bezier(.2,.8,.2,1) both; }
-  @keyframes open { from { opacity:0; transform: translateY(-8px); max-height: 0; } to { opacity:1; transform:none; max-height: 320px; } }
+  .comment { margin-top: 12px; animation: open .3s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes open { from { opacity:0; transform: translateY(-8px); } to { opacity:1; transform:none; } }
   textarea { width:100%; font: inherit; border:1.5px solid var(--line); border-radius: 14px; padding: 12px; min-height: 84px; resize: vertical; background:#fff; color:var(--ink); transition: border-color .15s ease, box-shadow .15s ease; }
   textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(245,158,11,.18); outline: none; }
   .next { width:100%; margin-top: 10px; padding: 15px; font-weight: 800; font-size: 17px; border:0; color:#fff; background: linear-gradient(135deg, #1f2937, #111827); border-radius: 16px; }
@@ -132,9 +148,42 @@
   @media (prefers-color-scheme: dark) {
     :root { --ink:#eef1f6; --ink2:#a7b0bf; --line:#313846; --bg:#11151b; --card:#1a2029; --shadow: 0 10px 30px rgba(0,0,0,.4); }
     body { background: radial-gradient(1200px 500px at 50% -200px, #4a3410 0%, transparent 70%), var(--bg); }
-    button { background:#232a35; color:var(--ink); } textarea { background:#232a35; }
+    button { background:#232a35; color:var(--ink); } textarea { background:#232a35; } .prompt { background:#3a2c10; color:#fcd98a; }
     .kind .ico { background:#3a2c10; } .chips button[aria-pressed="true"] { background:#eef1f6; color:#11151b; border-color:#eef1f6; }
     .next { background: linear-gradient(135deg, #f3f4f6, #d1d5db); color:#111827; } a, .link { color:#8fb1ff; } .dots i.now { background:#566070; }
+  }
+  /* the two layouts come last, so they win over the rules above */
+  /* A LAPTOP SHOWS THE ROOF AND ITS BUTTONS SIDE BY SIDE, with the picture sized to the window's height, so nothing is below the fold */
+  @media (min-width: 880px) {
+    main { max-width: 1120px; }
+    body.playing main { padding-top: 10px; }
+    .play-grid { display:grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 24px; align-items: start; }
+    .play-grid .stage { width: min(100%, calc(100vh - 204px)); width: min(100%, calc(100dvh - 204px)); margin-top: 10px; }
+    .play-grid .q { margin-top: 2px; text-align:left; font-size: 18px; }
+    .play-grid .right { position: sticky; top: 10px; }
+    #start, #cheer { max-width: 640px; margin-left:auto; margin-right:auto; }
+  }
+  /* A PHONE SHOWS THE WHOLE TURN ON ONE SCREEN: a smaller picture with the photo switch on it, the four answers in one row, and tighter spacing */
+  @media (max-width: 879px) {
+    main { padding-top: 8px; }
+    body.playing header { margin-bottom: 6px; } body.playing h1 { font-size: 17px; } body.playing .level { display: none; }
+    .play-grid { padding: 12px; }
+    .play-grid .stage { width: min(100%, 41vh); width: min(100%, 41dvh); margin-top: 8px; }
+    .play-grid .tools { position: relative; margin: 0; height: 0; }
+    .play-grid #hint { display:none; }
+    .play-grid #toggle { position:absolute; left: max(8px, calc(50% - 20.5dvh + 8px)); bottom: 10px; z-index: 3; font-size: 12.5px; padding: 5px 10px; background: rgba(255,255,255,.92); color:#111; border:0; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+    .play-grid .ztip { display:none; }
+    .q { margin: 10px 0 8px; font-size: 15px; }
+    .verdicts { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .verdicts button { padding: 9px 2px; font-size: 12.5px; border-radius: 13px; line-height: 1.15; }
+    .verdicts button .e { font-size: 21px; }
+    .comment { margin-top: 8px; }
+    .prompt { padding: 7px 10px; font-size: 13.5px; margin-bottom: 6px; }
+    .comment > textarea { min-height: 46px; padding: 9px 11px; }
+    .next { margin-top: 6px; padding: 12px; font-size: 16px; }
+    .play-grid .right > .row { margin-top: 8px; }
+    main { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+    .pinlist { max-height: 64px; overflow:auto; }
   }
 </style></head><body>
 <canvas id="fx" aria-hidden="true"></canvas>
@@ -159,30 +208,36 @@
   </section>
 
   <section id="play" hidden>
-    <div class="card">
-      <div class="top"><div class="dots" id="dots" role="img"></div><span class="muted" id="place"></span></div>
-      <div class="stage" id="stage" tabindex="0" role="group" aria-label="The roof. Tap a spot to pin what is wrong there.">
-        <div class="zoomer" id="zoomer"><img id="img-photo" alt="Aerial photo of the roof"><img id="img-draw" alt="The same photo with the drawn roof faces, panels and obstructions"></div>
-        <span class="ztip" id="ztip">Pinch or double-tap to zoom</span>
-        <div class="zoomctl"><button type="button" id="zout" aria-label="Zoom out">&minus;</button><button type="button" id="zin" aria-label="Zoom in">+</button></div>
+    <div class="card play-grid">
+      <div class="left">
+        <div class="top"><div class="dots" id="dots" role="img"></div><span class="muted" id="place"></span></div>
+        <div class="stage" id="stage" tabindex="0" role="group" aria-label="The roof. Tap a spot to say what is wrong there.">
+          <div class="zoomer" id="zoomer"><img id="img-photo" alt="Aerial photo of the roof"><img id="img-draw" alt="The same photo with the drawn roof faces, panels and obstructions"></div>
+          <span class="ztip" id="ztip">Pinch or double-tap to zoom</span>
+          <div class="zoomctl"><button type="button" id="zout" aria-label="Zoom out">&minus;</button><button type="button" id="zin" aria-label="Zoom in">+</button></div>
+          <div class="pop" id="pop" hidden>
+            <label for="pop-text" id="pop-label">What's wrong here?</label>
+            <textarea id="pop-text" maxlength="300" rows="2" placeholder="What's wrong here?"></textarea>
+            <div class="row" style="margin-top:6px"><button type="button" class="link" id="pop-remove">Remove</button><button type="button" class="pill dark" id="pop-done">Done</button></div>
+          </div>
+        </div>
+        <div class="tools">
+          <button type="button" class="pill" id="toggle" aria-pressed="false">&#128065; Show the photo only</button>
+          <span class="muted" id="hint">Click the picture to comment on a spot</span>
+        </div>
       </div>
-      <div class="tools">
-        <button type="button" class="pill" id="toggle" aria-pressed="false">&#128065; Show the photo only</button>
-        <span class="muted" id="hint">Tap the picture to pin what's wrong</span>
+      <div class="right">
+        <p class="q">How well is this roof drawn?</p>
+        <div class="verdicts" id="verdicts"></div>
+        <div class="comment" id="comment" hidden>
+          <p class="prompt" id="prompt"><span aria-hidden="true">&#128070;</span> Click on the image and tell me what's wrong in a comment</p>
+          <ol class="pinlist" id="pinlist"></ol>
+          <label for="comment-text" class="muted" style="position:absolute;left:-9999px">Any other comments?</label>
+          <textarea id="comment-text" maxlength="500" placeholder="Any other comments?"></textarea>
+          <button type="button" class="next" id="next">Next <span>&rarr;</span></button>
+        </div>
+        <div class="row"><button type="button" class="link" id="skip">Skip this roof</button><button type="button" class="link" id="open-examples2" hidden>Examples</button><a id="onmap" target="_blank" rel="noopener" class="muted">On the map</a></div>
       </div>
-      <div class="pinbox" id="pinbox" hidden>
-        <b id="pin-title"></b>
-        <div class="chips" id="pin-kinds"></div>
-        <div class="row" style="margin-top:6px"><button type="button" class="link" id="pin-remove">Remove this pin</button><button type="button" class="pill" id="pin-done">Done</button></div>
-      </div>
-      <p class="q">How well is this roof drawn?</p>
-      <div class="verdicts" id="verdicts"></div>
-      <div class="comment" id="comment" hidden>
-        <label for="comment-text" class="muted" style="position:absolute;left:-9999px">Any comments?</label>
-        <textarea id="comment-text" maxlength="500" placeholder="Any comments?"></textarea>
-        <button type="button" class="next" id="next">Next <span>&rarr;</span></button>
-      </div>
-      <div class="row"><button type="button" class="link" id="skip">Skip this roof</button><button type="button" class="link" id="open-examples2" hidden>See examples of ratings</button><a id="onmap" target="_blank" rel="noopener" class="muted">See it on the map</a></div>
     </div>
   </section>
 
@@ -204,7 +259,6 @@
 <script>
 const ITEMS = [{"key":"h001","id":5372641,"kind":"home","place":"Queenstown","lon":168.661861,"lat":-45.022113},{"key":"h002","id":4732515,"kind":"home","place":"Wanaka","lon":169.172941,"lat":-44.696285},{"key":"h003","id":4738348,"kind":"home","place":"Queenstown","lon":168.629058,"lat":-45.03997},{"key":"h004","id":4733374,"kind":"home","place":"Wanaka","lon":169.183785,"lat":-44.674069},{"key":"h005","id":1601379,"kind":"home","place":"Cromwell","lon":169.193426,"lat":-45.044579},{"key":"h006","id":1569938,"kind":"home","place":"Cromwell","lon":169.183217,"lat":-45.039865},{"key":"h007","id":4747346,"kind":"home","place":"Queenstown","lon":168.750635,"lat":-45.000216},{"key":"h008","id":5371162,"kind":"home","place":"Queenstown","lon":168.646861,"lat":-45.035337},{"key":"h009","id":1532364,"kind":"home","place":"Cromwell","lon":169.182978,"lat":-45.041981},{"key":"h010","id":4722063,"kind":"home","place":"Queenstown","lon":168.73496,"lat":-45.023877},{"key":"h011","id":5371909,"kind":"home","place":"Queenstown","lon":168.768269,"lat":-45.007206},{"key":"h012","id":4731982,"kind":"home","place":"Queenstown","lon":168.708661,"lat":-45.020136},{"key":"h013","id":3535642,"kind":"home","place":"Island Bay","lon":174.765023,"lat":-41.342549},{"key":"h014","id":4746977,"kind":"home","place":"Queenstown","lon":168.633611,"lat":-45.040659},{"key":"h015","id":4747937,"kind":"home","place":"Queenstown","lon":168.755748,"lat":-44.971714},{"key":"h016","id":4738783,"kind":"home","place":"Queenstown","lon":168.747386,"lat":-45.071767},{"key":"h017","id":4748431,"kind":"home","place":"Wanaka","lon":169.131961,"lat":-44.702194},{"key":"h018","id":4734611,"kind":"home","place":"Queenstown","lon":168.665819,"lat":-45.03003},{"key":"h019","id":4739138,"kind":"home","place":"Arrowtown","lon":168.818788,"lat":-44.9566},{"key":"h020","id":3865034,"kind":"home","place":"Hillcrest","lon":174.731804,"lat":-36.791609},{"key":"h021","id":4743037,"kind":"home","place":"Queenstown","lon":168.668419,"lat":-44.993477},{"key":"h022","id":1599778,"kind":"home","place":"Cromwell","lon":169.193126,"lat":-45.038089},{"key":"h023","id":1573166,"kind":"home","place":"Bannockburn","lon":169.141603,"lat":-45.089791},{"key":"h024","id":2098644,"kind":"home","place":"Somerfield","lon":172.61255,"lat":-43.562542},{"key":"h025","id":4744865,"kind":"home","place":"Lake Hawea","lon":169.268491,"lat":-44.615332},{"key":"h026","id":5173640,"kind":"home","place":"Cromwell","lon":169.189144,"lat":-45.047455},{"key":"h027","id":1586374,"kind":"home","place":"Cromwell","lon":169.183732,"lat":-45.044875},{"key":"h028","id":926940025,"kind":"home","place":"Arrowtown","lon":168.831576,"lat":-44.939049},{"key":"h029","id":4720718,"kind":"home","place":"Arrowtown","lon":168.807999,"lat":-44.943736},{"key":"h030","id":3485233,"kind":"home","place":"Island Bay","lon":174.763577,"lat":-41.336744},{"key":"h031","id":4736154,"kind":"home","place":"Arrowtown","lon":168.839709,"lat":-44.942728},{"key":"h032","id":3911417,"kind":"home","place":"Hillcrest","lon":174.730721,"lat":-36.801175},{"key":"h033","id":4727243,"kind":"home","place":"Wanaka","lon":169.145246,"lat":-44.690735},{"key":"h034","id":2099446,"kind":"home","place":"Somerfield","lon":172.617197,"lat":-43.564203},{"key":"h035","id":4728234,"kind":"home","place":"Arrowtown","lon":168.817437,"lat":-44.939806},{"key":"h036","id":1989841,"kind":"home","place":"Somerfield","lon":172.619749,"lat":-43.56668},{"key":"h037","id":2102337,"kind":"home","place":"Somerfield","lon":172.620333,"lat":-43.559214},{"key":"h038","id":4750222,"kind":"home","place":"Wanaka","lon":169.181418,"lat":-44.682941},{"key":"h039","id":4730119,"kind":"home","place":"Wanaka","lon":169.16661,"lat":-44.700857},{"key":"h040","id":3823389,"kind":"home","place":"Hillcrest","lon":174.740211,"lat":-36.795678},{"key":"h041","id":4729225,"kind":"home","place":"Wanaka","lon":169.144451,"lat":-44.701712},{"key":"h042","id":4724191,"kind":"home","place":"Wanaka","lon":169.130702,"lat":-44.681997},{"key":"h043","id":5129533,"kind":"home","place":"Island Bay","lon":174.778078,"lat":-41.331568},{"key":"h044","id":4747629,"kind":"home","place":"Wanaka","lon":169.230689,"lat":-44.662788},{"key":"h045","id":5373726,"kind":"home","place":"Lake Hawea","lon":169.256664,"lat":-44.619316},{"key":"h046","id":4739917,"kind":"home","place":"Wanaka","lon":169.142646,"lat":-44.68896},{"key":"h047","id":4740662,"kind":"home","place":"Queenstown","lon":168.738293,"lat":-44.987568},{"key":"h048","id":4744521,"kind":"home","place":"Queenstown","lon":168.768141,"lat":-44.994486},{"key":"h049","id":3886813,"kind":"home","place":"Hillcrest","lon":174.726177,"lat":-36.801929},{"key":"h050","id":3527472,"kind":"home","place":"Island Bay","lon":174.780801,"lat":-41.331383},{"key":"h051","id":5373231,"kind":"home","place":"Queenstown","lon":168.755679,"lat":-44.994586},{"key":"h052","id":4718782,"kind":"home","place":"Queenstown","lon":168.755165,"lat":-45.06959},{"key":"h053","id":4747705,"kind":"home","place":"Queenstown","lon":168.671288,"lat":-44.98932},{"key":"h054","id":4733832,"kind":"home","place":"Queenstown","lon":168.628627,"lat":-45.041373},{"key":"h055","id":2045542,"kind":"home","place":"Somerfield","lon":172.628585,"lat":-43.555144},{"key":"h056","id":4744224,"kind":"home","place":"Queenstown","lon":168.663163,"lat":-45.023064},{"key":"h057","id":1621254,"kind":"home","place":"Cromwell","lon":169.201071,"lat":-45.046912},{"key":"h058","id":4745447,"kind":"home","place":"Wanaka","lon":169.120516,"lat":-44.702376},{"key":"h059","id":4731293,"kind":"home","place":"Queenstown","lon":168.696182,"lat":-45.041128},{"key":"h060","id":5372749,"kind":"home","place":"Queenstown","lon":168.634867,"lat":-45.03828},{"key":"h061","id":4726373,"kind":"home","place":"Queenstown","lon":168.772506,"lat":-45.003757},{"key":"h062","id":4724944,"kind":"home","place":"Wanaka","lon":169.151392,"lat":-44.689619},{"key":"h063","id":4743312,"kind":"home","place":"Wanaka","lon":169.1741,"lat":-44.679799},{"key":"h064","id":4735150,"kind":"home","place":"Queenstown","lon":168.664006,"lat":-45.028482},{"key":"h065","id":1555328,"kind":"home","place":"Cromwell","lon":169.188599,"lat":-45.04577},{"key":"h066","id":4724248,"kind":"home","place":"Wanaka","lon":169.131404,"lat":-44.688186},{"key":"h067","id":5371735,"kind":"home","place":"Queenstown","lon":168.764559,"lat":-45.005158},{"key":"h068","id":2046165,"kind":"home","place":"Somerfield","lon":172.634026,"lat":-43.557625},{"key":"h069","id":4748815,"kind":"home","place":"Wanaka","lon":169.131292,"lat":-44.704757},{"key":"h070","id":4737771,"kind":"home","place":"Queenstown","lon":168.686013,"lat":-44.980189},{"key":"h071","id":4718816,"kind":"home","place":"Queenstown","lon":168.749414,"lat":-45.06289},{"key":"h072","id":3893288,"kind":"home","place":"Hillcrest","lon":174.736328,"lat":-36.787564},{"key":"h073","id":5173671,"kind":"home","place":"Cromwell","lon":169.186349,"lat":-45.045242},{"key":"h074","id":3371884,"kind":"home","place":"Island Bay","lon":174.773952,"lat":-41.338952},{"key":"h075","id":4742254,"kind":"home","place":"Queenstown","lon":168.745842,"lat":-45.079811},{"key":"h076","id":4741956,"kind":"home","place":"Lake Hawea","lon":169.260491,"lat":-44.610391},{"key":"h077","id":4726392,"kind":"home","place":"Queenstown","lon":168.784106,"lat":-45.005414},{"key":"h078","id":3893150,"kind":"home","place":"Hillcrest","lon":174.729318,"lat":-36.789021},{"key":"h079","id":4726161,"kind":"home","place":"Queenstown","lon":168.724869,"lat":-45.01639},{"key":"h080","id":4751209,"kind":"home","place":"Queenstown","lon":168.669123,"lat":-45.031893},{"key":"h081","id":4747277,"kind":"home","place":"Queenstown","lon":168.754448,"lat":-44.998936},{"key":"h082","id":5371214,"kind":"home","place":"Queenstown","lon":168.671135,"lat":-45.031489},{"key":"h083","id":4731143,"kind":"home","place":"Queenstown","lon":168.779871,"lat":-45.009325},{"key":"h084","id":2102458,"kind":"home","place":"Somerfield","lon":172.624844,"lat":-43.562113},{"key":"h085","id":5174354,"kind":"home","place":"Arrowtown","lon":168.864317,"lat":-44.980519},{"key":"h086","id":4749259,"kind":"home","place":"Wanaka","lon":169.133568,"lat":-44.708295},{"key":"h087","id":3865281,"kind":"home","place":"Hillcrest","lon":174.729625,"lat":-36.794249},{"key":"h088","id":4749294,"kind":"home","place":"Wanaka","lon":169.136226,"lat":-44.712723},{"key":"h089","id":1638288,"kind":"home","place":"Cromwell","lon":169.206125,"lat":-45.048275},{"key":"h090","id":4726862,"kind":"home","place":"Queenstown","lon":168.779357,"lat":-45.007179},{"key":"h091","id":4740326,"kind":"home","place":"Queenstown","lon":168.678012,"lat":-45.034565},{"key":"h092","id":4730755,"kind":"home","place":"Queenstown","lon":168.778689,"lat":-45.011088},{"key":"h093","id":4722600,"kind":"home","place":"Queenstown","lon":168.726502,"lat":-45.015409},{"key":"h094","id":4749784,"kind":"home","place":"Wanaka","lon":169.177321,"lat":-44.686816},{"key":"h095","id":3823892,"kind":"home","place":"Hillcrest","lon":174.743585,"lat":-36.7913},{"key":"h096","id":5372925,"kind":"home","place":"Queenstown","lon":168.743373,"lat":-45.074555},{"key":"h097","id":2101579,"kind":"home","place":"Somerfield","lon":172.633589,"lat":-43.55843},{"key":"h098","id":3491459,"kind":"home","place":"Island Bay","lon":174.767099,"lat":-41.345877},{"key":"h099","id":4741933,"kind":"home","place":"Lake Hawea","lon":169.25579,"lat":-44.609852},{"key":"h100","id":4729935,"kind":"home","place":"Glenorchy","lon":168.391452,"lat":-44.852405},{"key":"h101","id":4745752,"kind":"home","place":"Wanaka","lon":169.162167,"lat":-44.681124},{"key":"h102","id":4733603,"kind":"home","place":"Wanaka","lon":169.182351,"lat":-44.68096},{"key":"h103","id":5376466,"kind":"home","place":"Wanaka","lon":169.156323,"lat":-44.681752},{"key":"h104","id":5166446,"kind":"home","place":"Somerfield","lon":172.621579,"lat":-43.564895},{"key":"h105","id":3865166,"kind":"home","place":"Hillcrest","lon":174.731938,"lat":-36.789745},{"key":"h106","id":3892986,"kind":"home","place":"Hillcrest","lon":174.731529,"lat":-36.787499},{"key":"h107","id":4726077,"kind":"home","place":"Queenstown","lon":168.731352,"lat":-45.020846},{"key":"h108","id":4732895,"kind":"home","place":"Kingston","lon":168.713586,"lat":-45.331564},{"key":"h109","id":4742796,"kind":"home","place":"Queenstown","lon":168.794807,"lat":-44.999322},{"key":"h110","id":926940168,"kind":"home","place":"Arrowtown","lon":168.796172,"lat":-44.949521},{"key":"h111","id":5371962,"kind":"home","place":"Queenstown","lon":168.793871,"lat":-45.004687},{"key":"h112","id":3490588,"kind":"home","place":"Island Bay","lon":174.767945,"lat":-41.347074},{"key":"h113","id":1633936,"kind":"home","place":"Cromwell","lon":169.206981,"lat":-45.045089},{"key":"h114","id":1540607,"kind":"home","place":"Cromwell","lon":169.211266,"lat":-45.044858},{"key":"h115","id":4749592,"kind":"home","place":"Wanaka","lon":169.128995,"lat":-44.703776},{"key":"h116","id":3886773,"kind":"home","place":"Hillcrest","lon":174.727398,"lat":-36.802878},{"key":"h117","id":3371562,"kind":"home","place":"Island Bay","lon":174.772103,"lat":-41.340927},{"key":"h118","id":3893034,"kind":"home","place":"Hillcrest","lon":174.731168,"lat":-36.789375},{"key":"h119","id":4747259,"kind":"home","place":"Queenstown","lon":168.753919,"lat":-44.999174},{"key":"h120","id":4749834,"kind":"home","place":"Wanaka","lon":169.180608,"lat":-44.686383},{"key":"h121","id":4723736,"kind":"home","place":"Wanaka","lon":169.130961,"lat":-44.681228},{"key":"h122","id":5374948,"kind":"home","place":"Wanaka","lon":169.167408,"lat":-44.675739},{"key":"h123","id":1536946,"kind":"home","place":"Cromwell","lon":169.184259,"lat":-45.039597},{"key":"h124","id":4725156,"kind":"home","place":"Queenstown","lon":168.648533,"lat":-45.035225},{"key":"h125","id":4728389,"kind":"home","place":"Arrowtown","lon":168.815395,"lat":-44.943828},{"key":"h126","id":4743197,"kind":"home","place":"Wanaka","lon":169.164758,"lat":-44.676563},{"key":"h127","id":4731952,"kind":"home","place":"Queenstown","lon":168.710322,"lat":-45.019067},{"key":"h128","id":4726594,"kind":"home","place":"Queenstown","lon":168.690423,"lat":-44.978358},{"key":"h129","id":3371097,"kind":"home","place":"Island Bay","lon":174.771307,"lat":-41.337543},{"key":"h130","id":2029139,"kind":"home","place":"Somerfield","lon":172.628838,"lat":-43.565194},{"key":"h131","id":4721494,"kind":"home","place":"Queenstown","lon":168.679834,"lat":-44.982794},{"key":"h132","id":1998846,"kind":"home","place":"Somerfield","lon":172.613356,"lat":-43.570319},{"key":"h133","id":4729311,"kind":"home","place":"Queenstown","lon":168.689559,"lat":-45.024322},{"key":"h134","id":3864014,"kind":"home","place":"Hillcrest","lon":174.733334,"lat":-36.79793},{"key":"h135","id":4736555,"kind":"home","place":"Arrowtown","lon":168.841084,"lat":-44.94357},{"key":"h136","id":4747994,"kind":"home","place":"Queenstown","lon":168.758251,"lat":-44.975168},{"key":"h137","id":4741323,"kind":"home","place":"Queenstown","lon":168.687755,"lat":-45.04427},{"key":"h138","id":4743265,"kind":"home","place":"Wanaka","lon":169.172521,"lat":-44.680565},{"key":"h139","id":4745448,"kind":"home","place":"Wanaka","lon":169.119047,"lat":-44.706046},{"key":"h140","id":4740446,"kind":"home","place":"Queenstown","lon":168.671536,"lat":-45.03544},{"key":"h141","id":4734843,"kind":"home","place":"Queenstown","lon":168.660316,"lat":-45.027388},{"key":"h142","id":5370680,"kind":"home","place":"Queenstown","lon":168.795459,"lat":-44.980965},{"key":"h143","id":3824061,"kind":"home","place":"Hillcrest","lon":174.745086,"lat":-36.790414},{"key":"h144","id":4732994,"kind":"home","place":"Kingston","lon":168.716104,"lat":-45.33279},{"key":"h145","id":3912142,"kind":"home","place":"Hillcrest","lon":174.732106,"lat":-36.799823},{"key":"h146","id":4741805,"kind":"home","place":"Queenstown","lon":168.687643,"lat":-45.044906},{"key":"h147","id":4723865,"kind":"home","place":"Wanaka","lon":169.125873,"lat":-44.682059},{"key":"h148","id":1529542,"kind":"home","place":"Cromwell","lon":169.21708,"lat":-45.039909},{"key":"h149","id":5375254,"kind":"home","place":"Lake Hawea","lon":169.274067,"lat":-44.611534},{"key":"h150","id":4743267,"kind":"home","place":"Wanaka","lon":169.173924,"lat":-44.678852},{"key":"h151","id":3824043,"kind":"home","place":"Hillcrest","lon":174.741144,"lat":-36.795986},{"key":"h152","id":4748332,"kind":"home","place":"Wanaka","lon":169.135916,"lat":-44.700333},{"key":"h153","id":4726039,"kind":"home","place":"Queenstown","lon":168.732084,"lat":-45.018324},{"key":"h154","id":4726762,"kind":"home","place":"Queenstown","lon":168.778239,"lat":-45.004251},{"key":"h155","id":1999736,"kind":"home","place":"Somerfield","lon":172.616932,"lat":-43.570353},{"key":"h156","id":4741448,"kind":"home","place":"Queenstown","lon":168.685373,"lat":-45.046045},{"key":"h157","id":4749331,"kind":"home","place":"Wanaka","lon":169.13133,"lat":-44.7112},{"key":"h158","id":3893995,"kind":"home","place":"Hillcrest","lon":174.739067,"lat":-36.787024},{"key":"h159","id":4725390,"kind":"home","place":"Wanaka","lon":169.150221,"lat":-44.689088},{"key":"h160","id":4740586,"kind":"home","place":"Queenstown","lon":168.672723,"lat":-45.035636},{"key":"h161","id":3528731,"kind":"home","place":"Island Bay","lon":174.771799,"lat":-41.329723},{"key":"h162","id":1602395,"kind":"home","place":"Cromwell","lon":169.205096,"lat":-45.04285},{"key":"h163","id":5171879,"kind":"home","place":"Cromwell","lon":169.178061,"lat":-45.047088},{"key":"h164","id":4741165,"kind":"home","place":"Lake Hawea","lon":169.25593,"lat":-44.6157},{"key":"h165","id":4726464,"kind":"home","place":"Queenstown","lon":168.774298,"lat":-45.005808},{"key":"h166","id":2102201,"kind":"home","place":"Somerfield","lon":172.621666,"lat":-43.563271},{"key":"h167","id":4738743,"kind":"home","place":"Queenstown","lon":168.749733,"lat":-45.070826},{"key":"h168","id":4720559,"kind":"home","place":"Wanaka","lon":169.14046,"lat":-44.673438},{"key":"h169","id":5374252,"kind":"home","place":"Wanaka","lon":169.142279,"lat":-44.709232},{"key":"h170","id":5129557,"kind":"home","place":"Island Bay","lon":174.770167,"lat":-41.33499},{"key":"h171","id":4724942,"kind":"home","place":"Wanaka","lon":169.151436,"lat":-44.688815},{"key":"h172","id":4745158,"kind":"home","place":"Lake Hawea","lon":169.27236,"lat":-44.613304},{"key":"h173","id":4735034,"kind":"home","place":"Queenstown","lon":168.66089,"lat":-45.025467},{"key":"h174","id":4750969,"kind":"home","place":"Queenstown","lon":168.681726,"lat":-45.031182},{"key":"h175","id":4743202,"kind":"home","place":"Wanaka","lon":169.163128,"lat":-44.676453},{"key":"h176","id":4726912,"kind":"home","place":"Queenstown","lon":168.771653,"lat":-45.006334},{"key":"h177","id":4735023,"kind":"home","place":"Queenstown","lon":168.667984,"lat":-45.03165},{"key":"h178","id":5373054,"kind":"home","place":"Arrowtown","lon":168.798416,"lat":-44.95035},{"key":"h179","id":4733447,"kind":"home","place":"Wanaka","lon":169.180464,"lat":-44.677195},{"key":"h180","id":4720143,"kind":"home","place":"Arrowtown","lon":168.836134,"lat":-44.945254},{"key":"h181","id":1635809,"kind":"home","place":"Cromwell","lon":169.198056,"lat":-45.047892},{"key":"h182","id":1518391,"kind":"home","place":"Cromwell","lon":169.196607,"lat":-45.050971},{"key":"h183","id":4740501,"kind":"home","place":"Queenstown","lon":168.67259,"lat":-45.034495},{"key":"h184","id":4730672,"kind":"home","place":"Queenstown","lon":168.740263,"lat":-45.029376},{"key":"h185","id":4726355,"kind":"home","place":"Queenstown","lon":168.783087,"lat":-45.004352},{"key":"h186","id":4722937,"kind":"home","place":"Lake Hawea","lon":169.279947,"lat":-44.612688},{"key":"h187","id":4741998,"kind":"home","place":"Queenstown","lon":168.751943,"lat":-45.080798},{"key":"h188","id":2098616,"kind":"home","place":"Somerfield","lon":172.616063,"lat":-43.563311},{"key":"h189","id":1631873,"kind":"home","place":"Cromwell","lon":169.185197,"lat":-45.04396},{"key":"h190","id":4750977,"kind":"home","place":"Queenstown","lon":168.675452,"lat":-45.031361},{"key":"h191","id":5371876,"kind":"home","place":"Queenstown","lon":168.756671,"lat":-44.995615},{"key":"h192","id":3893144,"kind":"home","place":"Hillcrest","lon":174.729817,"lat":-36.789192},{"key":"h193","id":3529004,"kind":"home","place":"Island Bay","lon":174.772165,"lat":-41.331331},{"key":"h194","id":3893307,"kind":"home","place":"Hillcrest","lon":174.734287,"lat":-36.789282},{"key":"h195","id":3823893,"kind":"home","place":"Hillcrest","lon":174.744064,"lat":-36.791467},{"key":"h196","id":4739521,"kind":"home","place":"Wanaka","lon":169.145862,"lat":-44.686396},{"key":"h197","id":3485152,"kind":"home","place":"Island Bay","lon":174.76223,"lat":-41.338679},{"key":"h198","id":4743983,"kind":"home","place":"Queenstown","lon":168.661244,"lat":-45.021193},{"key":"h199","id":2092283,"kind":"home","place":"Somerfield","lon":172.617256,"lat":-43.572513},{"key":"h200","id":3863993,"kind":"home","place":"Hillcrest","lon":174.733424,"lat":-36.795935},{"key":"b201","id":3893612,"kind":"business","place":"Hillcrest","lon":174.738703,"lat":-36.783694},{"key":"b202","id":4742352,"kind":"business","place":"Queenstown","lon":168.784566,"lat":-45.002744},{"key":"b203","id":4749446,"kind":"business","place":"Queenstown","lon":168.755306,"lat":-45.011016},{"key":"b204","id":4731480,"kind":"business","place":"Wanaka","lon":169.151837,"lat":-44.709443},{"key":"b205","id":4735220,"kind":"business","place":"Queenstown","lon":168.658469,"lat":-45.031495},{"key":"b206","id":4734745,"kind":"business","place":"Wanaka","lon":169.151279,"lat":-44.704374},{"key":"b207","id":4735342,"kind":"business","place":"Queenstown","lon":168.664132,"lat":-45.031072},{"key":"b208","id":4725947,"kind":"business","place":"Queenstown","lon":168.730061,"lat":-45.016564},{"key":"b209","id":4729241,"kind":"business","place":"Wanaka","lon":169.147982,"lat":-44.705051},{"key":"b210","id":5375495,"kind":"business","place":"Wanaka","lon":169.159289,"lat":-44.699467},{"key":"b211","id":4735324,"kind":"business","place":"Queenstown","lon":168.662875,"lat":-45.031845},{"key":"b212","id":4746949,"kind":"business","place":"Arrowtown","lon":168.806765,"lat":-44.950525},{"key":"b213","id":4735802,"kind":"business","place":"Wanaka","lon":169.132732,"lat":-44.671281},{"key":"b214","id":5372600,"kind":"business","place":"Queenstown","lon":168.660997,"lat":-45.032101},{"key":"b215","id":5373213,"kind":"business","place":"Queenstown","lon":168.756194,"lat":-45.012227},{"key":"b216","id":3528888,"kind":"business","place":"Island Bay","lon":174.773131,"lat":-41.33343},{"key":"b217","id":4748827,"kind":"business","place":"Wanaka","lon":169.127795,"lat":-44.701018},{"key":"b218","id":4749323,"kind":"business","place":"Wanaka","lon":169.136296,"lat":-44.711245},{"key":"b219","id":3893589,"kind":"business","place":"Hillcrest","lon":174.736475,"lat":-36.784366},{"key":"b220","id":1999884,"kind":"business","place":"Somerfield","lon":172.614146,"lat":-43.569127},{"key":"b221","id":5374406,"kind":"business","place":"Wanaka","lon":169.148188,"lat":-44.70954},{"key":"b222","id":3894088,"kind":"business","place":"Hillcrest","lon":174.738,"lat":-36.784039},{"key":"b223","id":4719521,"kind":"business","place":"Arrowtown","lon":168.831728,"lat":-44.938323},{"key":"b224","id":3371910,"kind":"business","place":"Island Bay","lon":174.771668,"lat":-41.339021},{"key":"b225","id":4723752,"kind":"business","place":"Queenstown","lon":168.746301,"lat":-45.016235},{"key":"b226","id":5374091,"kind":"business","place":"Wanaka","lon":169.146487,"lat":-44.704651},{"key":"b227","id":1548535,"kind":"business","place":"Cromwell","lon":169.194354,"lat":-45.051753},{"key":"b228","id":5174673,"kind":"business","place":"Cromwell","lon":169.190261,"lat":-45.051229},{"key":"b229","id":5172917,"kind":"business","place":"Cromwell","lon":169.203175,"lat":-45.045115},{"key":"b230","id":1999624,"kind":"business","place":"Somerfield","lon":172.612677,"lat":-43.564662},{"key":"b231","id":4748016,"kind":"business","place":"Glenorchy","lon":168.398664,"lat":-44.866274},{"key":"b232","id":4748618,"kind":"business","place":"Wanaka","lon":169.126427,"lat":-44.70222},{"key":"b233","id":1559340,"kind":"business","place":"Cromwell","lon":169.188002,"lat":-45.050304},{"key":"b234","id":5372614,"kind":"business","place":"Queenstown","lon":168.751773,"lat":-45.006716},{"key":"b235","id":4735219,"kind":"business","place":"Queenstown","lon":168.658603,"lat":-45.031628},{"key":"b236","id":4721847,"kind":"business","place":"Queenstown","lon":168.736875,"lat":-45.024236},{"key":"b237","id":5155075,"kind":"business","place":"Somerfield","lon":172.626198,"lat":-43.565904},{"key":"b238","id":4726050,"kind":"business","place":"Queenstown","lon":168.662665,"lat":-45.033533},{"key":"b239","id":1564589,"kind":"business","place":"Cromwell","lon":169.195288,"lat":-45.044183},{"key":"b240","id":4719795,"kind":"business","place":"Arrowtown","lon":168.82884,"lat":-44.93981},{"key":"b241","id":4723353,"kind":"business","place":"Queenstown","lon":168.797649,"lat":-44.997269},{"key":"b242","id":4736562,"kind":"business","place":"Arrowtown","lon":168.838088,"lat":-44.94386},{"key":"b243","id":1990279,"kind":"business","place":"Somerfield","lon":172.627477,"lat":-43.566006},{"key":"b244","id":5171384,"kind":"business","place":"Cromwell","lon":169.191953,"lat":-45.050942},{"key":"b245","id":4723926,"kind":"business","place":"Wanaka","lon":169.136557,"lat":-44.683671},{"key":"b246","id":5370516,"kind":"business","place":"Queenstown","lon":168.663309,"lat":-45.022164},{"key":"b247","id":5375036,"kind":"business","place":"Wanaka","lon":169.154154,"lat":-44.709513},{"key":"b248","id":4749751,"kind":"business","place":"Queenstown","lon":168.754464,"lat":-45.012611},{"key":"b249","id":4726736,"kind":"business","place":"Queenstown","lon":168.777779,"lat":-45.005951},{"key":"b250","id":4739219,"kind":"business","place":"Queenstown","lon":168.671407,"lat":-45.042521},{"key":"b251","id":4734780,"kind":"business","place":"Queenstown","lon":168.662584,"lat":-45.03015},{"key":"b252","id":1630393,"kind":"business","place":"Cromwell","lon":169.217681,"lat":-45.038348},{"key":"b253","id":4724397,"kind":"business","place":"Wanaka","lon":169.136826,"lat":-44.684073},{"key":"b254","id":5157682,"kind":"business","place":"Somerfield","lon":172.625004,"lat":-43.56576},{"key":"b255","id":4724503,"kind":"business","place":"Wanaka","lon":169.136705,"lat":-44.694764},{"key":"b256","id":4735620,"kind":"business","place":"Queenstown","lon":168.660519,"lat":-45.032325},{"key":"b257","id":4736372,"kind":"business","place":"Queenstown","lon":168.776796,"lat":-44.996134},{"key":"b258","id":4736365,"kind":"business","place":"Queenstown","lon":168.776948,"lat":-44.995899},{"key":"b259","id":4731035,"kind":"business","place":"Queenstown","lon":168.738296,"lat":-45.025568},{"key":"b260","id":4721884,"kind":"business","place":"Queenstown","lon":168.73661,"lat":-45.024061},{"key":"b261","id":4731467,"kind":"business","place":"Wanaka","lon":169.154122,"lat":-44.70876},{"key":"b262","id":4744250,"kind":"business","place":"Queenstown","lon":168.660803,"lat":-45.018759},{"key":"b263","id":4743556,"kind":"business","place":"Queenstown","lon":168.662607,"lat":-45.022727},{"key":"b264","id":1581951,"kind":"business","place":"Cromwell","lon":169.187627,"lat":-45.04895},{"key":"b265","id":4728128,"kind":"business","place":"Queenstown","lon":168.796759,"lat":-44.997071},{"key":"b266","id":5177705,"kind":"business","place":"Cromwell","lon":169.194347,"lat":-45.04387},{"key":"b267","id":4728048,"kind":"business","place":"Arrowtown","lon":168.815931,"lat":-44.940717},{"key":"b268","id":1513249,"kind":"business","place":"Cromwell","lon":169.191331,"lat":-45.050108},{"key":"b269","id":4724661,"kind":"business","place":"Wanaka","lon":169.135664,"lat":-44.686501},{"key":"b270","id":5370318,"kind":"business","place":"Queenstown","lon":168.661704,"lat":-45.033122},{"key":"b271","id":1585718,"kind":"business","place":"Cromwell","lon":169.196157,"lat":-45.052954},{"key":"b272","id":4749467,"kind":"business","place":"Queenstown","lon":168.754108,"lat":-45.008798},{"key":"b273","id":1990342,"kind":"business","place":"Somerfield","lon":172.624543,"lat":-43.564852},{"key":"b274","id":4749417,"kind":"business","place":"Queenstown","lon":168.757011,"lat":-45.014441},{"key":"b275","id":3862912,"kind":"business","place":"Hillcrest","lon":174.733578,"lat":-36.797085},{"key":"b276","id":4748057,"kind":"business","place":"Queenstown","lon":168.748957,"lat":-45.006988},{"key":"b277","id":5370314,"kind":"business","place":"Queenstown","lon":168.741478,"lat":-45.01392},{"key":"b278","id":4727237,"kind":"business","place":"Wanaka","lon":169.144252,"lat":-44.691535},{"key":"b279","id":4749428,"kind":"business","place":"Queenstown","lon":168.753783,"lat":-45.007478},{"key":"b280","id":4744126,"kind":"business","place":"Queenstown","lon":168.740702,"lat":-45.013481},{"key":"b281","id":4718593,"kind":"business","place":"Queenstown","lon":168.8293,"lat":-44.970247},{"key":"b282","id":1543079,"kind":"business","place":"Cromwell","lon":169.193611,"lat":-45.053365},{"key":"b283","id":4724361,"kind":"business","place":"Wanaka","lon":169.134381,"lat":-44.69563},{"key":"b284","id":4722403,"kind":"business","place":"Wanaka","lon":169.198513,"lat":-44.672917},{"key":"b285","id":4679036,"kind":"business","place":"Queenstown","lon":168.661759,"lat":-45.030671},{"key":"b286","id":4741879,"kind":"business","place":"Lake Hawea","lon":169.253756,"lat":-44.609747},{"key":"b287","id":4727268,"kind":"business","place":"Wanaka","lon":169.141775,"lat":-44.691024},{"key":"b288","id":4749468,"kind":"business","place":"Queenstown","lon":168.749128,"lat":-45.008015},{"key":"b289","id":4746023,"kind":"business","place":"Arrowtown","lon":168.840289,"lat":-44.94897},{"key":"b290","id":5370535,"kind":"business","place":"Arrowtown","lon":168.831631,"lat":-44.938754},{"key":"b291","id":1575182,"kind":"business","place":"Cromwell","lon":169.203229,"lat":-45.044959},{"key":"b292","id":4724824,"kind":"business","place":"Wanaka","lon":169.134751,"lat":-44.696971},{"key":"b293","id":4734923,"kind":"business","place":"Queenstown","lon":168.660701,"lat":-45.03219},{"key":"b294","id":4727902,"kind":"business","place":"Queenstown","lon":168.786712,"lat":-44.998529},{"key":"b295","id":4721846,"kind":"business","place":"Queenstown","lon":168.736836,"lat":-45.024557},{"key":"b296","id":4730951,"kind":"business","place":"Queenstown","lon":168.740963,"lat":-45.025218},{"key":"b297","id":4726895,"kind":"business","place":"Queenstown","lon":168.777935,"lat":-45.005377},{"key":"b298","id":4724167,"kind":"business","place":"Wanaka","lon":169.1369,"lat":-44.686525},{"key":"b299","id":5373354,"kind":"business","place":"Arrowtown","lon":168.839448,"lat":-44.94872},{"key":"b300","id":5375136,"kind":"business","place":"Wanaka","lon":169.153127,"lat":-44.704642}];
 const VERDICTS = [["perfect", "Near perfect", "\ud83c\udf1f", false], ["good", "Good(ish)", "\ud83d\udc4d", true], ["minor", "Small faults", "\ud83e\udd14", true], ["wrong", "Wrong", "\u274c", true]];          // [key, label, emoji, opens the comment box]
-const POINT_KINDS = [["missing_line", "A roof line is missing here"], ["wrong_line", "This line is wrong"], ["outline", "The roof edge is wrong here"], ["missed_obstruction", "Something is in the way here"], ["false_obstruction", "Nothing is in the way here"], ["panels", "Panels are wrong here"], ["other", "Something else"]];
 const IMG = "https://storage.googleapis.com/solar-potential-map-tiles/rate/roofs1/";
 const STORE = "https://storage.googleapis.com/upload/storage/v1/b/solar-potential-map-answers/o";              // "" = answers stay in this browser
 const SET = "roofs1";
@@ -268,6 +322,7 @@ function show() {
   cur = queue.shift();
   if (!cur) return roundEnd(false);
   pins = []; sel = -1; picked = null; busy = false;
+  el("pop").hidden = true; el("pop-text").value = "";
   clearTimeout(tapTimer); lastTap = null; ptrs.clear(); pinch = drag = null;
   Z.s = 1; Z.x = 0; Z.y = 0; applyZoom(); el("ztip").style.opacity = rated() < 3 ? 1 : 0;
   el("img-photo").src = IMG + cur.key + "_p.jpg";
@@ -287,7 +342,7 @@ function show() {
 
 function record(verdict) {
   const a = { id: cur.id, verdict, comment: verdict === "skip" ? "" : el("comment-text").value.trim().slice(0, 500),
-              points: pins.map(p => ({ x: p.x, y: p.y, kind: p.kind })), at: new Date().toISOString() };
+              points: pins.map(p => ({ x: p.x, y: p.y, text: (p.text || "").trim() })), at: new Date().toISOString() };
   state.answers[cur.key] = a; save(); send(cur.key, a);
   if (verdict !== "skip") done++;
 }
@@ -358,34 +413,72 @@ function roundEnd(none) {
 el("more").addEventListener("click", () => start(state.kind));
 el("switch").addEventListener("click", () => { document.body.classList.remove("playing"); el("cheer").hidden = true; el("play").hidden = true; el("start").hidden = false; intro(); });
 
-// --- pins ---
+// --- pins: a click on the picture drops a numbered pin and opens a comment box at that spot ---
+function placePop() {
+  const pop = el("pop");
+  if (sel < 0 || !pins[sel]) { pop.hidden = true; return; }
+  const w = el("stage").clientWidth, h = el("stage").clientHeight;
+  const px = Z.x + pins[sel].x * w * Z.s, py = Z.y + pins[sel].y * h * Z.s;
+  if (px < -4 || py < -4 || px > w + 4 || py > h + 4) { pop.hidden = true; return; }     // its pin has been panned off the picture
+  pop.hidden = false;
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  pop.style.left = Math.max(6, Math.min(w - pw - 6, px - pw / 2)) + "px";
+  const below = py + 20 + ph <= h - 4 || py - 20 - ph < 4;
+  pop.style.top = (below ? Math.min(h - ph - 4, py + 20) : py - 20 - ph) + "px";
+  pop.classList.toggle("above", !below);
+  pop.style.setProperty("--tip", Math.max(14, Math.min(pw - 14, px - parseFloat(pop.style.left))) + "px");
+}
 function drawPins() {
-  const stage = el("zoomer");
-  stage.querySelectorAll(".pin").forEach(p => p.remove());
+  const zm = el("zoomer");
+  zm.querySelectorAll(".pin").forEach(p => p.remove());
   pins.forEach((p, i) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "pin" + (i === sel ? " on" : ""); b.textContent = String(i + 1);
     b.style.left = (100 * p.x) + "%"; b.style.top = (100 * p.y) + "%";
     if (!p.fresh) b.style.animation = "none";
     p.fresh = false;
-    b.setAttribute("aria-label", `Pin ${i + 1}`);
+    b.setAttribute("aria-label", `Comment ${i + 1}` + (p.text ? ": " + p.text : ""));
     b.addEventListener("pointerdown", e => e.stopPropagation());
-    b.addEventListener("click", e => { e.stopPropagation(); sel = i; drawPins(); });
-    stage.appendChild(b);
+    b.addEventListener("click", e => { e.stopPropagation(); openPin(i); });
+    zm.appendChild(b);
   });
-  el("pinbox").hidden = sel < 0;
-  el("hint").textContent = pins.length ? `${pins.length} pin${pins.length === 1 ? "" : "s"} on this roof` : "Tap the picture to pin what's wrong";
-  if (sel < 0) return;
-  el("pin-title").textContent = `Pin ${sel + 1}: what is wrong here?`;
-  const chips = el("pin-kinds"); chips.textContent = "";
-  POINT_KINDS.forEach(([k, label]) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", String(pins[sel].kind === k));
-    b.addEventListener("click", () => { pins[sel].kind = k; drawPins(); });
-    chips.appendChild(b);
+  el("hint").textContent = pins.length ? `${pins.length} comment${pins.length === 1 ? "" : "s"} on the picture` : "Click the picture to comment on a spot";
+  const list = el("pinlist"); list.textContent = "";
+  pins.forEach((p, i) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button"); b.type = "button"; b.className = "pinrow" + (i === sel ? " on" : "");
+    const n = document.createElement("i"); n.textContent = String(i + 1);
+    const t = document.createElement("span"); t.textContent = p.text || "No comment yet"; if (!p.text) t.className = "muted";
+    b.append(n, t); b.addEventListener("click", () => openPin(i));
+    li.appendChild(b); list.appendChild(li);
   });
+  el("prompt").classList.toggle("done", pins.length > 0);
+  if (sel >= 0) { el("pop-label").textContent = `Comment ${sel + 1}: what's wrong here?`; if (el("pop-text").value !== (pins[sel].text || "")) el("pop-text").value = pins[sel].text || ""; }
+  placePop();
 }
-function addPin(x, y) { if (busy) return; pins.push({ x, y, kind: "other", fresh: true }); sel = pins.length - 1; drawPins(); }
+function openPin(i) { sel = i; drawPins(); el("pop-text").focus({ preventScroll: true }); }
+function closePin() { sel = -1; drawPins(); }
+function addPin(x, y) { if (busy) return; pins.push({ x, y, text: "", fresh: true }); openPin(pins.length - 1); }
+el("stage").addEventListener("keydown", e => {            // keyboard: a comment in the middle of the picture
+  if (e.target !== el("stage") || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault(); addPin(0.5, 0.5);
+});
+["pointerdown", "pointerup", "click", "wheel", "dblclick"].forEach(t => el("pop").addEventListener(t, e => e.stopPropagation()));
+el("pop-text").addEventListener("input", e => {
+  if (sel < 0) return;
+  pins[sel].text = e.target.value.slice(0, 300);
+  const row = el("pinlist").children[sel]; if (row) { const t = row.querySelector("span"); t.textContent = pins[sel].text || "No comment yet"; t.className = pins[sel].text ? "" : "muted"; }
+});
+el("pop-text").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); closePin(); } else if (e.key === "Escape") closePin(); });
+el("pop-done").addEventListener("click", closePin);
+el("pop-remove").addEventListener("click", () => { pins.splice(sel, 1); closePin(); });
+el("toggle").addEventListener("click", () => {
+  const on = el("toggle").getAttribute("aria-pressed") !== "true";
+  el("toggle").setAttribute("aria-pressed", String(on));
+  el("toggle").innerHTML = on ? "&#128065; Show the drawing" : "&#128065; Show the photo only";
+  el("img-draw").style.opacity = on ? 0 : 1;
+});
+
 // --- zoom: two fingers pinch, a trackpad pinches or scrolls, a double tap zooms in and out, one finger drags a zoomed roof.
 // A tap that is none of those drops a pin. Pins are placed in the picture's own frame, so they hold their roof when it is zoomed.
 const Z = { s: 1, x: 0, y: 0, max: 6 };
@@ -401,6 +494,7 @@ function applyZoom(anim) {
   el("zout").disabled = Z.s <= 1.01; el("zin").disabled = Z.s >= Z.max - 0.01;
   if (Z.s > 1.01) el("ztip").style.opacity = 0;
   if (Z.s > 1.25) sharpen();
+  placePop();
 }
 function zoomAt(cx, cy, ns, anim) {          // keep the point under (cx, cy), in stage pixels, where it is
   ns = Math.max(1, Math.min(Z.max, ns));
@@ -419,7 +513,7 @@ function sharpen() {                         // the double-size pictures, fetche
 const stageXY = e => { const r = el("stage").getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const ptrs = new Map(); let pinch = null, drag = null, lastTap = null, tapTimer = 0;
 el("stage").addEventListener("pointerdown", e => {
-  if (e.target.closest(".zoomctl, .pin") || (e.pointerType === "mouse" && e.button !== 0)) return;
+  if (e.target.closest(".zoomctl, .pin, .pop") || (e.pointerType === "mouse" && e.button !== 0)) return;
   el("stage").setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, stageXY(e));
   if (ptrs.size === 2) {
@@ -475,19 +569,6 @@ const midZoom = f => { const w = el("stage").clientWidth; zoomAt(w / 2, w / 2, Z
 el("zin").addEventListener("click", e => { e.stopPropagation(); midZoom(1.6); });
 el("zout").addEventListener("click", e => { e.stopPropagation(); midZoom(1 / 1.6); });
 addEventListener("resize", () => applyZoom());
-el("stage").addEventListener("keydown", e => {            // keyboard: a pin in the middle of the picture
-  if (e.target !== el("stage") || (e.key !== "Enter" && e.key !== " ")) return;
-  e.preventDefault(); addPin(0.5, 0.5);
-});
-el("pin-done").addEventListener("click", () => { sel = -1; drawPins(); });
-el("pin-remove").addEventListener("click", () => { pins.splice(sel, 1); sel = -1; drawPins(); });
-el("toggle").addEventListener("click", () => {
-  const on = el("toggle").getAttribute("aria-pressed") !== "true";
-  el("toggle").setAttribute("aria-pressed", String(on));
-  el("toggle").innerHTML = on ? "&#128065; Show the drawing" : "&#128065; Show the photo only";
-  el("img-draw").style.opacity = on ? 0 : 1;
-});
-
 VERDICTS.forEach(v => {
   const b = document.createElement("button");
   b.type = "button"; b.className = "v-" + v[0]; b.dataset.v = v[0];
