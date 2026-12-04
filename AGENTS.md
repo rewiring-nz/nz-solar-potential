@@ -936,6 +936,13 @@ figure for the same thing. Code enforces this:
   Controls are 42 px or more and text fields 16 px (iOS zooms the page on
   focus below that). The assumptions and report dialogs live in
   `.dashboard-stack`, so a phone hides its children, never the stack.
+- The panel density slider hides panels through feature state, never a
+  paint-expression change: the layout source promotes `fill_rank` to the
+  feature id and `applyRankStates` in `rooftop-solar.html` sets `cut` per
+  rank. A data-driven paint change, `global-state` or a visibility toggle
+  makes MapLibre re-parse every loaded tile (measured: 350-600 ms a step on
+  4 tiles; feature state about 2 ms, no reload). It relies on `fill_rank`
+  never falling as `fill_order` rises within a roof (checked on 539 roofs).
 - The selection spotlight (the dimming around a selected building) fades
   out while every selected building is off screen and returns when one is
   back in view (`focusBox` in `rooftop-solar.html`).
