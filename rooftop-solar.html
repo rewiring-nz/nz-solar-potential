@@ -2454,22 +2454,48 @@ function mergeBuildingProps(list) {
 }
 let selectedBuildingProps = null;  // buildings-source props of the open panel (deciles included)
 
-// Density is applied as a PAINT expression, never a filter. setFilter forces
-// MapLibre to re-evaluate and re-upload the geometry of every loaded tile --
-// with the whole town tiled that made the density slider crawl. A paint
-// change only rebinds shader properties, so dragging is smooth at any zoom.
+// THE DENSITY SLIDER HIDES PANELS THROUGH FEATURE STATE. Any change to a
+// paint expression that reads feature properties makes MapLibre re-parse
+// every loaded tile in its workers: measured on the live site (MapLibre
+// 5.24, central Queenstown, z16.5, 4 layout tiles, 40,736 panels), each 1%
+// step reloaded all 4 tiles and took 350-600 ms to show on a 12-core Mac.
+// global-state and layer visibility reload the same way. Feature state does
+// not: the paint expression below stays the same while the slider moves, and
+// each step sets "cut" on the ranks that crossed the threshold (fill_rank is
+// the promoted id, so one state covers every panel of that rank) -- about
+// 3 ms a step. setFilter is worse still: it re-uploads geometry.
+let _rankCut = [];   // the "cut" state last set for each rank 0-100
+function rankThreshold() {
+  let t = sizingDefault ? Infinity : panelDensityPct;
+  if (densityRevealPct != null) t = Math.min(t, densityRevealPct);
+  return t;
+}
+function applyRankStates() {
+  if (!map.getSource("layout")) return;
+  const t = rankThreshold();
+  for (let r = 0; r <= 100; r++) {
+    const cut = r > t;
+    if (_rankCut[r] === cut) continue;
+    _rankCut[r] = cut;
+    map.setFeatureState({ source: "layout", sourceLayer: "layout", id: r }, { cut });
+  }
+}
 function densityOpacityExpr(baseOpacity) {
+  // fill_rank threshold (the slider, the video's reveal): rankThreshold via
+  // feature state; panels without a rank are never cut
+  const notCut = ["any", ["!", ["has", "fill_rank"]], ["!", ["boolean", ["feature-state", "cut"], false]]];
   let dense = sizingDefault
     ? ["any", ["!", ["has", "fill_order"]],
               ["!=", ["coalesce", ["get", "btype"], "home"], "home"],
               ["in", ["get", "building_id"], ["literal", bigHomeIds]],
               ["<=", ["get", "fill_order"], homeCapPanels()]]
-    : ["any", ["!", ["has", "fill_rank"]],
-              ["<=", ["get", "fill_rank"], panelDensityPct]];
-  if (densityRevealPct != null) dense = ["all", dense, ["any", ["!", ["has", "fill_rank"]],
-                                                          ["<=", ["get", "fill_rank"], densityRevealPct]]];
-  // the open building shows its own system size (bldgSys), not the density
-  if (bldgSys) dense = ["case", ["all", ["==", ["get", "building_id"], bldgSys.buildingId], ["has", "fill_order"]],
+    : notCut;
+  if (sizingDefault && densityRevealPct != null) dense = ["all", dense, notCut];
+  // the open building shows its own system size (bldgSys), not the density.
+  // Following the slider ("map"), its size is the panels within the density
+  // (bldgSysFollowDensity), which the rank state already draws, so the term
+  // is left out and the expression does not change from step to step.
+  if (bldgSys && bldgSys.mode !== "map") dense = ["case", ["all", ["==", ["get", "building_id"], bldgSys.buildingId], ["has", "fill_order"]],
                         ["<=", ["get", "fill_order"], bldgSys.k > 0 ? bldgSysMaxOrder() : -1], dense];
   if (!panelEcon) return ["case", dense, baseOpacity, 0];
   // Filtering by band rides on OPACITY, not setFilter: setFilter re-evaluates
@@ -2671,6 +2697,7 @@ function panelColourExpr() {
 
 function applyPanelDensityPaint() {
   if (!map.getLayer("panels-fill")) return;
+  applyRankStates();
   if (map.getLayer("panel-areas-fill"))
     map.setFilter("panel-areas-fill", panelLayerFilter("panel-areas-fill", layoutExcludedBuildingId));
   map.setPaintProperty("panels-fill", "fill-opacity", densityOpacityExpr(PANEL_FILL_OPACITY));
@@ -3094,7 +3121,10 @@ map.on("load", async () => {
       }, 1000 * r.n);
     }
   });
-  addPmtilesSource("layout", `${DATA_BASE}data/panel_layouts.pmtiles`);
+  // fill_rank is promoted to the feature id so the density slider can hide
+  // panels through feature state (applyRankStates), one state per rank 1-100
+  // shared by every panel of that rank, instead of a data-driven paint change.
+  addPmtilesSource("layout", `${DATA_BASE}data/panel_layouts.pmtiles`, { promoteId: { layout: "fill_rank" } });
   // Adding the SOURCE alone downloads nothing -- MapLibre only requests tiles
   // for a source some layer actually uses (verified in the network waterfall:
   // with just the source, the PMTiles range requests still waited for the
