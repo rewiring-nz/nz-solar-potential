@@ -852,7 +852,7 @@ figure for the same thing. Code enforces this:
   battery simulation it uses.
 - The refit API exists only in `src/live_server.py`; static hosting lacks it.
 - The left dashboard splits the in-view total by building type, one box
-  per group under the density slider (Homes, Businesses, Community
+  per group under the density slider, behind a closed "Building types" toggle (Homes, Businesses, Community
   buildings, Other; `BTYPE_GROUPS` in `rooftop-solar.html`, a display merge
   of the build's `btype`; regrouping needs no rebuild; a type no group lists
   counts under the last group). In money mode each box also shows its
