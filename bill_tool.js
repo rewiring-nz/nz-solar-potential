@@ -1511,7 +1511,7 @@ const BT_CSS = `
 .sx-ynav .sx-btn:disabled { opacity: .35; cursor: default; }
 .sx-ybox { margin-top: 6px; }
 .sx-ychart { cursor: zoom-in; }
-.sx-ybox .sx-tip { width: 230px; font-size: 12.5px; }
+.sx-ybox .sx-tip { font-size: 12.5px; }
 .sx-ysum { font-size: 14px; color: var(--sx-ink); margin-top: 10px; }
 .sx-ysum .ok { color: #34c759; } .sx-ysum .warn { color: #ff9f0a; }
 .sx-bigrow { margin-top: 10px; }
@@ -1550,7 +1550,7 @@ html.light .sx-rsum > div:first-child b { color: #15803d; } html.light .sx-ysum 
 .sx-seasons-big .sx-figs b { font-size: 15px; }
 .sx-seasons-big .sx-figs small { font-size: 11.5px; }
 .sx-seasons-big .sx-sbill { font-size: 14px; }
-.sx-seasons-big .sx-tip { width: 200px; font-size: 12.5px; }
+.sx-seasons-big .sx-tip { font-size: 12.5px; }
 .sx-seasons-big .sx-season { display: grid; grid-template-columns: minmax(0, 1fr) 150px; column-gap: 14px;
   grid-template-areas: "h h" "chart figs" "chart bill"; grid-template-rows: auto 1fr auto; }
 .sx-seasons-big .sx-season-h { grid-area: h; }
@@ -1569,8 +1569,11 @@ body.clb-open .wk-sheet { z-index: 4600; }
 .sx-chart .net { stroke: rgba(255,255,255,.85); stroke-width: 1.3; stroke-dasharray: 2.5 2; stroke-linejoin: round; }
 .sx-chart .zl { stroke: rgba(255,255,255,.3); stroke-width: .7; }
 .sx-key i.nl { background: none; border-top: 2px dotted rgba(255,255,255,.85); height: 0; border-radius: 0; }
-.sx-tip { position: absolute; top: 0; z-index: 3; width: 170px; background: rgba(28,28,30,.96); border: 0.5px solid var(--sx-sep);
-  border-radius: 9px; padding: 7px 9px; font-size: 11.5px; line-height: 1.45; color: var(--sx-ink-2); pointer-events: none; box-shadow: 0 4px 14px rgba(0,0,0,.4); }
+/* The hour's figures sit under the chart, never over it: a box over the
+   chart hid the curves it described. The chart keeps only a cursor line. */
+.sx-tip { margin-top: 4px; min-height: 4.4em; border-top: 0.5px solid var(--sx-sep);
+  padding: 5px 2px 0; font-size: 11.5px; line-height: 1.45; color: var(--sx-ink-2); }
+.sx-tip.idle { color: var(--sx-ink-3); }
 .sx-tip b { color: var(--sx-ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .sx-tip .parts { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 10.5px; color: var(--sx-ink-3); }
 .sx-tip i { display: inline-block; width: 7px; height: 7px; border-radius: 2px; margin-right: 3px; }
@@ -1662,6 +1665,7 @@ function btMoney(v, step) {
 // grid (or the battery) and solar above use is exported. All four seasons
 // share one scale so they compare at a glance. Peak hours are shaded.
 const BT_SOLAR_COLOUR = "#ffd60a";
+const BT_TIP_IDLE = "Point at the chart to see each hour.";
 const BT_BATT_COLOUR = "#0d9488";
 function btSeasonChart(s, sd, ymax, withBatt, size, ymin) {
   // size {W, H} in viewBox units: the lightbox draws a wider, taller box
@@ -1683,7 +1687,10 @@ function btSeasonChart(s, sd, ymax, withBatt, size, ymin) {
   btPeakHours().forEach(([a, b]) => {
     svg += `<rect x="${(L + a * (W - L - R) / 24).toFixed(1)}" y="${T}" width="${((b - a) * (W - L - R) / 24).toFixed(1)}" height="${H - T - B}" class="pk"/>`;
   });
-  const step = ymax > 6 ? (ymax > 12 ? 5 : 2) : ymax > 2 ? 1 : 0.5;
+  // Four to six labelled lines whatever the scale: a fixed step of 5 put
+  // 30 labels on a building that uses 75 kWh an hour, overlapping.
+  const step = (() => { const raw = (ymax - lo0) / 6, p = Math.pow(10, Math.floor(Math.log10(raw)));
+    return [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= raw - 1e-9); })();
   for (let v = Math.ceil(lo0 / step) * step; v < ymax; v += step) {
     if (Math.abs(v) < 1e-9) continue;
     svg += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" class="gl"/>` +
@@ -1969,7 +1976,7 @@ function renderBillTool(box, ctx) {
       const nowM = S[s].nowMonth, aft = S[s][after];
       return `<div class="sx-season${s === BT_SEASON_TAB.on ? " on" : ""}" data-season="${s}">` +
         `<div class="sx-season-h"><b>${BT_CAP(s)}</b><span>${r.run.days[i]} days</span></div>` +
-        `<div class="sx-chartbox">${btSeasonChart(s, SD[s], ymax, withBatt, size, ymin)}<div class="sx-tip" hidden></div></div>` +
+        `<div class="sx-chartbox">${btSeasonChart(s, SD[s], ymax, withBatt, size, ymin)}<div class="sx-tip idle">${BT_TIP_IDLE}</div></div>` +
         `<div class="sx-figs">` +
           fig(`s-use-${s}`, "Use", S[s].use) + fig(`s-made-${s}`, "Solar", S[s].made) +
           fig(`s-imp-${s}`, "From the grid", withBatt ? S[s].impB : S[s].imp) + fig(`s-exp-${s}`, "Exported", withBatt ? S[s].expB : S[s].exp) +
@@ -2341,7 +2348,9 @@ function renderBillTool(box, ctx) {
         const cx = 26 + (h + 0.5) * (VW - 30) / 24;
         cur.setAttribute("x1", cx); cur.setAttribute("x2", cx); cur.style.display = "";
         const k = v => Wk.fmt(v, "kWh", 2);
-        const partsLine = Object.keys(sd.partsH).filter(p => sd.partsH[p][h] > 0.005)
+        // every part the season uses, so the readout keeps one height as the
+        // pointer moves from hour to hour
+        const partsLine = Object.keys(sd.partsH).filter(p => sd.partsH[p].some(v => v > 0.005))
           .map(p => `<span><i style="background:${BT_PART_STYLE[p].colour}"></i>${BT_PART_STYLE[p].label} ${k(sd.partsH[p][h])}</span>`).join("");
         tip.innerHTML = `<b>${row.h}–${String(h + 1).padStart(2, "0")}:00 · ${btIsPeak(h) ? "peak" : "off-peak"} ${(row.buy * 100).toFixed(1)}c</b>` +
           `<div>Use <b>${k(row.use)}</b></div><div class="parts">${partsLine}</div>` +
@@ -2349,10 +2358,9 @@ function renderBillTool(box, ctx) {
           (withBatt ? `<div>From the battery <b>${k(row.fromB || 0)}</b>${row.bExp > 0.0005 ? ` · to the grid <b>${k(row.bExp)}</b>` : ""}</div>` : "") +
           `<div>From the grid <b>${k(row.imp)}</b> · exported <b>${k(row.exp)}</b></div>` +
           `<div>Net load <b>${row.imp - row.exp < -0.0005 ? "−" + k(row.exp - row.imp) : k(row.imp - row.exp)}</b></div>`;
-        tip.hidden = false;
-        tip.style.left = Math.min(Math.max(0, px - 80), rect.width - 170) + "px";
+        tip.classList.remove("idle");
       };
-      const hide = () => { tip.hidden = true; cur.style.display = "none"; };
+      const hide = () => { tip.textContent = BT_TIP_IDLE; tip.classList.add("idle"); cur.style.display = "none"; };
       svg.addEventListener("mousemove", show);
       svg.addEventListener("touchstart", show, { passive: true });
       svg.addEventListener("touchmove", show, { passive: true });
@@ -2374,7 +2382,7 @@ function renderBillTool(box, ctx) {
           `<button type="button" data-cs="-1" aria-label="Previous season">&lsaquo;</button>` +
           `<b>${BT_CAP(s)}</b>` +
           `<button type="button" data-cs="1" aria-label="Next season">&rsaquo;</button></div>` +
-          `<div class="sx-chartbox" title="Open the charts">${btSeasonChart(s, SD[s], ymax, withBatt, { W: 420, H: 150 }, ymin)}<div class="sx-tip" hidden></div></div>` +
+          `<div class="sx-chartbox">${btSeasonChart(s, SD[s], ymax, withBatt, { W: 420, H: 150 }, ymin)}<div class="sx-tip idle">${BT_TIP_IDLE}</div></div>` +
           `<div class="sx-key sx-cs-key"><span><i style="background:${BT_SOLAR_COLOUR}"></i>Solar</span>` +
           usedParts.map(k => `<span><i style="background:${BT_PART_STYLE[k].colour}"></i>${BT_PART_STYLE[k].label}</span>`).join("") +
           `<span><i class="nl"></i>Net from the grid</span><span><i class="pk"></i>Peak price</span><span class="u">kWh each hour</span></div></div>`;
@@ -2510,7 +2518,7 @@ function renderBillTool(box, ctx) {
             `<div class="sx-key"><span><i style="background:#8fb3ff"></i>Use</span><span><i style="background:${BT_SOLAR_COLOUR}"></i>Solar</span>` +
               (withBatt ? `<span><i style="background:${BT_BATT_COLOUR}"></i>Battery: charging (light), in use (solid)</span>` : "") +
               `<span><i class="nl"></i>Net from the grid (below zero: exporting)</span><span class="u sx-yunit"></span></div>` +
-            `<div class="sx-chartbox sx-ybox"><div class="sx-yplot"></div><div class="sx-tip" hidden></div></div>` +
+            `<div class="sx-chartbox sx-ybox"><div class="sx-yplot"></div><div class="sx-tip idle">${BT_TIP_IDLE}</div></div>` +
             `<div class="sx-foot sx-ysum"></div>` +
             `<div class="sx-foot sx-yhow"></div>` +
             `<div class="sx-bigfoot"><button type="button" class="sx-btn sx-ycsv">Download the 8,760 hours (CSV)</button></div>`;
@@ -2598,7 +2606,7 @@ function renderBillTool(box, ctx) {
               return Math.max(0, Math.min(cur.pts.length - 1, Math.floor((u - cur.L) / (cur.W - cur.L - cur.R) * cur.pts.length)));
             };
             svg.addEventListener("mousemove", ev => {
-              const i = at(ev), p = cur.pts[i], rc = svg.getBoundingClientRect();
+              const i = at(ev), p = cur.pts[i];
               const xu = cur.L + (i + 0.5) * (cur.W - cur.L - cur.R) / cur.pts.length;
               line.setAttribute("x1", xu); line.setAttribute("x2", xu); line.style.display = "";
               const when = cur.daily ? dayName(p.doy) : `${dayName(p.doy)}, ${String(p.h).padStart(2, "0")}:00`;
@@ -2608,11 +2616,9 @@ function renderBillTool(box, ctx) {
                 (withBatt ? `<div>From the battery <b>${k(p.fromB)}</b>${p.bExp > 0.0005 ? ` · to the grid <b>${k(p.bExp)}</b>` : ""}</div>` : "") +
                 `<div>From the grid <b>${k(p.imp)}</b> · exported <b>${k(p.exp)}</b></div>` +
                 `<div>Net load <b>${net < -0.0005 ? "−" + k(-net) : k(net)}</b></div>`;
-              tip.hidden = false;
-              tip.style.left = Math.min(Math.max(0, ev.clientX - rc.left - 110), rc.width - 230) + "px";
-              tip.style.top = Math.max(0, ev.clientY - rc.top - 96) + "px";
+              tip.classList.remove("idle");
             });
-            svg.addEventListener("mouseleave", () => { tip.hidden = true; line.style.display = "none"; });
+            svg.addEventListener("mouseleave", () => { tip.textContent = BT_TIP_IDLE; tip.classList.add("idle"); line.style.display = "none"; });
             // tap: one level in, centred on the day tapped
             svg.addEventListener("click", ev => {
               const p = cur.pts[at(ev)], next = { year: "month", month: "week", week: "day" }[BT_YEAR_VIEW.zoom];
