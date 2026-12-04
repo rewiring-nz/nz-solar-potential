@@ -214,6 +214,21 @@ def test_the_readers_shift_measures_a_roof_whichever_reading_leads_it():
             undo()
 
 
+def test_a_lean_measured_beforehand_is_the_one_used():
+    import tempfile
+    with tempfile.TemporaryDirectory() as d:
+        undo = _lean_setup(Path(d), "student")
+        try:
+            out = {}
+            ri._point_leans(out, [77], _Display(0, 0), lead_any=True, lean_of={77: (0.0, 0.2, 5.0, 4.0)})
+            assert out == {"77": [0.0, 0.8, 5.0]}, out
+            out = {}
+            ri._point_leans(out, [77], _Display(0, 0), lead_any=True, lean_of={77: None})
+            assert out == {}, out
+        finally:
+            undo()
+
+
 def test_the_reader_is_handed_the_lean_only_with_the_switch():
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
     import importlib, os, line_reader_faces as L

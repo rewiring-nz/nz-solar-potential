@@ -428,7 +428,7 @@ def _labelled_ids():
     return {int(b) for b, v in B.items() if v.get("faces") or v.get("lines") or v.get("obstructions")}
 
 
-def _point_leans(out, building_ids, tiles, reference=None, lead_any=False):
+def _point_leans(out, building_ids, tiles, reference=None, lead_any=False, lean_of=None):
     """Replace the shift of every roof built from the returns
     (src/point_roof.py) with the lean read off the map's own photo
     (src/photo_lean.py), in `out`. Returns how many.
@@ -500,7 +500,8 @@ def _point_leans(out, building_ids, tiles, reference=None, lead_any=False):
                 out[str(int(bid))] = [round(s[0] - r[0], 2), round(s[1] - r[1], 2), min(s[2], r[2])]
                 n += 1
                 continue
-            k = photo_lean.drawing_lean(doc, photo)
+            # (lean_of: leans measured beforehand, in parallel -- read_shifts)
+            k = lean_of[int(bid)] if lean_of is not None and int(bid) in lean_of else photo_lean.drawing_lean(doc, photo)
             if k is not None:
                 leans[int(bid)] = (float(doc["origin"][0]), float(doc["origin"][1]), *k)
         except Exception as exc:
@@ -549,7 +550,27 @@ def _point_leans(out, building_ids, tiles, reference=None, lead_any=False):
 READ_SHIFT_FILE = "read_shift.json"
 
 
-def read_shifts(region, jobs=1):
+_LEAN_TILES = []
+
+
+def _lean_init(tiles_dir):
+    _LEAN_TILES[:] = [_Tiles(tiles_dir)]
+
+
+def _lean_one(bid):
+    """(building id, its lean in the map's photo or None), in a worker."""
+    from src import photo_lean
+    from src.point_roof import POINT_FACES_DIR
+    tiles = _LEAN_TILES[0]
+    try:
+        doc = json.loads((POINT_FACES_DIR / f"{int(bid)}.json").read_text())
+        return int(bid), photo_lean.drawing_lean(doc, lambda x0, y0, x1, y1: tiles.window(
+            (x0, y0, x1, y1), int(round((y1 - y0) / RES_M)), int(round((x1 - x0) / RES_M))))
+    except Exception:
+        return int(bid), None
+
+
+def read_shifts(region, jobs=None):
     """{building_id: [dx, dy, sharpness]}: where each roof stands in the map's
     photo, for the roof-line reader to read it there (tools/line_reader_faces.py,
     SOLAR_READ_LEAN=1). Written once to data/regions/<r>/read_shift.json and
@@ -587,8 +608,17 @@ def read_shifts(region, jobs=1):
     gdf = gpd.read_file(dd if dd.exists() else paths["outlines"])
     ids = [int(b) for b, g in zip(gdf["building_id"], gdf.geometry)
            if g is not None and not g.is_empty and g.area >= MIN_AREA_M2]
+    # the leans are measured across the cores (0.5 s a roof on one): the
+    # rules that follow need every roof's neighbours, so they run after
+    from concurrent.futures import ProcessPoolExecutor
+    from src.point_roof import POINT_FACES_DIR
+    tiles_dir = paths["dir"] / "display_tiles"
+    have = [b for b in ids if (POINT_FACES_DIR / f"{b}.json").exists()]
+    jobs = jobs or max(1, (os.cpu_count() or 2) - 2)
+    with ProcessPoolExecutor(jobs, initializer=_lean_init, initargs=(tiles_dir,)) as ex:
+        lean_of = dict(ex.map(_lean_one, have, chunksize=8))
     out = {}
-    n = _point_leans(out, ids, _Tiles(paths["dir"] / "display_tiles"), lead_any=True)
+    n = _point_leans(out, ids, _Tiles(tiles_dir), lead_any=True, lean_of=lean_of)
     write_json_atomic(f, out)
     print(f"[{region}] read shifts: {n} of {len(ids)} roofs measured by the lean of their own lines", flush=True)
     return out
