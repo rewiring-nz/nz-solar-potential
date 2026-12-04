@@ -13,6 +13,16 @@
          background: radial-gradient(1200px 500px at 50% -200px, #ffe9b8 0%, transparent 70%), var(--bg); min-height: 100vh; }
   main { max-width: 640px; margin: 0 auto; padding: 18px max(14px, env(safe-area-inset-left)) calc(40px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-right)); }
   header { text-align:center; margin: 4px 0 14px; }
+  /* Back to map: large and always on screen, playing or not, so nobody has
+     to hunt for the way out (it was a link inside the subtitle, which hides
+     once a roof is on screen). */
+  .back-bar { margin: 0 0 10px; }
+  .back-map { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 20px;
+              border-radius: 99px; background: var(--ink); color: #fff; font-weight: 800; font-size: 17px;
+              text-decoration: none; box-shadow: var(--shadow); }
+  .back-map:hover { background: #2b3646; }
+  .back-map:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  body.playing .back-bar { margin-bottom: 6px; }
   .badge { position: relative; width: 64px; height: 64px; margin: 2px auto 8px; border-radius: 20px; display:flex; align-items:center; justify-content:center; font-size: 34px;
            background: linear-gradient(135deg, #fde68a, #f59e0b); box-shadow: 0 10px 24px rgba(245,158,11,.35), inset 0 -4px 0 rgba(0,0,0,.08); animation: float 4s ease-in-out infinite; }
   .badge i { position:absolute; right:-8px; top:-8px; font-style: normal; font-size: 20px; animation: twinkle 1.8s ease-in-out infinite; }
@@ -188,6 +198,7 @@
 </style></head><body>
 <canvas id="fx" aria-hidden="true"></canvas>
 <main>
+  <div class="back-bar"><a class="back-map" id="back-map" href="rooftop-solar.html">&larr; Back to map</a></div>
   <header>
     <div class="badge" aria-hidden="true"><span>&#127968;</span><i>&#10024;</i></div>
     <h1>Roof <span>Improvement</span> Game</h1>
@@ -263,6 +274,16 @@ const IMG = "https://storage.googleapis.com/solar-potential-map-tiles/rate/roofs
 const STORE = "https://storage.googleapis.com/upload/storage/v1/b/solar-potential-map-answers/o";              // "" = answers stay in this browser
 const SET = "roofs1";
 const ROUND = 10;
+// Back to map returns to the view the person left: the map keeps its view in
+// its own URL, so a same-site referrer from the map page is that view.
+(() => {
+  try {
+    const r = new URL(document.referrer);
+    if (r.origin === location.origin && /\/rooftop-solar\.html$|\/$/.test(r.pathname)
+        && r.pathname.replace(/[^/]*$/, "") === location.pathname.replace(/[^/]*$/, ""))
+      document.getElementById("back-map").href = r.pathname + r.search;
+  } catch (e) { /* no referrer */ }
+})();
 const PHRASES = {"perfect": ["I knocked that bad boy out of the park, love it", "Nailed it. I'm framing this one", "Chef's kiss. Next roof!", "That's what peak robot performance looks like"], "good": ["Good(ish)? I'll take it", "Not bad for a robot, right?", "Close enough to brag about. What would you fix?"], "minor": ["So close. What did I miss?", "A few loose tiles. Show me where", "Nearly had it. Tell me the small stuff"], "wrong": ["I tried my best, but I am only robot", "I will get better, your human wisdom feeds me", "Ouch. Fair. Tell me where I went wrong", "Back to robot school for me"]};
 const EXAMPLES = [{"verdict":"perfect","img":"r09.jpg","id":3484921,"caption":"Edge, roof lines and panels all sit right. The orange obstruction is a bit big."},{"verdict":"perfect","img":"r28.jpg","id":2102871,"caption":"Every face found and the panels fill them well."},{"verdict":"good","img":"r29.jpg","id":2045859,"caption":"Really good, but one obstruction is too big and the edge runs past the roof at the bottom right."},{"verdict":"good","img":"r06.jpg","id":3371359,"caption":"Mostly right. A few roof lines wobble where they should be straight."},{"verdict":"minor","img":"r26.jpg","id":2102174,"caption":"A ridge is missed, so panels sit across it, and something in the way is not marked."},{"verdict":"minor","img":"r24.jpg","id":1996414,"caption":"Panels face different ways on matching roof faces, and an obstruction is missed."},{"verdict":"wrong","img":"r13.jpg","id":3845257,"caption":"The edge and the roof lines are both wrong. Not close to the real roof."},{"verdict":"wrong","img":"r22.jpg","id":2101519,"caption":"Roof lines and edge do not match the roof underneath."}];          // [{verdict, img, caption}]: roofs the owner rated
 const EX_BASE = "https://storage.googleapis.com/solar-potential-map-tiles/rate/examples1/";
