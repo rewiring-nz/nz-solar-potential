@@ -121,6 +121,7 @@ def render_docs(root: Path) -> tuple[str, ...]:
         page = (
             '<!doctype html><html lang="en"><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<link rel="icon" href="{to_root}favicon.svg" type="image/svg+xml">'
             f"<title>{html.escape(title)} · NZ solar documentation</title>"
             f"<style>{STYLE}</style><body><nav aria-label=\"Site\">"
             f'<a href="{to_root}rooftop-solar.html">Rooftop solar</a>'

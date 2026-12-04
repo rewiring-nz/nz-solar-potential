@@ -26,11 +26,14 @@
     const at = ring.reduce((a, [x, y]) => [a[0] + x / ring.length, a[1] + y / ring.length], [0, 0]);
     const lngLat = new maplibregl.LngLat(at[0], at[1]);
     map.fire("click", { point: map.project(lngLat), lngLat, originalEvent: {} });
-    for (let i = 0; i < 40 && !(window.__moneyCheck && window.__moneyCheck.buildingId === id); i++) {
-      await new Promise(r => setTimeout(r, 150));
+    // up to 20 s: the check is about agreement, not speed, and a runner that
+    // draws the map in software opened some cards after the 6 s once allowed
+    for (let i = 0; i < 100 && !(window.__moneyCheck && window.__moneyCheck.buildingId === id); i++) {
+      await new Promise(r => setTimeout(r, 200));
     }
     const c = window.__moneyCheck;
-    if (!c || c.buildingId !== id) { bad.push(`#${id}: card did not open`); continue; }
+    if (!c) { bad.push(`#${id}: card did not open within 20 s`); continue; }
+    if (c.buildingId !== id) { bad.push(`#${id}: the click opened #${c.buildingId} instead`); continue; }
     if (Math.abs(c.card - before[id]) > 0.5) bad.push(`#${id}: map ${before[id]} before opening, card ${c.card}`);
     if (c.pill != null && Math.abs(c.card - c.pill) > 0.5) bad.push(`#${id}: map ${c.pill} while open, card ${c.card}`);
   }

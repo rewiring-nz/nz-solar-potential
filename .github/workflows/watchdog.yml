@@ -1,0 +1,53 @@
+name: Watchdog
+
+# tools/schedule_watchdog.py: a scheduled workflow that has not run since it
+# was due, one whose newest run failed, published data past its age limit,
+# or a live site far behind main. GitHub drops scheduled runs without notice:
+# on 4 Dec 2026 the wholesale refresh was 12 hours overdue with no run and the
+# reports job had never fired on its schedule. It runs hourly and on every
+# push to main, so it still runs when GitHub's scheduler does not. A finding
+# opens (or comments on) one issue labelled watchdog; a clean run closes it.
+
+on:
+  schedule:
+    - cron: "53 * * * *"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: watchdog
+  cancel-in-progress: true
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check schedules, data and the site
+        id: watch
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          python tools/schedule_watchdog.py --report report.md
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=pass; [ "${{ steps.watch.outputs.code }}" != 0 ] && state=fail
+          [ -f report.md ] || echo "The watchdog itself failed; see the run log." > report.md
+          bash tools/ci_issue.sh watchdog "Watchdog: a scheduled job or data is overdue" report.md "$state" "$RUN_URL"
+          [ "$state" = pass ]

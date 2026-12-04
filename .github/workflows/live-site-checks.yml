@@ -1,0 +1,79 @@
+name: Live site checks
+
+# Runs tools/site_checks.mjs against the published site: the card, text,
+# overflow, contrast, money and panel-economics checks at desktop and phone
+# size, the Resilience Analysis record, every request and every script error,
+# and the other public pages. These checks were run by hand before; on
+# 4 Dec 2026 they found a fault and a missing data folder that had shipped.
+# After each site deploy it waits for the new build to be live, then checks.
+# A failure opens (or comments on) one issue labelled site-check; the next
+# passing run closes it.
+
+on:
+  workflow_run:
+    workflows: ["Publish static site and documentation"]
+    types: [completed]
+  schedule:
+    - cron: "37 19 * * *"
+  workflow_dispatch:
+  # a change to the checks runs them before it merges (no issue is filed)
+  pull_request:
+    paths:
+      - tools/site_checks.mjs
+      - tools/*_check.js
+      - .github/workflows/live-site-checks.yml
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: live-site-checks
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Wait for the deployed build to be live
+        if: github.event_name == 'workflow_run'
+        env:
+          STARTED: ${{ github.event.workflow_run.run_started_at }}
+        run: |
+          # Pages serves a new build a minute or two after the deploy job ends.
+          # A deploy run can also skip (an older tests run); then the live
+          # build is checked as it is.
+          for i in $(seq 40); do
+            built=$(curl -fsS "https://rewiring-nz.github.io/nz-solar-potential/site_version.json?x=$RANDOM" \
+                    | python3 -c "import json,sys; print(json.load(sys.stdin).get('built',''))" || true)
+            if [[ -n "$built" && ! "$built" < "$STARTED" ]]; then echo "live build $built"; exit 0; fi
+            sleep 15
+          done
+          echo "no build newer than $STARTED went live within 10 minutes; checking the live site as it is"
+      - name: Check the live site
+        id: checks
+        run: |
+          set +e
+          node tools/site_checks.mjs --chrome "$(command -v google-chrome || command -v chromium)" --report report.md
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" = 2 ]; then printf 'The checks could not drive the browser; see the run log.\n' > report.md; fi
+          exit 0
+      - name: Result of a pull request's run
+        if: github.event_name == 'pull_request'
+        run: cat report.md; [ "${{ steps.checks.outputs.code }}" = 0 ]
+      - name: Report
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=pass; [ "${{ steps.checks.outputs.code }}" != 0 ] && state=fail
+          bash tools/ci_issue.sh site-check "Live site checks failing" report.md "$state" "$RUN_URL"
+          [ "$state" = pass ]
