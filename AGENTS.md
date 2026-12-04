@@ -1055,7 +1055,9 @@ reviewed blind by the owner; not in `tools/reader_build.sh`.
 minutes after each push to `main`, so a page checked straight after a push
 can be gone ten minutes later: check after that workflow has finished.
 
-**Rate a roof.** `rate_roofs.html` is generated, not hand-edited:
+**Roof Improvement Game.** `rate_roofs.html` is generated, not hand-edited
+(answers, robot lines and round size are constants in the tool; the examples
+sheet is `--examples`; zoom needs each roof's `_p2`/`_d2` pictures at 1280 px):
 `tools/rate_game.py sample` and `render` run on the build VM (they read
 `data/out` and `data/regions`), `page` writes the file, and the pictures go to
 `gs://solar-potential-map-tiles/rate/<set>/`. A new set is a new set name:

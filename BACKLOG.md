@@ -525,6 +525,25 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Roof Improvement Game, second version (4 Dec 2026).** `rate_roofs.html`
+  renamed and reworked on the owner's notes: rounds of ten (then confetti
+  and a new ten; the start page no longer shows the set's size); four
+  answers, "Near perfect" (streamers, straight on), "Good(ish)", "Small
+  faults" and "Wrong" (each opens "Any comments?" with a Next button); a
+  robot's line pops in on each answer (`PHRASES` in `tools/rate_game.py`:
+  two of the owner's for Wrong, one for Near perfect, the rest written in
+  that voice for him to replace); a level title by roofs rated; "See
+  examples of ratings" shows two roofs a rating from his 30-home review,
+  drawn as he rated them (`data/review/rate_roofs1/examples.json`: the
+  picks and captions are the agent's reading of his ratings and notes, for
+  him to confirm); the picture zooms by pinch, trackpad, double tap and
+  buttons and swaps in a 1280 px picture (`<key>_p2/_d2.jpg`), pins holding
+  their place. "Copy my answers" is gone: answers go to the bucket as given
+  and an unsent one goes again on the next visit. Checked live in desktop
+  Chrome (zoom, sharp picture, phrase, answer stored and read back); the
+  phone layout was checked at 375 px in the preview, the touch gestures
+  only through synthetic events, not on a real phone. First real answers
+  are in: 11 from one reader.
 - **Cashmere, Christchurch: building (4 Dec 2026).** Asked for to serve 9
   Karitane Drive. `christchurch-city/christchurch/cashmere`, 3,632
   buildings. Pinned to Somerfield's sources (Christchurch 2020-2021 survey
