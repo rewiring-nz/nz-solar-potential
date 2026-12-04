@@ -46,7 +46,7 @@ jobs:
                    local_release_web local_releases money_groups photo_shape \
                    pipeline_web_batch pipeline_web_catalog quickstart_map reading_referee \
                    region_ids regional_staging repeat_roofs seam_fixes seam_steps \
-                   surveys terrain_ground; do
+                   surveys terrain_ground reports_to_issues; do
             echo "::group::$t"
             python tests/test_$t.py || failed=1
             echo "::endgroup::"

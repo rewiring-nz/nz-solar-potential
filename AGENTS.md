@@ -758,7 +758,7 @@ figure for the same thing. Code enforces this:
   judge is not real, a case word finds no open roof, or a LINZ layer config
   names is not described in `data/source_metadata.json`
   (`tools/fetch_source_metadata.py`). `#how=<step>.<part>.<tab>` opens it.
-- The same button has two more tabs. **Status** reads the live build when
+- The same button has three more tabs. **Status** reads the live build when
   opened: `build_summary.json` and `assumptions.json` at `SITE.dataBase`,
   `dataVersion` from `site-config.js`, the deployed commit from
   `site_version.json` (written by `tools/build_static_site.py`), open issues
@@ -767,8 +767,24 @@ figure for the same thing. Code enforces this:
   priority order). `tests/test_roadmap.py` fails when a file, switch or
   methodology part an entry names is gone, or an evidence quote is no longer
   in the file it cites. Update or remove an entry in the change that moves
-  it, and re-quote a measure when its ledger figure changes. `#status` and
-  `#roadmap` open them.
+  it, and re-quote a measure when its ledger figure changes. **Reported issues**
+  lists GitHub issues labelled `reported` (newest 100, read live), each with
+  Show on map from the building id in the issue body's first-line comment.
+  `#status`, `#roadmap` and `#reported` open them.
+- **Reports from the map become GitHub issues.** Report an issue, Report a
+  wrong layout (and its reasons) and Edit panels > Send each add one JSON
+  file under `reports/new/` in the write-only bucket
+  `gs://solar-potential-map-answers` (`sendReport` in `rooftop-solar.html`).
+  `.github/workflows/reports-to-issues.yml` runs `tools/reports_to_issues.py`
+  every 10 minutes: one issue per file, labelled `reported` plus
+  `report: note` / `report: wrong layout` / `report: panel edit`, opened with
+  `GITHUB_TOKEN`; the file then moves to `reports/filed/` (or
+  `reports/rejected/`). The sender's words are fenced, with @mentions and
+  #references broken; at most 25 are filed a run
+  (`tests/test_reports_to_issues.py`). Filed reports are public and are not
+  AI-written, so they carry no `ai-generated` label. A reported roof worth
+  fixing is still logged with `tools/cases.py add`. Public list:
+  https://github.com/rewiring-nz/nz-solar-potential/issues?q=label%3Areported
 - `tests/test_reference_cases.py` and `.mjs` are worked examples checkable
   by hand (panel kWh, packing, slope, loan, rounding, an hour of solar).
   Browser checks, run on the page before a front-end release:

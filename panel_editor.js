@@ -897,24 +897,22 @@
     bar.querySelector("#pe-send").onclick = sendCorrection;
   }
 
-  /* Corrections go through the same form as issue reports and flags, as counts
-   * plus panel centres: enough to rebuild the intended layout and find the
-   * building without a geometry dump in a form field. */
+  /* Corrections go to the same report store as issue reports and flags
+   * (window.__sendReport, rooftop-solar.html), as counts plus panel centres:
+   * enough to rebuild the intended layout and find the building without a
+   * geometry dump. */
   function sendCorrection() {
-    const note = document.getElementById("bug-f-note");
-    const ctx = document.getElementById("bug-f-context");
-    const form = document.getElementById("bug-form");
-    if (!note || !ctx || !form) return;
+    if (!window.__sendReport) return;
     const cs = S.panels.map(p => {
       const c = toLngLat(...centroid(p.ring));
       return c[0].toFixed(6) + " " + c[1].toFixed(6);
     });
-    note.value = `PANEL CORRECTION building ${S.buildingId}: `
-      + `${S.originalCount} -> ${S.panels.length} panels`;
-    ctx.value = `EDITED LAYOUT building ${S.buildingId} | `
-      + (window.__bugCtx ? window.__bugCtx() : "")
-      + " | centres: " + cs.join("; ");
-    form.submit();
+    window.__sendReport("edit",
+      `PANEL CORRECTION building ${S.buildingId}: ${S.originalCount} -> ${S.panels.length} panels`,
+      `EDITED LAYOUT building ${S.buildingId} | `
+        + (window.__bugCtx ? window.__bugCtx() : "")
+        + " | centres: " + cs.join("; "),
+      S.buildingId);
     S.sent = true;
     updateToolbar();
   }

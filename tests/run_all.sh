@@ -157,6 +157,7 @@ run "roadmap vs code"       $PY tests/test_roadmap.py
 run "reference cases"        $PY tests/test_reference_cases.py
 run "wholesale prices"       $PY tests/test_wholesale.py
 run "the public rate-a-roof page"  $PY tests/test_rate_game.py
+run "map reports become safe public issues"  $PY tests/test_reports_to_issues.py
 if [ $FAST -eq 0 ]; then
   run "synthetic region"    $PY tests/synthetic/run.py
   run "golden buildings"    $PY -W ignore tests/test_golden.py
