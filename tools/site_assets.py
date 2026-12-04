@@ -1,5 +1,16 @@
 """Explicit public frontend assets shared by static site/preview publication."""
 
+from pathlib import Path
+
+_ROOT = Path(__file__).resolve().parents[1]
+
+# The Resilience Analysis box (low_solar.js) fetches climate/era5/index.json
+# and the nearest cell's file at run time. They were left off this list, so on
+# the live site every roof's box asked for index.json six times, got 404s and
+# showed nothing (4 Dec 2026). 23 files, 0.9 MB.
+CLIMATE_FILES = tuple(sorted(p.relative_to(_ROOT).as_posix()
+                             for p in (_ROOT / "climate" / "era5").glob("*.json")))
+
 FRONTEND_FILES = (
     "index.html", "rooftop-solar.html", "preview.html", "data-explorer.html",
     "pipeline.html",
@@ -16,4 +27,5 @@ FRONTEND_FILES = (
     # pages were 404 on the live site while they were missing from it (the
     # map's own link to rate_roofs.html included, 4 Dec 2026).
     "rate_roofs.html", "mark_roofs.html", "label_progress.json",
+    *CLIMATE_FILES,
 )

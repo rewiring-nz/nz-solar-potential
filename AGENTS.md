@@ -799,6 +799,11 @@ figure for the same thing. Code enforces this:
   `tools/card_check.js` (the open card at size 0, half and density 0: no
   clipped box, the yellow box's count equals the slider's, no "No layout"
   on a roof with panels, no saving for 0 panels). None of these run in CI.
+- The site is published from `tools/site_assets.FRONTEND_FILES` alone,
+  including `climate/era5/*.json` (`CLIMATE_FILES`, the Resilience Analysis
+  data `low_solar.js` fetches). `tests/test_site_assets.py` fails when a
+  published page or script quotes a tracked repo file or folder the list
+  leaves out; three such files were 404 on the live site before it.
 - The card's green box and the money pills show the net saving of an
   average year over the loan, in today's dollars: the mean of btReturns'
   yearly savings, less the loan repayments deflated by `econ.cpi_pct`

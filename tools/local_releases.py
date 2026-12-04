@@ -307,6 +307,7 @@ class LocalReleases:
             if not source.is_file() or source.is_symlink():
                 raise ArtifactError(f"Required frontend asset unavailable: {name}", 409)
             before[name] = digest(source)
+            (site / name).parent.mkdir(parents=True, exist_ok=True)   # climate/era5/...
             shutil.copyfile(source, site / name)
         settings = (site / "site-config.js").read_text(encoding="utf-8")
         lon = sum(s["centroid"][0] for s in summaries.values()) / len(summaries)
