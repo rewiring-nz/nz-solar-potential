@@ -525,6 +525,40 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **One row of panels where two fit: the reader was reading without each
+  roof's photo shift (5 Dec 2026, open: candidate build running).** Reported
+  on four Cashmere roofs (cases #2029283 9 Karitane Drive, #2085445 58
+  Rossmore Terrace, #5139741 49 Holliss Avenue, #2132247 37 Holliss Avenue).
+  - *Cause.* The reader traces on the map's photo with the returns laid over
+    it by the roof's drawing shift. That shift holds a lean only for roofs
+    built from point faces, so a region read before it was ever built has
+    none. Readings stored with no shift: Cashmere 3,208 of 3,208, Hillcrest
+    3,501 of 3,501, Somerfield 3,769 of 3,819, Island Bay 2,966 of 2,966,
+    Wanaka town 7,311 of 7,311, Hawea 1,289 of 1,289, Albert Town 246 of
+    246; the Queenstown regions of the 1 Dec rebuild, which had a lean from
+    v89, 2 to 7%. In Cashmere the lean of the 49 sharp roofs in a sample of
+    148 is a median 0.66 m (p90 1.32 m), so the reader's lines sit that far
+    off the surveyed roof. Each face's plane then has returns far below it
+    along one edge, the detector marks a strip about a metre wide as an edge
+    drop, and the fitter keeps panels off it: one row fits where two would.
+  - *Fix, behind `SOLAR_READ_LEAN=1` (off).* `register_imagery.read_shifts`
+    measures every roof with point faces by the lean of its own lines,
+    whichever reading leads it, and `tools/line_reader_faces.py` reads with
+    it. On the four roofs, read again with their own lean and built alone
+    (panels fitted, shipped to candidate): Karitane 57 to 74 (main face 23
+    to 32), Rossmore 29 to 40 (north face 6 to 11), 49 Holliss 24 to 32
+    (sunny face 9 to 15), 37 Holliss 16 to 19 (its north face 5 to 6: still
+    one row). Renders read by the agent only; no markup in Cashmere.
+  - *Running.* Cashmere read again and built with the switch on the VM
+    (`~/lean_chain.sh`, log `~/lean_chain.log`; v99 state kept as
+    `pub_v99_cashmere`, the result as `cash_readlean`). Not published.
+  - *Open.* 37 Holliss Avenue's north face; the share of Cashmere roofs
+    carrying the placement warning (36% in v98) before and after; the same
+    read for Hillcrest, Somerfield and Island Bay; Wanaka and Hawea, where
+    the lean reads 0.0 to 0.2 m. The question this replaced, why two
+    standing houses lost every panel under the newer survey (#2092186,
+    #2147028), is not yet looked at.
+
 - **v99 is live: 16 Cashmere buildings taken down since the survey are
   withheld (5 Dec 2026).** v99 is v98 with those 16 marked "demolished"
   (375 panels removed, 1,895,625 on the map); every other building is

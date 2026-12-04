@@ -88,6 +88,12 @@ switches of `tools/reader_build.sh` and `tools/line_reader_faces.py <region
 id> --ids <16 ids> --out ~/smoke`: most must be read, none with "too few
 returns". A region that fails this is not ready for a clone.
 
+`SOLAR_READ_LEAN=1` (off by default, not yet reviewed) reads each roof with
+the lean of its own point faces in the photo. Without it a region read
+before it was built is read with no photo shift at all, and on a hillside
+its roof lines land up to a metre off the surveyed roof (BACKLOG.md, "Roof
+lines", 5 Dec 2026).
+
 ## 4. Build on clones
 
 ```sh

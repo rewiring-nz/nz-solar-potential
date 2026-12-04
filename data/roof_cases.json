@@ -1653,6 +1653,50 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 2029283,
+   "region": null,
+   "first_flagged": "2026-12-05",
+   "defect": "9 Karitane Drive, Cashmere: main array stops after one row where the face has room for mor",
+   "quotes": [
+    "9 Karitane Drive, Cashmere: main array stops after one row where the face has room for more (owner, 5 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2085445,
+   "region": null,
+   "first_flagged": "2026-12-05",
+   "defect": "58 Rossmore Terrace, Cashmere: sunny face holds one row where the installed array beside i",
+   "quotes": [
+    "58 Rossmore Terrace, Cashmere: sunny face holds one row where the installed array beside it has two (owner, 5 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 5139741,
+   "region": null,
+   "first_flagged": "2026-12-05",
+   "defect": "49 Holliss Avenue, Cashmere: symmetrical faces, sunny side holds one row where two fit (ow",
+   "quotes": [
+    "49 Holliss Avenue, Cashmere: symmetrical faces, sunny side holds one row where two fit (owner, 5 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2132247,
+   "region": null,
+   "first_flagged": "2026-12-05",
+   "defect": "37 Holliss Avenue, Cashmere: sunny face should fill with two rows before the shady face ta",
+   "quotes": [
+    "37 Holliss Avenue, Cashmere: sunny face should fill with two rows before the shady face takes any (owner, 5 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }
