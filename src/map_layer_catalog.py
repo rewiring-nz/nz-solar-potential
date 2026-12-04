@@ -367,7 +367,10 @@ def _raster_layer(data: Path, warnings: list[str]) -> list[dict]:
         for path in regions.rglob("*"):
             if not path.is_file() or path.suffix.lower() not in {".tif", ".tiff"}:
                 continue
-            if "previous_imagery" in path.relative_to(regions).parts:
+            # Replaced mosaics are kept aside, not current inputs: previous_rasters/
+            # (src/raster_prepare.preserve_existing_region, since 1 Dec 2026) and
+            # previous_imagery/ (earlier builds).
+            if {"previous_imagery", "previous_rasters"} & set(path.relative_to(regions).parts):
                 continue
             if path.name in _RASTER_NAMES:
                 region = path.parent.parent.relative_to(regions).as_posix() if path.parent.name == "pack" \

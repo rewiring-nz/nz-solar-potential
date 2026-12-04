@@ -54,7 +54,7 @@ Existing export-derived regional raster files are still reused without
 verifying that they match this invocation's survey selection. Mapped inputs
 require matching provenance before an existing mosaic can be reused. For
 web-selected indexed imagery, `src/fetch_regions.py` preserves non-matching or
-legacy photos under the area's `previous_imagery/` before preparing replacements,
+legacy photos under the area's `previous_rasters/` before preparing replacements,
 while holding workspace admission; corrupted provenance is an error.
 
 The experimental read-only STAC planner in `src/raster_acquisition_plan.py`

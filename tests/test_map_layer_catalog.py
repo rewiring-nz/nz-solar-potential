@@ -508,6 +508,7 @@ def test_native_imagery_has_distinct_pink_layer_and_omits_preserved_photos():
             metadata.write_text(json.dumps(record))
         _write_raster(data / "regions" / "area" / "imagery_mosaic.tif")
         _write_raster(data / "regions" / "area" / "previous_imagery" / "old" / "imagery_mosaic.tif")
+        _write_raster(data / "regions" / "area" / "previous_rasters" / "old" / "imagery_mosaic.tif")
         catalogue = build_local_catalog(data, raster_cache_dir=cache.directory)
         _assert_contract(catalogue)
         layers = {layer["id"]: layer for layer in catalogue["layers"]}
@@ -520,6 +521,7 @@ def test_native_imagery_has_distinct_pink_layer_and_omits_preserved_photos():
         assert layers["source-imagery"]["colour"] == photos["colour"]
         assert len(layers["source-imagery"]["data"]["features"]) == 1
         assert "previous_imagery" not in json.dumps(catalogue)
+        assert "previous_rasters" not in json.dumps(catalogue)
 
 
 def _get(url: str) -> tuple[int, dict, dict]:

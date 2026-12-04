@@ -579,7 +579,8 @@ figure for the same thing. Code enforces this:
   plan; reference imagery remains separate. Regional photos use an aligned
   0.1 m RGBA grid without altering native cache payloads. Under queue admission,
   `src/fetch_regions.py` preserves replaced or legacy indexed photos in each
-  area's `previous_imagery/`; corrupt provenance blocks replacement.
+  area's `previous_rasters/` (`previous_imagery/` before 1 Dec 2026; the
+  local catalogue hides both); corrupt provenance blocks replacement.
 - `src/map_layer_catalog.py` separates downloaded public LINZ RGB imagery
   tiles into a default-visible dark-pink overlay and excludes preserved photos
   from current regional imagery. `pipeline_raster_preview.js` shows the latest

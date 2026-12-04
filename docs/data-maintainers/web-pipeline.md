@@ -232,7 +232,8 @@ are preserved and block the mapped build; move them aside deliberately before
 retrying. A mosaic with provenance is verified against the approved plan.
 Indexed imagery has an explicit replacement policy: a different or legacy
 regional photo is preserved with its sidecar, when present, under that area's
-`previous_imagery/` before the selected tiles are prepared. Matching verified
+`previous_rasters/` before the selected tiles are prepared (`previous_imagery/`
+in builds before 1 Dec 2026). Matching verified
 mosaics are reused. Corrupted manifests, changed output hashes and symlinked
 photos block replacement rather than silently discarding data. These preserved
 photos are not automatically deleted.
