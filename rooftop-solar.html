@@ -304,13 +304,21 @@
   }
   .collapse-btn:hover { color: #fff; }
   .dashboard-body { overflow: hidden; }
-  /* Collapsed (the default, Josh 20 Oct): only the Heat Map / Panel Layout
-     buttons show; the totals for everything in view open on request. */
+  /* Open by default: the totals for everything in view show at once, and
+     the split by building type waits behind "Building types". Collapsed,
+     only the Heat Map / Panel Layout buttons show. */
   .dashboard-inview.collapsed .dashboard-body > :not(.toggle-row):not(#inview-expand) { display: none; }
   .dashboard-inview:not(.collapsed) #inview-expand { display: none; }
   #inview-expand { display: block; width: 100%; margin-top: 8px; background: none; border: none; padding: 2px 0;
     color: var(--ink-2, #bbb); font: inherit; font-size: var(--fs-label, 11px); text-align: left; cursor: pointer; }
   #inview-expand:hover, #inview-expand:focus-visible { color: #fff; }
+  .bytype-more { width: 100%; margin-top: var(--s3); }
+  .bytype-more:has(.bytype:empty) { display: none; }
+  .bytype-more > summary { cursor: pointer; list-style: none; font-size: var(--fs-label, 11px); color: var(--ink-2, #bbb); padding: 2px 0; }
+  .bytype-more > summary::-webkit-details-marker { display: none; }
+  .bytype-more > summary::after { content: " \25BE"; }
+  .bytype-more[open] > summary::after { content: " \25B4"; }
+  .bytype-more > summary:hover, .bytype-more > summary:focus-visible { color: #fff; outline: none; }
   .rsp-heading { font-size: 19px; font-weight: 800; letter-spacing: 0.2px;
     background: linear-gradient(90deg, #ffe600, #ff8c00);
     -webkit-background-clip: text; background-clip: text;
@@ -1432,10 +1440,10 @@
   <a class="corner-btn" id="open-rate-roofs" href="rate_roofs.html" title="Look at roofs as the map draws them and say where it got them wrong">&#128077; Roof Improvement Game</a>
 </div>
 <div class="dashboard-stack">
-  <div class="dashboard dashboard-inview collapsed" id="dashboard-inview">
+  <div class="dashboard dashboard-inview" id="dashboard-inview">
     <div class="dashboard-title">
       <span class="rsp-heading">Rooftop Solar Potential</span>
-      <button class="collapse-btn" id="inview-collapse-btn" title="Expand" aria-expanded="false">&#9660;</button>
+      <button class="collapse-btn" id="inview-collapse-btn" title="Collapse" aria-expanded="true">&#9650;</button>
     </div>
     <div class="dashboard-body">
       <div class="toggle-row">
@@ -1476,7 +1484,9 @@
             <div class="hnote hnote-r" style="right:6%"><i></i><span>Blanket the roof</span></div>
           </div>
         </div>
-        <div class="bytype" id="inview-bytype" aria-label="By building type"></div>
+        <details class="bytype-more"><summary>Building types</summary>
+          <div class="bytype" id="inview-bytype" aria-label="By building type"></div>
+        </details>
       </div>
       <div id="coverage-options" style="display:none;"></div>
       <!-- Building-type filters hidden for now (Josh, 18 Oct); the code still
