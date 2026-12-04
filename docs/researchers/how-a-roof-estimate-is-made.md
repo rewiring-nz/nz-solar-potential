@@ -216,9 +216,9 @@ A panel that keeps less than 45% of the year's direct sun, under a tree or a nei
 
 ### Fill order and default size
 
-Panels are ranked 1–100: coarse sun bands first, then whole rows outward from the best row, so any smaller system is a clean block. Ranks 81–100 are stragglers. On the map, a home (one household, under 350 m² of roof) shows its best panels up to 14 kW. Businesses and larger buildings show every panel that fits. The size slider sets one share for every roof.
+Panels are ranked 1–100: coarse sun bands first, then whole rows outward from the best row, so any smaller system is a clean block. Blocks fill in order of their mean yield per panel. Panels that touch but face different ways (across a valley or a hip) are ranked as separate blocks, so a sunny face is not held back by a shady one it touches. Ranks 81–100 are stragglers. On the map, a home (one household, under 350 m² of roof) shows its best panels up to 14 kW. If that cut would start a new block with fewer than 4 panels, it stops before them. Businesses and larger buildings show every panel that fits. The size slider sets one share for every roof.
 
-**Source:** `src/panel_fitting.py · rooftop-solar.html (HOME_SYSTEM_CAP_KW)`
+**Source:** `src/panel_fitting.py (ORDER_BY_ORIENTATION) · src/rerank_layouts.py · rooftop-solar.html (HOME_SYSTEM_CAP_KW) · home_cut.js`
 
 ## Sunlight and yield
 

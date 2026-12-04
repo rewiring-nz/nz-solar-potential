@@ -63,12 +63,12 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
-      - name: Map and pipeline page logic (map_layers, pipeline_progress, pipeline_tree, address_search)
+      - name: Map and pipeline page logic (map_layers, pipeline_progress, pipeline_tree, address_search, home_cut)
         if: always()
         run: |
           set +e
           failed=0
-          for t in map_layers pipeline_progress pipeline_tree address_search; do
+          for t in map_layers pipeline_progress pipeline_tree address_search home_cut; do
             echo "::group::$t (js)"
             node tests/test_$t.js || failed=1
             echo "::endgroup::"

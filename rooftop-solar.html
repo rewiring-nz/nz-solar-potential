@@ -30,6 +30,7 @@
 <script src="low_solar.js"></script>
 <script src="video_export.js"></script>
 <script src="address_search.js"></script>
+<script src="home_cut.js"></script>
 <link href="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.css" rel="stylesheet">
 <link href="map_layers.css" rel="stylesheet">
 <link href="ui.css" rel="stylesheet">
@@ -2031,6 +2032,40 @@ function noteBigHomes(extra) {
     if (sizingDefault) applyPanelDensityPaint();
   }
 }
+// THE CAP ENDS ON A WHOLE BLOCK (home_cut.js): per capped home, the cap
+// trimmed back where it would start a new block with a scrap of panels.
+// Read from the loaded panel tiles, like bigHomeSet; a building once decided
+// stays decided. homeCutFor is the one place the map, withinSize and the
+// card read a home's default count from.
+const homeCut = new Map();
+let homeCutPairs = [];
+function noteHomeCuts() {
+  const cap = homeCapPanels();
+  let feats = [];
+  try { feats = map.querySourceFeatures("layout", { sourceLayer: "layout" }); } catch (e) { feats = []; }
+  const by = new Map();
+  for (const f of feats) {
+    const p = f.properties;
+    if (!p || p.kind !== "panel" || p.fill_order == null || (p.btype || "home") !== "home") continue;
+    if (homeCut.has(p.building_id)) continue;
+    if (p.fill_order < cap - HomeCut.MIN_BLOCK || p.fill_order > cap + 1) continue;
+    let m = by.get(p.building_id);
+    if (!m) by.set(p.building_id, m = new Map());
+    m.set(p.fill_order, p.array_id);
+  }
+  let changed = false;
+  for (const [bid, m] of by) {
+    const k = HomeCut.trimHomeCut(m, cap);
+    if (k == null) continue;
+    homeCut.set(bid, k);
+    changed = true;
+  }
+  if (changed) {
+    homeCutPairs = [...homeCut].flat();
+    if (sizingDefault) applyPanelDensityPaint();
+  }
+}
+function homeCutFor(bid) { return homeCut.has(bid) ? homeCut.get(bid) : homeCapPanels(); }
 function homeCapPanels() {
   const w = (window.__assumptions && window.__assumptions.panel_rated_power_w) || 500;
   return Math.floor(HOME_SYSTEM_CAP_KW * 1000 / w);
@@ -2078,7 +2113,7 @@ function bldgSysToDefault() {
   if (!bldgSys) return;
   const pr = selectedBuildingProps && selectedBuildingProps.building_id === bldgSys.buildingId ? selectedBuildingProps : null;
   const n = bldgSys.orders.length;
-  bldgSys.k = cappedHome(pr) && !bigHomeIds.includes(bldgSys.buildingId) ? Math.min(n, homeCapPanels()) : n;
+  bldgSys.k = cappedHome(pr) && !bigHomeIds.includes(bldgSys.buildingId) ? Math.min(n, homeCutFor(bldgSys.buildingId)) : n;
   bldgSys.mode = "default";
 }
 function bldgSysFollowDensity(pct) {
@@ -2092,7 +2127,7 @@ function withinSize(q) {
   if (sizingDefault) {
     if (withinSize._ids !== bigHomeIds) { withinSize._ids = bigHomeIds; withinSize._big = new Set(bigHomeIds); }
     return q.fill_order == null || (q.btype || "home") !== "home" || withinSize._big.has(q.building_id)
-      || q.fill_order <= homeCapPanels();
+      || q.fill_order <= homeCutFor(q.building_id);
   }
   return !(q.fill_rank != null && q.fill_rank > panelDensityPct);
 }
@@ -2318,7 +2353,9 @@ function densityOpacityExpr(baseOpacity) {
     ? ["any", ["!", ["has", "fill_order"]],
               ["!=", ["coalesce", ["get", "btype"], "home"], "home"],
               ["in", ["get", "building_id"], ["literal", bigHomeIds]],
-              ["<=", ["get", "fill_order"], homeCapPanels()]]
+              ["<=", ["get", "fill_order"], homeCutPairs.length
+                ? ["match", ["get", "building_id"], ...homeCutPairs, homeCapPanels()]
+                : homeCapPanels()]]
     : notCut;
   if (sizingDefault && densityRevealPct != null) dense = ["all", dense, notCut];
   // the open building shows its own system size (bldgSys), not the density.
@@ -4571,10 +4608,11 @@ map.on("load", async () => {
   window.__updateZoomHint = updateZoomHint;
   map.on("zoomend", updateZoomHint);
   // big homes come from the building tiles as they load, not only on a move
-  let bigTimer = null;
+  let bigTimer = null, cutTimer = null;
   map.on("sourcedata", e => {
-    if (e.sourceId !== "buildings" || !e.isSourceLoaded) return;
-    clearTimeout(bigTimer); bigTimer = setTimeout(() => noteBigHomes(), 200);
+    if (!e.isSourceLoaded) return;
+    if (e.sourceId === "buildings") { clearTimeout(bigTimer); bigTimer = setTimeout(() => noteBigHomes(), 200); }
+    if (e.sourceId === "layout") { clearTimeout(cutTimer); cutTimer = setTimeout(() => noteHomeCuts(), 200); }
   });
   // One debounced pass per interaction. This used to run on BOTH moveend and
   // idle, and each pass queries every rendered building and re-interpolates
@@ -4588,6 +4626,7 @@ map.on("load", async () => {
       // homes whose roof is a block of units are not held to the household
       // cap on the map either (the card's rule, cappedHome)
       noteBigHomes();
+      noteHomeCuts();
     }, 140);
   };
   // TILES ARRIVE AFTER THE VIEW SETTLES, so the view is not the only thing
@@ -6277,6 +6316,7 @@ map.on("load", async () => {
     const ranks = all.map(q => q.rank);
     const pr0 = selectedBuildingProps && selectedBuildingProps.building_id === bid ? selectedBuildingProps : null;
     if (pr0) noteBigHomes(pr0);
+    noteHomeCuts();
     // The count the map is showing for this roof, by the map's own rule
     // (withinSize, which mirrors densityOpacityExpr): what was on screen
     // before the click is what stays on screen after it.
