@@ -410,6 +410,9 @@
   .est-title { font-size: var(--fs-meta); font-weight: 700; color: var(--ink-3);
     text-transform: uppercase; letter-spacing: 0.7px;
     display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
+  /* Panel Layout leaves the dashboard's mode title empty; hidden, it adds no
+     margin or row gap under the mode switch (16 px when shown empty). */
+  #inview-mode-title:empty { display: none; }
   .legend-grad { flex: 1; height: 10px; border-radius: 5px; max-width: 110px;
     background: linear-gradient(to right, #20009a, #b4009e, #ff3800, #ffd500, #fffbe0); }
   .legend-panels { display: flex; gap: 2px; }
@@ -768,7 +771,7 @@
 
   /* Segmented control: the Heat Map / Panel Layout switch (desktop dashboard
      and phone bar), the curve chart's Average / Sunny day. */
-  .toggle-row { display: flex; gap: 4px; padding: 4px; margin: var(--s2) 0 var(--s5);
+  .toggle-row { display: flex; gap: 4px; padding: 4px; margin: var(--s2) 0 var(--s4);
     border-radius: var(--r-pill); background: var(--card-2); border: 1px solid var(--card-line); }
   .curve-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-pill);
     background: var(--card-2); border: 1px solid var(--card-line); }
