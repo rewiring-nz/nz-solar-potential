@@ -22,13 +22,23 @@ class RateGameTests(unittest.TestCase):
         self.assertEqual(G._place("town_west_fernhill"), "Queenstown")
         self.assertEqual(G._place("wanaka_town"), "Wanaka")
 
-    def test_answers_tally_by_roof_from_copied_text_and_stored_files(self):
-        copied = {"who": "a", "answers": {"h001": {"id": 11, "verdict": "wrong", "points": [{"x": .5, "y": .5, "kind": "outline", "text": ""}]},
-                                          "h002": {"id": 12, "verdict": "skip", "points": []}}}
-        stored = {"set": "t", "who": "b", "key": "h001", "id": 11, "verdict": "minor", "points": []}
-        t = G.tally([copied, stored])
-        self.assertEqual((t["h001"]["wrong"], t["h001"]["minor"], len(t["h001"]["points"])), (1, 1, 1))
+    def test_answers_tally_by_roof_with_their_comments(self):
+        saved = {"who": "a", "answers": {"h001": {"id": 11, "verdict": "wrong", "comment": "ridge missing", "points": [{"x": .5, "y": .5, "kind": "outline"}]},
+                                         "h002": {"id": 12, "verdict": "skip", "points": []}}}
+        stored = {"set": "t", "who": "b", "key": "h001", "id": 11, "verdict": "minor", "comment": " ", "points": []}
+        first_version = {"set": "t", "who": "c", "key": "h001", "id": 11, "verdict": "right", "points": []}
+        t = G.tally([saved, stored, first_version])
+        self.assertEqual((t["h001"]["wrong"], t["h001"]["minor"], t["h001"]["perfect"], len(t["h001"]["points"])), (1, 1, 1, 1))
+        self.assertEqual(t["h001"]["comments"], ["ridge missing"])
         self.assertNotIn("h002", t)
+
+    def test_four_answers_and_only_near_perfect_asks_nothing(self):
+        self.assertEqual([v[1] for v in G.VERDICTS], ["Near perfect", "Good(ish)", "Small faults", "Wrong"])
+        self.assertEqual([v[3] for v in G.VERDICTS], [False, True, True, True])
+        html = G.page(ROWS, "https://example.org/img/", "", "t")
+        self.assertIn("const ROUND = 10;", html)
+        self.assertIn('placeholder="Any comments?"', html)
+        self.assertNotIn("Copy my answers", html)
 
     def test_the_site_publishes_the_page_the_map_links_to(self):
         from tools.site_assets import FRONTEND_FILES
