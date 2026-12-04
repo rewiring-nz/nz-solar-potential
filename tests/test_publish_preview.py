@@ -76,6 +76,7 @@ class PublishPreviewTests(unittest.TestCase):
                 (data / name).write_bytes(b"tile data")
             (data / "map_layers.json").write_text('{"version":1,"layers":[]}', encoding="utf-8")
             for name in publish_preview.FRONTEND_FILES:
+                (root / name).parent.mkdir(parents=True, exist_ok=True)   # climate/era5/...
                 (root / name).write_text("<html></html>", encoding="utf-8")
             (root / "docs").mkdir()
             (root / "docs" / "index.md").write_text("# Docs\n", encoding="utf-8")
