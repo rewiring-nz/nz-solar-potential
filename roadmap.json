@@ -6,8 +6,7 @@
     {"label": "Right even from the drawn lines", "value": "56 to 76 of 100", "detail": "The drawn lines fed through the lines-to-faces step: the ceiling for any reader.", "measured": "2026-11-24", "file": "BACKLOG.md", "quote": "drawn edge, no straightening 76"},
     {"label": "Obstructions found that are real", "value": "44%", "detail": "On 195 drawn roofs; 45% of drawn obstructions are found.", "measured": "2026-11-25", "file": "BACKLOG.md", "quote": "obstruction precision 0.437, recall 0.451"},
     {"label": "Panel count change from a 10 cm outline nudge", "value": "26% (median)", "detail": "Why one roof's count is noisy.", "measured": "2026-10", "file": "config.py", "quote": "panel count by a median of 26%"},
-    {"label": "Dark winter days, Cromwell", "value": "22.9% measured, 10.2% in ERA5", "detail": "Days under a fifth of the year's average sunlight, May to July 2016-2025.", "measured": "2026-11", "file": "BACKLOG.md", "quote": "ERA5 10.2%"},
-    {"label": "Independent accuracy benchmark", "value": "None yet", "detail": "Yield is compared with PVGIS, another model; geometry with one person's drawings.", "measured": "2026-11-27", "file": "docs/researchers/theory.md", "quote": "There is no independent accuracy benchmark yet."}
+    {"label": "Dark winter days, Cromwell", "value": "22.9% measured, 10.2% in ERA5", "detail": "Days under a fifth of the year's average sunlight, May to July 2016-2025.", "measured": "2026-11", "file": "BACKLOG.md", "quote": "ERA5 10.2%"}
   ],
   "items": [
     {
