@@ -19,7 +19,7 @@ Ask two short questions, then give one path. Don't recite the whole repo.
 | --- | --- | --- |
 | Mark up roofs | A link | skill `mark-roofs`: the live `mark_roofs.html`; download labels, then send the file or open a PR |
 | Judge roof drawings | A link to a review page | Nothing to set up. Whoever runs the review uses skill `blind-review` |
-| Report a wrong roof | A link to the map | skill `roof-cases`, or an issue labelled `roof-case` with the building id, address and what is wrong |
+| Report a wrong roof | A link to the map | The map's Report a wrong layout button (filed as an issue labelled `reported`), or skill `roof-cases` |
 | Change how roofs are read | Clone and local setup. `tools/roof_benchmark.py fetch` gives the scored roofs without cloud access | skill `roof-method-change`, then `blind-review` |
 | Map page, bills, economics | Clone and local setup | `docs/developers/architecture.md`, `AGENTS.md` "Every number shows its workings" |
 | Build or publish areas | Clone plus the Google Group | `docs/data-maintainers/team-access.md`, then the cloud quickstart |

@@ -497,6 +497,9 @@
   .mth-go { flex: none; background: none; color: var(--ink); border: 1px solid var(--line); border-radius: 8px;
     font: inherit; font-size: 12.5px; padding: 5px 10px; cursor: pointer; white-space: nowrap; }
   .mth-go:hover { border-color: var(--accent); }
+  a.mth-go { text-decoration: none; }
+  .mth-acts { flex: none; display: flex; gap: 6px; }
+  .mth-st.open { color: var(--accent); }
   .mth-labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
   .mth-label { text-decoration: none; padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); font-size: 12.5px; }
   .mth-label:hover { border-color: var(--accent); }
@@ -1618,16 +1621,8 @@
       <button id="bug-close" style="background:none; color:var(--ink-3); border:none; font-size:12px; cursor:pointer;">Close</button>
       <span id="bug-status" style="font-size:11px; color:#7dff5e;"></span>
     </div>
-    <div style="font-size:10px; color:var(--ink-3); margin-top:5px;">We add the building and map view you're looking at.</div>
+    <div style="font-size:10px; color:var(--ink-3); margin-top:5px;">We add the building and map view you're looking at. Reports are public: see them under <a href="#reported" style="color:inherit;">How the map is made &rsaquo; Reported issues</a>. Please leave out names, emails and phone numbers.</div>
   </div>
-  <iframe name="bug-sink" style="display:none;"></iframe>
-  <form id="bug-form" action="https://submit.jotform.com/submit/262336538869068" method="POST"
-        target="bug-sink" style="display:none;">
-    <input type="hidden" name="formID" value="262336538869068">
-    <input type="hidden" name="simple_spc" value="262336538869068-262336538869068">
-    <input type="hidden" name="q5_context" id="bug-f-context">
-    <input type="hidden" name="q7_whatWent" id="bug-f-note">
-  </form>
 </div>
 <div class="side-panel" id="side-panel">
   <!-- PHONES: the sheet's handle. Resting, it carries the roof's headline
@@ -5008,13 +5003,14 @@ map.on("load", async () => {
     }
   });
 
-  // Bug reports: capture the current map view as a PNG download (so the
-  // tester can attach it) and open the Jotform pre-filled with machine
-  // context -- building, view, settings -- which is what diagnosis needs.
-  // In-map quick-fire reports: note -> Send -> keep browsing -> send
-  // another. Posts straight to the Jotform submit endpoint through a hidden
-  // iframe -- no tab, no page leave. Context (building/view/settings) rides
-  // along invisibly; a PNG of the map downloads on open for optional use.
+  // Reports: note -> Send -> keep browsing -> send another, with no tab and
+  // no page leave. Each report is one small JSON file added to the
+  // write-only bucket REPORT_STORE (anyone may add a file; nobody outside
+  // the project may read, list, replace or delete one). Every 10 minutes
+  // .github/workflows/reports-to-issues.yml turns new files into GitHub
+  // issues labelled "reported" (tools/reports_to_issues.py), which
+  // How the map is made > Reported issues lists. Context (building, view,
+  // settings) rides along so a report can be diagnosed without a reply.
   const bugCtx = () => {
     const c = map.getCenter();
     const b = map.getBounds();
@@ -5037,6 +5033,25 @@ map.on("load", async () => {
   };
   // Exposed for panel_editor.js, which cannot see into this closure.
   window.__bugCtx = bugCtx;
+  const REPORT_STORE = "https://storage.googleapis.com/upload/storage/v1/b/solar-potential-map-answers/o";
+  // kind: "note" (the Report an issue box), "layout" (Report a wrong layout
+  // and its reasons), "edit" (a panel correction from the editor).
+  // Resolves true when the store took it.
+  const sendReport = (kind, note, context, building) => {
+    const sel = selectedBuildingProps;
+    const body = JSON.stringify({
+      v: 1, kind, note: String(note).slice(0, 4000), context: String(context).slice(0, 8000),
+      building: building || null,
+      address: building && sel && sel.building_id === building ? (sel.address || null) : null,
+      link: location.origin + location.pathname + viewQuery(true),
+      at: new Date().toISOString(),
+    });
+    const name = encodeURIComponent(`reports/new/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.json`);
+    return fetch(`${REPORT_STORE}?uploadType=media&name=${name}`,
+      { method: "POST", headers: { "Content-Type": "application/json" }, body })
+      .then(r => r.ok, () => false);
+  };
+  window.__sendReport = sendReport;
   document.getElementById("bug-report-btn").addEventListener("click", () => {
     const panel = document.getElementById("bug-report-panel");
     panel.style.display = panel.style.display === "none" ? "block" : "none";
@@ -5069,12 +5084,8 @@ map.on("load", async () => {
     const wrap = ev.target.closest && ev.target.closest("[data-flag-for]");
     if (!wrap) return;
     const bid = wrap.getAttribute("data-flag-for");
-    const send = (note) => {
-      document.getElementById("bug-f-note").value = note;
-      document.getElementById("bug-f-context").value =
-        `FLAGGED LAYOUT building ${bid} | ` + bugCtx();
-      document.getElementById("bug-form").submit();
-    };
+    const send = (note) => sendReport("layout", note,
+      `FLAGGED LAYOUT building ${bid} | ` + bugCtx(), parseInt(bid, 10) || null);
     if (ev.target.matches("[data-flag]")) {
       // one click is enough -- send immediately, then offer detail
       send(`BAD LAYOUT flagged on building ${bid}`);
@@ -5099,11 +5110,17 @@ map.on("load", async () => {
   document.getElementById("bug-send").addEventListener("click", () => {
     const note = document.getElementById("bug-note").value.trim();
     if (!note) { document.getElementById("bug-status").textContent = "Write a note first."; return; }
-    document.getElementById("bug-f-note").value = note;
-    document.getElementById("bug-f-context").value = bugCtx();
-    document.getElementById("bug-form").submit();
-    document.getElementById("bug-note").value = "";
-    document.getElementById("bug-status").textContent = "\u2713 Sent. Thank you.";
+    const status = document.getElementById("bug-status");
+    status.textContent = "Sending\u2026";
+    const sel = selectedBuildingProps;
+    sendReport("note", note, bugCtx(), sel ? sel.building_id : null).then(ok => {
+      if (ok) {
+        document.getElementById("bug-note").value = "";
+        status.textContent = "\u2713 Sent. Thank you.";
+      } else {
+        status.textContent = "Not sent. Check your connection and try again.";
+      }
+    });
   });
 
   // --- Mobile controls -------------------------------------------------

@@ -10,7 +10,7 @@ can help with either, starting from a link.
 | --- | --- | --- |
 | Mark up roofs | A browser | [mark_roofs.html](https://rewiring-nz.github.io/nz-solar-potential/mark_roofs.html): draw, then **Download labels** and send the file or open a PR |
 | Judge roof drawings | A review link from a maintainer | Pick the better side for each aspect, then **Copy my answers** |
-| Report a roof that looks wrong | The [map](https://rewiring-nz.github.io/nz-solar-potential/) | Open an issue labelled `roof-case` with the building id, address and what is wrong |
+| Report a roof that looks wrong | The [map](https://rewiring-nz.github.io/nz-solar-potential/) | Open the roof and press **Report a wrong layout**, or **Report an issue** for anything else. It becomes an issue labelled [`reported`](https://github.com/rewiring-nz/nz-solar-potential/issues?q=label%3Areported) within about 15 minutes, and shows under How the map is made > Reported issues |
 | Change the code | A clone, and [local setup](docs/data-maintainers/local-setup.md) | [Docs index](docs/index.md), [AGENTS.md](AGENTS.md), then an issue on the [project board](https://github.com/orgs/rewiring-nz/projects/5) (`good first issue`, `help wanted`) |
 | Test a new way of reading roofs | A clone, and no cloud access | `python tools/roof_benchmark.py fetch`: the 168 hand-drawn roofs as photo and LiDAR tiles plus the current reader's baseline (public, ~190 MB). Skill `roof-method-change` |
 | Build or publish areas | Access to the shared Google Cloud project | [Team access](docs/data-maintainers/team-access.md) |

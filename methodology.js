@@ -11,7 +11,7 @@
 // holds no facts. The one thing it fetches live is the count of open GitHub
 // issues for each label, which changes without a build.
 //
-// Three views behind one button, each read from a source that cannot drift
+// Four views behind one button, each read from a source that cannot drift
 // from the code:
 //   How it's made  methodology.json, written from the code (tests/test_methodology.py)
 //   Status         the served build itself, read at open: build_summary.json and
@@ -20,10 +20,14 @@
 //                  measured accuracy from roadmap.json
 //   Roadmap        roadmap.json; tests/test_roadmap.py fails when a file, switch,
 //                  methodology part or evidence quote it names is gone
+//   Reported issues  GitHub issues labelled "reported", read live: what people
+//                  sent from the map's report buttons, filed by
+//                  tools/reports_to_issues.py
 // How it's made is one surface: steps along the top, the step's parts down
 // the left, and for the chosen part five short tabs (how, why, try instead,
 // where it fails, change it). The place is kept in the address
-// (#how=<step>.<item>.<tab>, #status, #roadmap) so a link opens the same view.
+// (#how=<step>.<item>.<tab>, #status, #roadmap, #reported) so a link opens the
+// same view.
 (function () {
   "use strict";
   let data = null, box = null;
@@ -31,7 +35,8 @@
   let view = "how";
   let extra = null;         // Status and Roadmap sources, loaded on first use
   const issueCounts = {};   // label -> number | null (in flight) | undefined
-  const VIEWS = [["how", "How it's made"], ["status", "Status"], ["roadmap", "Roadmap"]];
+  const VIEWS = [["how", "How it's made"], ["status", "Status"], ["roadmap", "Roadmap"], ["reported", "Reported issues"]];
+  let reported;             // issues labelled "reported": array | null (in flight) | "error"
 
   // Three tabs: what it does (with why), what goes wrong, and the detail a
   // developer needs. Five tabs under three levels of navigation was more
@@ -172,6 +177,13 @@
     });
     if (view === "how") return renderHow(focusSel);
     const body = box.querySelector(".mth-body");
+    if (view === "reported") {
+      body.innerHTML = reportedHtml();
+      saveHash();
+      loadReported();
+      if (focusSel) { const el = box.querySelector(focusSel); if (el) el.focus(); }
+      return;
+    }
     if (!extra) {
       body.innerHTML = `<p class="mth-dim">Loading&hellip;</p>`;
       loadExtra().then(() => render(focusSel));
@@ -263,6 +275,59 @@
         if (view === "status" && box && !box.hidden) render();
       })
       .catch(() => { /* the link still opens the list */ });
+  }
+
+  // ---- reported issues -------------------------------------------------------
+  // What people sent from the map. tools/reports_to_issues.py files each report
+  // as an issue labelled "reported", with one kind label, and puts the report's
+  // building id and map link in a comment line at the top of the body:
+  // <!-- report {"kind": ..., "building": ..., "link": ...} -->. Read from
+  // GitHub's public API (no key; 60 requests an hour per address), newest 100.
+  const REPORTED_Q = "is:issue label:reported";
+  const KIND = { layout: "wrong layout", edit: "panel correction", note: "report" };
+  function reportMeta(body) {
+    const m = /<!-- report (\{.*?\}) -->/.exec(body || "");
+    try { return m ? JSON.parse(m[1]) : {}; } catch (e) { return {}; }
+  }
+  function loadReported() {
+    if (reported !== undefined) return;
+    reported = null;
+    fetch(`https://api.github.com/repos/${data.repo}/issues?labels=reported&state=all&per_page=100&sort=created&direction=desc`,
+      { headers: { Accept: "application/vnd.github+json" } })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
+      .then(list => { reported = list.filter(x => !x.pull_request); })
+      .catch(() => { reported = "error"; })
+      .then(() => { if (view === "reported" && box && !box.hidden) render(); });
+  }
+  function reportItem(x) {
+    const meta = reportMeta(x.body);
+    const kind = KIND[meta.kind] || "report";
+    const st = x.state === "open" ? "open"
+      : x.state_reason === "not_planned" ? "closed, not changed" : "fixed";
+    const where = meta.address ? ` · ${esc(meta.address)}` : "";
+    return `<li class="mth-case"><div><span class="mth-defect">${esc(clip(x.title))}</span>` +
+      `<span class="mth-meta">${esc(kind)} · ${esc(day(x.created_at))}${where} · ` +
+      `<span class="mth-st ${x.state === "open" ? "open" : "closed"}">${esc(st)}</span></span></div>` +
+      `<span class="mth-acts">` +
+      (meta.building && window.solarOpenBuilding ? `<button type="button" class="mth-go" data-b="${+meta.building}">Show on map</button>` : "") +
+      `<a class="mth-go" href="${esc(x.html_url)}" target="_blank" rel="noopener">#${x.number}</a></span></li>`;
+  }
+  function reportedHtml() {
+    const all = repoUrl(`issues?q=${encodeURIComponent(REPORTED_Q)}`);
+    const head = `<p>Everything sent with <b>Report an issue</b>, <b>Report a wrong layout</b> and ` +
+      `<b>Edit panels &rsaquo; Send</b> on the map is listed here and on ` +
+      `<a href="${all}" target="_blank" rel="noopener">GitHub</a>. A new report shows up within about fifteen minutes.</p>`;
+    if (reported === undefined || reported === null) return head + `<p class="mth-dim">Loading&hellip;</p>`;
+    if (reported === "error") return head + `<p class="mth-dim">Could not reach GitHub just now. ` +
+      `<a href="${all}" target="_blank" rel="noopener">Open the list on GitHub</a>.</p>`;
+    if (!reported.length) return head + `<p class="mth-dim">Nothing reported yet.</p>`;
+    const open = reported.filter(x => x.state === "open");
+    const closed = reported.filter(x => x.state !== "open");
+    const list = xs => `<ul class="mth-cases">${xs.map(reportItem).join("")}</ul>`;
+    return head +
+      (open.length ? `<h5>Open <span class="mth-dim">(${open.length})</span></h5>${list(open)}` : "") +
+      (closed.length ? `<h5>Dealt with <span class="mth-dim">(${closed.length})</span></h5>${list(closed)}` : "") +
+      (reported.length === 100 ? `<p class="mth-hint">The newest 100. <a href="${all}" target="_blank" rel="noopener">All of them on GitHub</a>.</p>` : "");
   }
 
   const EFFORT = { S: "takes days", M: "takes weeks", L: "takes months" };
@@ -387,7 +452,7 @@
     catch (e) { /* sandboxed */ }
   }
   function readHash() {
-    if (location.hash === "#status" || location.hash === "#roadmap") { view = location.hash.slice(1); return true; }
+    if (["#status", "#roadmap", "#reported"].includes(location.hash)) { view = location.hash.slice(1); return true; }
     const m = /^#how(?:=(\d+)(?:\.(\d+))?(?:\.([a-z]+))?)?$/.exec(location.hash);
     if (!m) return false;
     view = "how";
