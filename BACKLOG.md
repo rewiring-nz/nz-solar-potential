@@ -594,12 +594,14 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   Confetti every ten roofs. The set is 200 homes and 100 other buildings,
   seeded and random over every built region, no held-back roof, named by
   town only (`data/review/rate_roofs1/manifest.json`); pictures are in
-  `gs://solar-potential-map-tiles/rate/roofs1/`. Open: answers stay in the
-  reader's browser and reach us only by "Copy my answers"
-  (`tools/rate_game.py tally` reads the pasted text). The page can post each
-  answer to a store (`--store`), which needs a place anyone can write to and
-  nobody can read: the owner's decision. Nothing on the map links to the
-  page yet.
+  `gs://solar-potential-map-tiles/rate/roofs1/`. Each answer is sent to
+  `gs://solar-potential-map-answers` (made on the owner's word, 4 Dec):
+  anyone may add an object, nobody outside the project can read, list,
+  replace or delete one (tested: write 200, overwrite 401, read 403, list
+  401, delete 401), and an answer sent from the live page arrived.
+  `tools/rate_game.py fetch --out <dir>` then `tally` reads them; "Copy my
+  answers" still works. Open: nothing limits how much a stranger can write
+  to the bucket; nothing on the map links to the page yet.
 - **v97 is live: the placement warning, set from the owner's review (4 Dec
   2026).** v97 is v96 plus `data/roof_fit.json` (same 44,716 buildings and
   1,782,694 panels; the gate listed nothing); site switched on `main`

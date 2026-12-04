@@ -1054,7 +1054,8 @@ reviewed blind by the owner; not in `tools/reader_build.sh`.
 `tools/rate_game.py sample` and `render` run on the build VM (they read
 `data/out` and `data/regions`), `page` writes the file, and the pictures go to
 `gs://solar-potential-map-tiles/rate/<set>/`. A new set is a new set name:
-answers in a browser are keyed by it. The public's answers are opinion, to be
+answers in a browser are keyed by it. Answers arrive in the write-only
+bucket `gs://solar-potential-map-answers` (`tools/rate_game.py fetch`). The public's answers are opinion, to be
 weighed against the markup and the owner's verdicts
 (`tools/rate_game.py tally`); a pinned roof worth fixing is logged with
 `tools/cases.py add`.
