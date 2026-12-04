@@ -8,10 +8,12 @@ says whether each is right, and pins comments on the picture.
     python tools/rate_game.py fetch  --out ~/rate/answers                                    # stored answers, from the bucket
     python tools/rate_game.py tally  answers.json [more.json ...]                            # what came back
 
-THE RULE. One roof at a time, drawn as the live map draws it (faces red,
-panels blue, obstructions orange), with the plain photo one tap away. One tap
-answers a roof (looks right / small faults / wrong); a click on the picture
-adds a numbered pin with a kind and a comment. Ten roofs earn confetti.
+THE RULE. Ten roofs a round, of the kind the reader picks, one at a time, drawn
+as the live map draws it (faces red, panels blue, obstructions orange) with
+the plain photo one tap away. Four answers: "Near perfect" throws streamers
+and moves on; "Good(ish)", "Small faults" and "Wrong" open an "Any comments?"
+box with a Next button. A tap on the picture adds a numbered pin with a kind.
+The tenth roof earns confetti and the offer of another ten.
 
 THE REASON. The owner's review of 30 homes (3-4 Dec 2026) set the placement
 warning's threshold and named seven faults in one sitting, but one reviewer
@@ -28,8 +30,9 @@ buildings separately, and never includes a held-back roof
 (data/roof_set.json `holdout`). No address is shown: a roof is named by its
 suburb only.
 
-ANSWERS are kept in the reader's browser and can be copied out. Where the page
-is built with --store, each answer is also sent there as one small JSON file.
+ANSWERS are sent to the store as they are given, one small JSON file each
+(--store), and kept in the reader's browser so one that failed to send goes
+again the next time the page opens. There is no copy-out step.
 The store is gs://solar-potential-map-answers (STORE below): anyone may add an
 object and nobody but the project may read, list, replace or delete one
 (allUsers holds roles/storage.objectCreator only; tested 4 Dec 2026: write
@@ -49,7 +52,15 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 STORE_BUCKET = "gs://solar-potential-map-answers"
 STORE = "https://storage.googleapis.com/upload/storage/v1/b/solar-potential-map-answers/o"
-VERDICTS = [("right", "Looks right"), ("minor", "Small faults"), ("wrong", "Wrong")]
+# (key, label, emoji, whether it opens the comment box). "Near perfect" asks
+# nothing: streamers, then the next roof. The other three open "Any comments?"
+# with a Next button, because a roof that is not near perfect is one the
+# reader can say something about.
+VERDICTS = [("perfect", "Near perfect", "\U0001F31F", False), ("good", "Good(ish)", "\U0001F44D", True),
+            ("minor", "Small faults", "\U0001F914", True), ("wrong", "Wrong", "\u274C", True)]
+VERDICT_KEYS = [v[0] for v in VERDICTS]
+OLD_VERDICTS = {"right": "perfect"}      # the first version's three buttons: looks right / small faults / wrong
+ROUND = 10                               # roofs a round: ten, confetti, then a new ten
 POINT_KINDS = [
     ("missing_line", "A roof line is missing here"),
     ("wrong_line", "This line is wrong"),
@@ -146,129 +157,183 @@ PAGE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Rate a roof: help check New Zealand's rooftop solar map</title>
 <style>
-  :root { --ink:#1c2027; --ink2:#566070; --line:#dfe3ea; --bg:#f5f6f8; --card:#fff; --accent:#e08a00;
-          --good:#17803a; --mid:#b97700; --bad:#c0392b; }
+  :root { --ink:#18202b; --ink2:#5b6676; --line:#e1e6ee; --bg:#f3f5f9; --card:#fff; --accent:#f59e0b; --accent2:#fbbf24;
+          --perfect:#0e9f6e; --good:#3b82f6; --minor:#d97706; --wrong:#dc2626; --shadow: 0 10px 30px rgba(20,30,50,.10), 0 2px 6px rgba(20,30,50,.06); }
   * { box-sizing: border-box; }
   [hidden] { display: none !important; }
-  body { margin:0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
-  main { max-width: 720px; margin: 0 auto; padding: 14px 14px 60px; }
-  h1 { font-size: 24px; margin: 6px 0 4px; }
-  p { margin: 6px 0; }
-  .muted { color: var(--ink2); font-size: 14px; }
-  .card { background: var(--card); border:1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 12px; }
-  .choices { display:grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap:10px; margin-top: 12px; }
-  button { font: inherit; cursor: pointer; border-radius: 10px; border:1px solid var(--line); background:#fff; color:var(--ink); padding: 11px 12px; }
-  button:focus-visible, .stage:focus-visible { outline: 3px solid #2b6cff; outline-offset: 2px; }
-  .choices button { font-weight: 600; padding: 16px 12px; }
-  .choices button small { display:block; font-weight:400; color:var(--ink2); }
-  .key { display:flex; flex-wrap:wrap; gap:6px 16px; font-size: 14px; color: var(--ink2); margin: 8px 0 0; }
-  .key i { display:inline-block; width:14px; height:14px; border-radius:3px; vertical-align:-2px; margin-right:5px; }
-  .top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-  .bar { height: 8px; background: var(--line); border-radius: 99px; overflow: hidden; margin-top: 8px; }
-  .bar > div { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
-  .stage { position: relative; margin: 12px auto 0; width: min(100%, 60vh); border-radius: 12px; overflow: hidden; background:#111; aspect-ratio: 1 / 1; cursor: crosshair; touch-action: manipulation; }
-  .stage img { position:absolute; inset:0; width:100%; height:100%; object-fit: cover; user-select:none; -webkit-user-drag:none; }
-  .pin { position:absolute; width:26px; height:26px; margin:-13px 0 0 -13px; border-radius:50%; background:#fff; color:#111; border:2px solid #111;
-         font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0; }
-  .pin.on { background: var(--accent); color:#fff; border-color:#fff; }
-  .tools { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; align-items:center; }
-  .tools button { padding: 8px 12px; font-size: 14px; }
-  .pinbox { margin-top: 10px; border:1px solid var(--line); border-radius: 12px; padding: 12px; }
-  .chips { display:flex; flex-wrap:wrap; gap:6px; margin: 8px 0; }
-  .chips button { padding: 7px 10px; font-size: 14px; border-radius: 99px; }
-  .chips button[aria-pressed="true"] { background: var(--ink); color:#fff; border-color: var(--ink); }
-  textarea { width:100%; font: inherit; border:1px solid var(--line); border-radius: 10px; padding: 9px; min-height: 58px; resize: vertical; }
-  .verdicts { display:grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
-  .verdicts button { font-weight: 700; padding: 15px 6px; color:#fff; border:0; }
-  .v-right { background: var(--good); } .v-minor { background: var(--mid); } .v-wrong { background: var(--bad); }
-  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:10px; }
-  .link { background:none; border:0; padding:4px 0; color:#2456c9; text-decoration: underline; font-size:14px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin:0; font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink);
+         background: radial-gradient(1200px 500px at 50% -200px, #ffe9b8 0%, transparent 70%), var(--bg); min-height: 100vh; }
+  main { max-width: 640px; margin: 0 auto; padding: 18px 14px 48px; }
+  header { text-align:center; margin: 4px 0 14px; }
+  h1 { font-size: 30px; letter-spacing: -.02em; margin: 0; }
+  h1 span { background: linear-gradient(90deg, #f59e0b, #ef4444); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { color: var(--ink2); font-size: 15px; margin: 4px 0 0; }
+  /* while a roof is on screen the header steps back, so picture and buttons fit a phone */
+  body.playing header { margin: 0 0 8px; } body.playing h1 { font-size: 20px; } body.playing .sub { display: none; }
+  header, h1 { transition: all .25s ease; }
   a { color:#2456c9; }
-  #confetti { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
-  .cheer { text-align:center; font-size: 20px; font-weight: 700; }
+  .card { background: var(--card); border:1px solid var(--line); border-radius: 20px; padding: 18px; box-shadow: var(--shadow); animation: rise .35s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes rise { from { opacity:0; transform: translateY(14px) scale(.985); } to { opacity:1; transform:none; } }
+  button { font: inherit; cursor: pointer; border-radius: 14px; border:1px solid var(--line); background:#fff; color:var(--ink); padding: 11px 12px;
+           transition: transform .12s ease, box-shadow .15s ease, background .15s ease, border-color .15s ease, opacity .15s ease; }
+  button:hover { transform: translateY(-2px); box-shadow: 0 6px 16px rgba(20,30,50,.12); }
+  button:active { transform: translateY(0) scale(.97); box-shadow: none; }
+  button:focus-visible, .stage:focus-visible, textarea:focus-visible { outline: 3px solid #2b6cff; outline-offset: 2px; }
+  /* start */
+  .kinds { display:grid; gap:10px; margin-top: 12px; }
+  .kind { display:flex; align-items:center; gap:14px; text-align:left; padding: 14px 16px; border-radius: 16px; }
+  .kind .ico { font-size: 28px; width: 46px; height: 46px; border-radius: 12px; display:flex; align-items:center; justify-content:center; background: #fff5dc; flex: 0 0 auto; }
+  .kind b { display:block; font-size: 17px; } .kind small { color:var(--ink2); }
+  .kind .go { margin-left:auto; color: var(--ink2); font-size: 22px; transition: transform .15s ease; }
+  .kind:hover .go { transform: translateX(4px); color: var(--ink); }
+  .key { display:grid; gap:6px; font-size: 14px; color: var(--ink2); margin: 14px 0 0; }
+  .key i { display:inline-block; width:14px; height:14px; border-radius:4px; vertical-align:-2px; margin-right:6px; }
+  .muted { color: var(--ink2); font-size: 14px; }
+  /* play */
+  .top { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+  .dots { display:flex; gap:6px; }
+  .dots i { width: 18px; height: 8px; border-radius: 99px; background: var(--line); transition: background .3s ease, transform .3s ease; }
+  .dots i.done { background: linear-gradient(90deg, var(--accent), var(--accent2)); }
+  .dots i.now { background: #c9d1dd; transform: scaleY(1.5); }
+  .stage { position: relative; margin: 14px auto 0; width: min(100%, 56vh); border-radius: 16px; overflow: hidden; background:#111; aspect-ratio: 1 / 1;
+           cursor: crosshair; touch-action: manipulation; box-shadow: 0 8px 22px rgba(0,0,0,.18); }
+  .stage img { position:absolute; inset:0; width:100%; height:100%; object-fit: cover; user-select:none; -webkit-user-drag:none; transition: opacity .25s ease; }
+  .stage.swap { animation: swap .38s cubic-bezier(.2,.8,.2,1); }
+  @keyframes swap { from { opacity:0; transform: translateX(26px) scale(.98); } to { opacity:1; transform:none; } }
+  .stage.leave { animation: leave .22s ease forwards; }
+  @keyframes leave { to { opacity:0; transform: translateX(-26px) scale(.98); } }
+  .pin { position:absolute; width:28px; height:28px; margin:-14px 0 0 -14px; border-radius:50%; background:#fff; color:#111; border:2px solid #111;
+         font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; padding:0; animation: drop .28s cubic-bezier(.3,1.6,.5,1) both; }
+  @keyframes drop { from { transform: translateY(-18px) scale(.4); opacity:0; } to { transform:none; opacity:1; } }
+  .pin.on { background: var(--accent); color:#fff; border-color:#fff; }
+  .tools { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; align-items:center; justify-content:space-between; }
+  .pill { padding: 7px 12px; font-size: 14px; border-radius: 99px; }
+  .pinbox { margin-top: 10px; border:1px solid var(--line); border-radius: 14px; padding: 12px; animation: open .25s ease both; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin: 8px 0 2px; }
+  .chips button { padding: 7px 11px; font-size: 14px; border-radius: 99px; }
+  .chips button[aria-pressed="true"] { background: var(--ink); color:#fff; border-color: var(--ink); }
+  .q { text-align:center; font-weight:600; margin: 16px 0 10px; }
+  .verdicts { display:grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .verdicts button { font-weight: 700; padding: 14px 8px; color:#fff; border:0; border-radius: 16px; display:flex; flex-direction:column; align-items:center; gap:2px; font-size: 16px; }
+  .verdicts button .e { font-size: 24px; line-height: 1; transition: transform .2s cubic-bezier(.3,1.6,.5,1); }
+  .verdicts button:hover .e { transform: scale(1.25) rotate(-6deg); }
+  .v-perfect { background: linear-gradient(135deg, #10b981, #059669); } .v-good { background: linear-gradient(135deg, #60a5fa, #2563eb); }
+  .v-minor { background: linear-gradient(135deg, #fbbf24, #d97706); } .v-wrong { background: linear-gradient(135deg, #f87171, #dc2626); }
+  .verdicts.chosen button:not(.picked) { opacity: .55; filter: saturate(.7); }
+  .verdicts button.picked { transform: scale(1.03); box-shadow: 0 0 0 3px #fff, 0 0 0 6px rgba(24,32,43,.25); }
+  .comment { overflow: hidden; margin-top: 12px; animation: open .3s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes open { from { opacity:0; transform: translateY(-8px); max-height: 0; } to { opacity:1; transform:none; max-height: 320px; } }
+  textarea { width:100%; font: inherit; border:1.5px solid var(--line); border-radius: 14px; padding: 12px; min-height: 84px; resize: vertical; background:#fff; color:var(--ink); transition: border-color .15s ease, box-shadow .15s ease; }
+  textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(245,158,11,.18); outline: none; }
+  .next { width:100%; margin-top: 10px; padding: 15px; font-weight: 800; font-size: 17px; border:0; color:#fff; background: linear-gradient(135deg, #1f2937, #111827); border-radius: 16px; }
+  .next span { display:inline-block; transition: transform .15s ease; } .next:hover span { transform: translateX(5px); }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:12px; }
+  .link { background:none; border:0; padding:4px 0; color:#2456c9; text-decoration: underline; font-size:14px; box-shadow:none !important; transform:none !important; }
+  .toast { position: absolute; left:50%; top: 42%; transform: translate(-50%,-50%); font-size: 30px; font-weight: 900; color:#fff; text-shadow: 0 3px 16px rgba(0,0,0,.6);
+           pointer-events:none; animation: pop .9s cubic-bezier(.2,1.4,.4,1) both; white-space: nowrap; }
+  @keyframes pop { 0% { opacity:0; transform: translate(-50%,-30%) scale(.5); } 25% { opacity:1; transform: translate(-50%,-50%) scale(1.1); } 80% { opacity:1; } 100% { opacity:0; transform: translate(-50%,-70%) scale(1); } }
+  /* round end */
+  .cheer { text-align:center; padding: 28px 18px; }
+  .trophy { font-size: 64px; animation: bounce 1s cubic-bezier(.3,1.6,.5,1) both; display:inline-block; }
+  @keyframes bounce { 0% { transform: scale(0) rotate(-30deg); } 60% { transform: scale(1.2) rotate(8deg); } 100% { transform:none; } }
+  .cheer h2 { font-size: 26px; margin: 6px 0 2px; } .cheer .big { display:block; width:100%; margin-top: 16px; padding: 16px; font-weight:800; font-size:17px; color:#fff; border:0;
+           background: linear-gradient(135deg, #f59e0b, #ef4444); border-radius: 16px; }
+  #fx { position: fixed; inset: 0; pointer-events: none; z-index: 20; }
+  @media (max-width: 420px) { h1 { font-size: 26px; } .card { padding: 14px; border-radius: 18px; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
   @media (prefers-color-scheme: dark) {
-    :root { --ink:#eef0f4; --ink2:#a9b1bf; --line:#343a46; --bg:#14171c; --card:#1c2027; }
-    button { background:#232831; color:var(--ink); } .pinbox, textarea { background:#232831; color:var(--ink); }
-    .chips button[aria-pressed="true"] { background:#eef0f4; color:#14171c; border-color:#eef0f4; }
-    a, .link { color:#8fb1ff; }
+    :root { --ink:#eef1f6; --ink2:#a7b0bf; --line:#313846; --bg:#11151b; --card:#1a2029; --shadow: 0 10px 30px rgba(0,0,0,.4); }
+    body { background: radial-gradient(1200px 500px at 50% -200px, #4a3410 0%, transparent 70%), var(--bg); }
+    button { background:#232a35; color:var(--ink); } textarea { background:#232a35; }
+    .kind .ico { background:#3a2c10; } .chips button[aria-pressed="true"] { background:#eef1f6; color:#11151b; border-color:#eef1f6; }
+    .next { background: linear-gradient(135deg, #f3f4f6, #d1d5db); color:#111827; } a, .link { color:#8fb1ff; } .dots i.now { background:#566070; }
   }
 </style></head><body>
-<canvas id="confetti" aria-hidden="true"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
 <main>
-  <h1>Rate a roof</h1>
-  <p class="muted">Help check <a href="rooftop-solar.html">New Zealand's rooftop solar map</a>. A computer drew these roofs. You say where it got them wrong.</p>
+  <header>
+    <h1>Rate a <span>roof</span></h1>
+    <p class="sub">A computer drew these roofs for <a href="rooftop-solar.html">New Zealand's rooftop solar map</a>. Tell it how it did.</p>
+  </header>
 
   <section class="card" id="start">
-    <p><b>Which roofs would you like to check?</b></p>
-    <div class="choices" id="kinds"></div>
+    <b style="font-size:18px">Pick ten roofs to check</b>
+    <div class="kinds" id="kinds"></div>
     <div class="key">
       <span><i style="background:#e02020"></i>Red lines: the roof's edge and the lines between its faces</span>
       <span><i style="background:#1f4fff"></i>Blue: where solar panels would go</span>
-      <span><i style="background:orange"></i>Orange: things in the way (chimneys, skylights)</span>
+      <span><i style="background:orange"></i>Orange: things in the way, like chimneys and skylights</span>
     </div>
-    <p class="muted" style="margin-top:10px">Tap one of three answers for each roof. If you can see what is wrong, tap that spot on the picture and say what it is. No sign-up. Your answers carry no name.</p>
-    <p class="muted" id="resume" hidden></p>
+    <p class="muted" style="margin:12px 0 0">No sign-up, and your answers carry no name. <span id="resume"></span></p>
   </section>
 
   <section id="play" hidden>
     <div class="card">
-      <div class="top"><b id="count"></b><span class="muted" id="place"></span></div>
-      <div class="bar" aria-hidden="true"><div id="barfill"></div></div>
-      <div class="stage" id="stage" tabindex="0" role="group" aria-label="The roof. Click a spot to add a comment there.">
+      <div class="top"><div class="dots" id="dots" role="img"></div><span class="muted" id="place"></span></div>
+      <div class="stage" id="stage" tabindex="0" role="group" aria-label="The roof. Tap a spot to pin what is wrong there.">
         <img id="img-photo" alt="Aerial photo of the roof"><img id="img-draw" alt="The same photo with the drawn roof faces, panels and obstructions">
       </div>
       <div class="tools">
-        <button type="button" id="toggle" aria-pressed="false">Show the photo only</button>
-        <span class="muted" id="hint">Tap the picture to pin a comment.</span>
+        <button type="button" class="pill" id="toggle" aria-pressed="false">&#128065; Show the photo only</button>
+        <span class="muted" id="hint">Tap the picture to pin what's wrong</span>
       </div>
       <div class="pinbox" id="pinbox" hidden>
         <b id="pin-title"></b>
         <div class="chips" id="pin-kinds"></div>
-        <label class="muted" for="pin-text">Anything to add? (optional)</label>
-        <textarea id="pin-text" maxlength="300"></textarea>
-        <div class="row"><button type="button" class="link" id="pin-remove">Remove this pin</button><button type="button" id="pin-done">Done</button></div>
+        <div class="row" style="margin-top:6px"><button type="button" class="link" id="pin-remove">Remove this pin</button><button type="button" class="pill" id="pin-done">Done</button></div>
       </div>
+      <p class="q">How well is this roof drawn?</p>
       <div class="verdicts" id="verdicts"></div>
+      <div class="comment" id="comment" hidden>
+        <label for="comment-text" class="muted" style="position:absolute;left:-9999px">Any comments?</label>
+        <textarea id="comment-text" maxlength="500" placeholder="Any comments?"></textarea>
+        <button type="button" class="next" id="next">Next <span>&rarr;</span></button>
+      </div>
       <div class="row"><button type="button" class="link" id="skip">Skip this roof</button><a id="onmap" target="_blank" rel="noopener" class="muted">See it on the map</a></div>
     </div>
   </section>
 
-  <section class="card" id="cheer" hidden>
-    <p class="cheer" id="cheer-text"></p>
-    <p class="muted" style="text-align:center" id="cheer-sub"></p>
-    <div class="choices"><button type="button" id="more">Keep going</button><button type="button" id="copy">Copy my answers</button></div>
-    <p class="muted" id="copied" hidden style="text-align:center">Copied. Paste it into an email or message to the map's makers.</p>
+  <section class="card cheer" id="cheer" hidden>
+    <span class="trophy" id="trophy">&#127942;</span>
+    <h2 id="cheer-text"></h2>
+    <p class="muted" id="cheer-sub"></p>
+    <button type="button" class="big" id="more">Check another ten &rarr;</button>
+    <p style="margin:12px 0 0"><button type="button" class="link" id="switch">Choose a different kind of roof</button></p>
   </section>
-
-  <p class="muted" style="margin-top:18px"><button type="button" class="link" id="copy2">Copy my answers</button> &middot; <button type="button" class="link" id="switch">Change roof type</button></p>
 </main>
 <script>
 const ITEMS = __ITEMS__;
-const VERDICTS = __VERDICTS__;
+const VERDICTS = __VERDICTS__;          // [key, label, emoji, opens the comment box]
 const POINT_KINDS = __POINT_KINDS__;
 const IMG = "__IMG_BASE__";
-const STORE = "__STORE__";          // "" = answers stay in this browser
+const STORE = "__STORE__";              // "" = answers stay in this browser
 const SET = "__SET__";
+const ROUND = __ROUND__;
 const KEY = "rate-roofs-" + SET;
 const el = id => document.getElementById(id);
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // --- what this browser has answered ---
 let state = { who: "", kind: "", answers: {}, order: {} };
 try { state = Object.assign(state, JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) {}
 if (!state.who) state.who = Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
-const done = () => Object.values(state.answers).filter(a => a.verdict !== "skip").length;
+const rated = () => Object.values(state.answers).filter(a => a.verdict !== "skip").length;
 
-function send(key, answer) {
-  if (!STORE) return;
-  const body = JSON.stringify({ set: SET, who: state.who, key, id: answer.id, verdict: answer.verdict, points: answer.points, at: answer.at });
-  const name = encodeURIComponent(`answers/${SET}/${state.who}/${key}-${Date.now()}.json`);
+// Every answer goes to the store as its own small file. One that did not get
+// there (offline, a dropped connection) is sent again the next time the page opens.
+function send(key, a) {
+  if (!STORE || a.sent || a.verdict === "skip") return;
+  const body = JSON.stringify({ set: SET, who: state.who, key, id: a.id, verdict: a.verdict, comment: a.comment || "", points: a.points, at: a.at });
+  const name = encodeURIComponent(`answers/${SET}/${state.who}/${key}-${Date.parse(a.at) || Date.now()}.json`);
   fetch(`${STORE}?uploadType=media&name=${name}`, { method: "POST", headers: { "Content-Type": "application/json" }, body })
-    .then(r => { if (r.ok) { answer.sent = true; save(); } }).catch(() => {});
+    .then(r => { if (r.ok || r.status === 401 || r.status === 412) { a.sent = true; save(); } }).catch(() => {});
 }
+Object.entries(state.answers).forEach(([k, a]) => send(k, a));
 
-// --- the deck: this browser's own shuffle of the chosen kind, unanswered roofs first ---
-function deck(kind) {
+// --- a round: the next ROUND roofs of this browser's own shuffle of the chosen kind ---
+function remaining(kind) {
   const rows = ITEMS.filter(r => kind === "all" || r.kind === kind);
   if (!state.order[kind] || state.order[kind].length !== rows.length) {
     const keys = rows.map(r => r.key);
@@ -279,55 +344,98 @@ function deck(kind) {
   return state.order[kind].map(k => by[k]).filter(r => r && !state.answers[r.key]);
 }
 
-let queue = [], cur = null, pins = [], sel = -1;
+let queue = [], cur = null, pins = [], sel = -1, picked = null, done = 0, size = ROUND, busy = false;
 
 function start(kind) {
   state.kind = kind; save();
-  queue = deck(kind);
+  queue = remaining(kind).slice(0, ROUND);
+  if (!queue.length) return roundEnd(true);
+  size = queue.length; done = 0;
   el("start").hidden = true; el("cheer").hidden = true; el("play").hidden = false;
-  next();
+  document.body.classList.add("playing"); scrollTo(0, 0);
+  show();
 }
 
-function next() {
+function dots() {
+  const box = el("dots"); box.textContent = "";
+  for (let i = 0; i < size; i++) { const d = document.createElement("i"); d.className = i < done ? "done" : i === done ? "now" : ""; box.appendChild(d); }
+  box.setAttribute("aria-label", `Roof ${Math.min(done + 1, size)} of ${size}`);
+}
+
+function show() {
   cur = queue.shift();
-  if (!cur) return finish();
-  pins = []; sel = -1;
+  if (!cur) return roundEnd(false);
+  pins = []; sel = -1; picked = null; busy = false;
   el("img-photo").src = IMG + cur.key + "_p.jpg";
   el("img-draw").src = IMG + cur.key + "_d.jpg";
-  el("img-draw").hidden = false; el("toggle").setAttribute("aria-pressed", "false"); el("toggle").textContent = "Show the photo only";
+  el("img-draw").style.opacity = 1; el("toggle").setAttribute("aria-pressed", "false"); el("toggle").innerHTML = "&#128065; Show the photo only";
   el("place").textContent = (cur.kind === "home" ? "A home in " : "A building in ") + cur.place;
   el("onmap").href = `rooftop-solar.html?lat=${cur.lat}&lng=${cur.lon}&z=19&b=${cur.id}`;
-  const n = done();
-  el("count").textContent = n === 0 ? "Your first roof" : `${n} roof${n === 1 ? "" : "s"} checked`;
-  el("barfill").style.width = (10 * (n % 10)) + "%";
+  el("comment").hidden = true; el("comment-text").value = "";
+  el("verdicts").classList.remove("chosen");
+  el("verdicts").querySelectorAll("button").forEach(b => b.classList.remove("picked"));
+  const st = el("stage"); st.classList.remove("leave", "swap"); void st.offsetWidth; st.classList.add("swap");
+  st.querySelectorAll(".toast").forEach(t => t.remove());
+  if (scrollY > st.offsetTop) scrollTo({ top: 0, behavior: calm ? "auto" : "smooth" });      // the next roof starts at its picture
   if (queue[0]) { new Image().src = IMG + queue[0].key + "_d.jpg"; new Image().src = IMG + queue[0].key + "_p.jpg"; }
-  drawPins();
+  dots(); drawPins();
 }
 
-function answer(verdict) {
-  if (!cur) return;
-  const a = { id: cur.id, verdict, points: pins.map(p => ({ x: p.x, y: p.y, kind: p.kind, text: p.text })), at: new Date().toISOString() };
-  state.answers[cur.key] = a; save();
-  if (verdict !== "skip") send(cur.key, a);
-  const n = done();
-  if (verdict !== "skip" && n > 0 && n % 10 === 0) return celebrate(n);
-  next();
+function record(verdict) {
+  const a = { id: cur.id, verdict, comment: verdict === "skip" ? "" : el("comment-text").value.trim().slice(0, 500),
+              points: pins.map(p => ({ x: p.x, y: p.y, kind: p.kind })), at: new Date().toISOString() };
+  state.answers[cur.key] = a; save(); send(cur.key, a);
+  if (verdict !== "skip") done++;
+}
+function advance(delay) {
+  dots();
+  setTimeout(() => { el("stage").classList.add("leave"); setTimeout(show, calm ? 0 : 200); }, delay);
 }
 
-function finish() {
-  el("play").hidden = true; el("cheer").hidden = false;
-  el("cheer-text").textContent = "That's every roof in this set. Thank you!";
-  el("cheer-sub").textContent = `You checked ${done()} roofs.`;
-  el("more").hidden = true;
+function choose(v) {
+  if (busy) return;
+  const [key, label, emoji, asks] = v;
+  picked = key;
+  el("verdicts").classList.add("chosen");
+  el("verdicts").querySelectorAll("button").forEach(b => b.classList.toggle("picked", b.dataset.v === key));
+  if (!asks) {                       // near perfect: streamers, then the next roof
+    busy = true; el("comment").hidden = true;
+    record(key); streamers();
+    const t = document.createElement("div"); t.className = "toast"; t.textContent = "Nice one!"; el("stage").appendChild(t);
+    return advance(calm ? 300 : 950);
+  }
+  const box = el("comment");
+  if (box.hidden) { box.hidden = false; }
+  el("comment-text").focus({ preventScroll: true });
+  // once the box has opened: bring its Next button onto the screen (on a phone it opens below the fold)
+  setTimeout(() => el("next").scrollIntoView({ block: "nearest", behavior: calm ? "auto" : "smooth" }), calm ? 0 : 320);
 }
+el("next").addEventListener("click", () => { if (!picked || busy) return; busy = true; record(picked); advance(0); });
+el("comment-text").addEventListener("keydown", e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) el("next").click(); });
+el("skip").addEventListener("click", () => {
+  if (busy) return; busy = true; record("skip");
+  const more = remaining(state.kind).filter(r => !queue.includes(r))[0];      // a skipped roof is replaced, so a round is still ten
+  if (more) queue.push(more);
+  advance(0);
+});
 
-function celebrate(n) {
-  el("play").hidden = true; el("cheer").hidden = false; el("more").hidden = false;
-  el("cheer-text").textContent = `${n} roofs checked!`;
-  el("cheer-sub").textContent = n === 10 ? "Every one of these helps fix the map. Ten more?" : "You are on a roll.";
+function roundEnd(none) {
+  el("play").hidden = true; el("start").hidden = true; el("cheer").hidden = false;
+  document.body.classList.remove("playing"); scrollTo(0, 0);
+  const left = remaining(state.kind).length, n = rated();
+  if (none || (left === 0 && done === 0)) {
+    el("trophy").innerHTML = "&#127775;"; el("cheer-text").textContent = "You've checked every roof of this kind";
+    el("cheer-sub").textContent = `That's ${n} roofs in all. Thank you!`; el("more").hidden = true; return;
+  }
+  el("trophy").innerHTML = "&#127942;"; el("trophy").style.animation = "none"; void el("trophy").offsetWidth; el("trophy").style.animation = "";
+  el("cheer-text").textContent = `${done} roofs checked!`;
+  el("cheer-sub").textContent = n > done ? `That's ${n} in all. Every one helps fix the map.` : "Every one helps fix the map.";
+  el("more").hidden = left === 0;
   confetti();
-  el("more").focus();
+  if (!el("more").hidden) el("more").focus();
 }
+el("more").addEventListener("click", () => start(state.kind));
+el("switch").addEventListener("click", () => { document.body.classList.remove("playing"); el("cheer").hidden = true; el("play").hidden = true; el("start").hidden = false; intro(); });
 
 // --- pins ---
 function drawPins() {
@@ -337,13 +445,14 @@ function drawPins() {
     const b = document.createElement("button");
     b.type = "button"; b.className = "pin" + (i === sel ? " on" : ""); b.textContent = String(i + 1);
     b.style.left = (100 * p.x) + "%"; b.style.top = (100 * p.y) + "%";
+    if (!p.fresh) b.style.animation = "none";
+    p.fresh = false;
     b.setAttribute("aria-label", `Pin ${i + 1}`);
     b.addEventListener("click", e => { e.stopPropagation(); sel = i; drawPins(); });
     stage.appendChild(b);
   });
-  const box = el("pinbox");
-  box.hidden = sel < 0;
-  el("hint").hidden = pins.length > 0;
+  el("pinbox").hidden = sel < 0;
+  el("hint").textContent = pins.length ? `${pins.length} pin${pins.length === 1 ? "" : "s"} on this roof` : "Tap the picture to pin what's wrong";
   if (sel < 0) return;
   el("pin-title").textContent = `Pin ${sel + 1}: what is wrong here?`;
   const chips = el("pin-kinds"); chips.textContent = "";
@@ -353,80 +462,95 @@ function drawPins() {
     b.addEventListener("click", () => { pins[sel].kind = k; drawPins(); });
     chips.appendChild(b);
   });
-  el("pin-text").value = pins[sel].text || "";
 }
+function addPin(x, y) { if (busy) return; pins.push({ x, y, kind: "other", fresh: true }); sel = pins.length - 1; drawPins(); }
 el("stage").addEventListener("click", e => {
   const r = el("stage").getBoundingClientRect();
-  pins.push({ x: +((e.clientX - r.left) / r.width).toFixed(4), y: +((e.clientY - r.top) / r.height).toFixed(4), kind: "other", text: "" });
-  sel = pins.length - 1; drawPins();
+  addPin(+((e.clientX - r.left) / r.width).toFixed(4), +((e.clientY - r.top) / r.height).toFixed(4));
 });
 el("stage").addEventListener("keydown", e => {            // keyboard: a pin in the middle of the picture
   if (e.target !== el("stage") || (e.key !== "Enter" && e.key !== " ")) return;
-  e.preventDefault(); pins.push({ x: 0.5, y: 0.5, kind: "other", text: "" }); sel = pins.length - 1; drawPins();
+  e.preventDefault(); addPin(0.5, 0.5);
 });
-el("pin-text").addEventListener("input", e => { if (sel >= 0) pins[sel].text = e.target.value.slice(0, 300); });
 el("pin-done").addEventListener("click", () => { sel = -1; drawPins(); });
 el("pin-remove").addEventListener("click", () => { pins.splice(sel, 1); sel = -1; drawPins(); });
 el("toggle").addEventListener("click", () => {
   const on = el("toggle").getAttribute("aria-pressed") !== "true";
   el("toggle").setAttribute("aria-pressed", String(on));
-  el("toggle").textContent = on ? "Show the drawing" : "Show the photo only";
-  el("img-draw").hidden = on;
+  el("toggle").innerHTML = on ? "&#128065; Show the drawing" : "&#128065; Show the photo only";
+  el("img-draw").style.opacity = on ? 0 : 1;
 });
 
-// --- buttons ---
-VERDICTS.forEach(([k, label]) => {
+VERDICTS.forEach(v => {
   const b = document.createElement("button");
-  b.type = "button"; b.className = "v-" + k; b.textContent = label;
-  b.addEventListener("click", () => answer(k));
+  b.type = "button"; b.className = "v-" + v[0]; b.dataset.v = v[0];
+  const e = document.createElement("span"); e.className = "e"; e.textContent = v[2]; e.setAttribute("aria-hidden", "true");
+  const t = document.createElement("span"); t.textContent = v[1];
+  b.append(e, t);
+  b.addEventListener("click", () => choose(v));
   el("verdicts").appendChild(b);
 });
-el("skip").addEventListener("click", () => answer("skip"));
-el("more").addEventListener("click", () => { el("cheer").hidden = true; el("play").hidden = false; next(); });
-el("switch").addEventListener("click", () => { el("play").hidden = true; el("cheer").hidden = true; el("start").hidden = false; intro(); });
-function copyOut() {
-  const text = "Roof answers (" + SET + "): " + JSON.stringify({ who: state.who, answers: state.answers });
-  const ok = () => { el("copied").hidden = false; el("cheer").hidden = false; };
-  if (navigator.clipboard) navigator.clipboard.writeText(text).then(ok, () => window.prompt("Copy this:", text));
-  else window.prompt("Copy this:", text);
-}
-el("copy").addEventListener("click", copyOut);
-el("copy2").addEventListener("click", copyOut);
 
 function intro() {
-  const kinds = [["home", "Homes", ITEMS.filter(r => r.kind === "home").length],
-                 ["business", "Businesses and other buildings", ITEMS.filter(r => r.kind === "business").length],
-                 ["all", "A mix of both", ITEMS.length]];
+  const kinds = [["home", "Homes", "\u{1F3E0}"], ["business", "Businesses and other buildings", "\u{1F3E2}"], ["all", "A mix of both", "\u{1F3B2}"]];
   const box = el("kinds"); box.textContent = "";
-  kinds.forEach(([k, label, n]) => {
-    if (!n) return;
+  kinds.forEach(([k, label, ico]) => {
+    const left = remaining(k).length;
+    if (!ITEMS.some(r => k === "all" || r.kind === k)) return;
     const b = document.createElement("button");
-    b.type = "button"; b.textContent = label;
-    const s = document.createElement("small"); s.textContent = `${n} roofs`; b.appendChild(s);
+    b.type = "button"; b.className = "kind"; b.disabled = left === 0;
+    const i = document.createElement("span"); i.className = "ico"; i.textContent = ico; i.setAttribute("aria-hidden", "true");
+    const t = document.createElement("span");
+    const h = document.createElement("b"); h.textContent = label;
+    const s = document.createElement("small"); s.textContent = left === 0 ? "All checked. Thank you!" : `${Math.min(ROUND, left)} roofs, about two minutes`;
+    t.append(h, s);
+    const g = document.createElement("span"); g.className = "go"; g.textContent = "→"; g.setAttribute("aria-hidden", "true");
+    b.append(i, t, g);
     b.addEventListener("click", () => start(k));
     box.appendChild(b);
   });
-  const n = done();
-  el("resume").hidden = n === 0;
-  el("resume").textContent = n ? `Welcome back: you have checked ${n} roof${n === 1 ? "" : "s"} so far.` : "";
+  const n = rated();
+  el("resume").textContent = n ? `Welcome back: ${n} roof${n === 1 ? "" : "s"} checked so far.` : "";
 }
 intro();
 
-// --- confetti: a second and a half of paper, none for people who ask for less motion ---
-function confetti() {
-  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const c = el("confetti"), g = c.getContext("2d");
-  c.width = innerWidth; c.height = innerHeight;
-  const cols = ["#e08a00", "#1f4fff", "#17803a", "#e02020", "#ffd23f", "#8e44ad"];
-  const bits = Array.from({ length: 140 }, () => ({ x: Math.random() * c.width, y: -20 - Math.random() * c.height * 0.4,
-    vx: (Math.random() - 0.5) * 3, vy: 2 + Math.random() * 4, s: 5 + Math.random() * 7, r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.3,
-    col: cols[Math.floor(Math.random() * cols.length)] }));
-  const t0 = performance.now();
+// --- streamers (one roof) and confetti (a round): drawn on one canvas, none for people who ask for less motion ---
+function burst(bits, ms) {
+  if (calm) return;
+  const c = el("fx"), g = c.getContext("2d");
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  c.width = innerWidth * dpr; c.height = innerHeight * dpr; c.style.width = innerWidth + "px"; c.style.height = innerHeight + "px";
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const t0 = performance.now(); let last = t0;
   (function tick(t) {
-    g.clearRect(0, 0, c.width, c.height);
-    bits.forEach(b => { b.x += b.vx; b.y += b.vy; b.r += b.vr; g.save(); g.translate(b.x, b.y); g.rotate(b.r); g.fillStyle = b.col; g.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2); g.restore(); });
-    if (t - t0 < 2600) requestAnimationFrame(tick); else g.clearRect(0, 0, c.width, c.height);
+    const dt = Math.min(40, t - last) / 16.7; last = t;
+    g.clearRect(0, 0, innerWidth, innerHeight);
+    const fade = Math.max(0, Math.min(1, (ms - (t - t0)) / 400));
+    bits.forEach(b => {
+      b.vy += b.g * dt; b.vx *= Math.pow(b.drag, dt); b.x += b.vx * dt; b.y += b.vy * dt; b.r += b.vr * dt; b.w += 0.25 * dt;
+      g.save(); g.globalAlpha = fade; g.translate(b.x, b.y); g.rotate(b.r); g.fillStyle = b.col;
+      if (b.ribbon) { g.beginPath(); for (let i = 0; i <= 8; i++) g.lineTo(Math.sin(b.w + i * 0.8) * 5, i * b.s / 8); g.strokeStyle = b.col; g.lineWidth = 4; g.lineCap = "round"; g.stroke(); }
+      else g.fillRect(-b.s / 2, -b.s / 4, b.s, b.s / 2);
+      g.restore();
+    });
+    if (t - t0 < ms) requestAnimationFrame(tick); else g.clearRect(0, 0, innerWidth, innerHeight);
   })(t0);
+}
+const COLS = ["#f59e0b", "#ef4444", "#10b981", "#3b82f6", "#fbbf24", "#a855f7", "#ec4899"];
+const pickc = () => COLS[Math.floor(Math.random() * COLS.length)];
+function streamers() {          // ribbons thrown up from both bottom corners
+  const bits = [];
+  [[0, 1], [innerWidth, -1]].forEach(([x, dir]) => {
+    for (let i = 0; i < 34; i++) bits.push({ x, y: innerHeight, vx: dir * (4 + Math.random() * 9), vy: -(13 + Math.random() * 12), g: 0.5, drag: 0.985,
+      s: 26 + Math.random() * 26, r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.12, w: Math.random() * 6, col: pickc(), ribbon: true });
+  });
+  burst(bits, 1500);
+}
+function confetti() {           // paper from the top, with ribbons among it
+  const bits = Array.from({ length: 170 }, (_, i) => ({ x: Math.random() * innerWidth, y: -20 - Math.random() * innerHeight * 0.5, vx: (Math.random() - 0.5) * 3,
+    vy: 2 + Math.random() * 3, g: 0.06, drag: 0.995, s: i % 6 === 0 ? 30 : 6 + Math.random() * 7, r: Math.random() * 6.3, vr: (Math.random() - 0.5) * 0.3,
+    w: Math.random() * 6, col: pickc(), ribbon: i % 6 === 0 }));
+  burst(bits, 3200);
 }
 </script>
 </body></html>
@@ -437,6 +561,7 @@ def page(manifest, img_base, store="", set_name="roofs1"):
     items = [{k: r[k] for k in ("key", "id", "kind", "place", "lon", "lat")} for r in manifest]
     return (PAGE.replace("__ITEMS__", json.dumps(items, separators=(",", ":")).replace("<", "\\u003c"))
             .replace("__VERDICTS__", json.dumps(VERDICTS))
+            .replace("__ROUND__", str(ROUND))
             .replace("__POINT_KINDS__", json.dumps(POINT_KINDS))
             .replace("__IMG_BASE__", img_base)
             .replace("__STORE__", store)
@@ -444,19 +569,22 @@ def page(manifest, img_base, store="", set_name="roofs1"):
 
 
 def tally(docs):
-    """{roof key: {"right": n, "minor": n, "wrong": n, "points": [...]}} from copied-out or stored answers.
+    """{roof key: {"perfect": n, "good": n, "minor": n, "wrong": n, "comments": [...], "points": [...]}}.
 
-    A doc is either one stored answer ({"key", "verdict", "points", ...}) or a
-    reader's copied text ({"who", "answers": {key: {...}}}).
+    A doc is one stored answer ({"key", "verdict", "comment", "points", ...})
+    or a reader's whole saved state ({"who", "answers": {key: {...}}}).
     """
     out = {}
     for d in docs:
         rows = [dict(a, key=k) for k, a in d["answers"].items()] if "answers" in d else [d]
         for a in rows:
-            if a.get("verdict") not in dict(VERDICTS):
+            v = OLD_VERDICTS.get(a.get("verdict"), a.get("verdict"))
+            if v not in VERDICT_KEYS:
                 continue
-            t = out.setdefault(a["key"], {"id": a.get("id"), "right": 0, "minor": 0, "wrong": 0, "points": []})
-            t[a["verdict"]] += 1
+            t = out.setdefault(a["key"], dict({"id": a.get("id"), "comments": [], "points": []}, **{k: 0 for k in VERDICT_KEYS}))
+            t[v] += 1
+            if (a.get("comment") or "").strip():
+                t["comments"].append(a["comment"].strip())
             t["points"] += [p for p in a.get("points", []) if isinstance(p, dict)]
     return out
 
@@ -512,8 +640,10 @@ def main(argv=None):
             text = Path(f).read_text()
             docs.append(json.loads(text[text.index("{"):]))
         res = tally(docs)
-        for k, v in sorted(res.items(), key=lambda kv: -(kv[1]["wrong"] * 2 + kv[1]["minor"])):
-            print(f"{k} #{v['id']}: right {v['right']}, small faults {v['minor']}, wrong {v['wrong']}, pins {len(v['points'])}")
+        for k, v in sorted(res.items(), key=lambda kv: -(kv[1]["wrong"] * 3 + kv[1]["minor"] * 2 + kv[1]["good"])):
+            print(f"{k} #{v['id']}: near perfect {v['perfect']}, good(ish) {v['good']}, small faults {v['minor']}, wrong {v['wrong']}, pins {len(v['points'])}")
+            for c in v["comments"]:
+                print(f"    \u201c{c[:200]}\u201d")
     return 0
 
 
