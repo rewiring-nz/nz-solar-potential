@@ -282,7 +282,7 @@
         "status": "open"
        }
       ],
-      "cases_total": 14,
+      "cases_total": 15,
       "labels": [
        "geometry"
       ],
@@ -336,7 +336,7 @@
         "id": 4735292,
         "region": "pilot",
         "defect": "truncated pyramid: 4 slopes plus a real 4 m flat square at the peak",
-        "status": "needs_verdict"
+        "status": "wrong"
        },
        {
         "id": 4734994,
@@ -369,7 +369,7 @@
         "status": "needs_verdict"
        }
       ],
-      "cases_total": 20,
+      "cases_total": 22,
       "labels": [
        "geometry",
        "roof-case"
@@ -650,7 +650,7 @@
         "id": 4735292,
         "region": "pilot",
         "defect": "truncated pyramid: 4 slopes plus a real 4 m flat square at the peak",
-        "status": "needs_verdict"
+        "status": "wrong"
        },
        {
         "id": 4729407,
@@ -1192,16 +1192,16 @@
      "fails": {
       "cases": [
        {
+        "id": 4725584,
+        "region": "pilot",
+        "defect": "32 Frankton Road: a very disorganised layout. The underlying roof is simple and straight, ",
+        "status": "wrong"
+       },
+       {
         "id": 4735237,
         "region": "pilot",
         "defect": "24 Beach St: lots of badly placed panels, from panels over ridges to panels over obstructi",
         "status": "wrong"
-       },
-       {
-        "id": 4725584,
-        "region": "pilot",
-        "defect": "32 Frankton Road: a very disorganised layout. The underlying roof is simple and straight, ",
-        "status": "needs_verdict"
        },
        {
         "id": 4725633,
@@ -1228,7 +1228,7 @@
         "status": "open"
        }
       ],
-      "cases_total": 27,
+      "cases_total": 28,
       "labels": [
        "geometry",
        "roof-case"
@@ -1924,7 +1924,7 @@
    ]
   }
  },
- "cases_total": 74,
+ "cases_total": 78,
  "sources": [
   {
    "id": 51768,

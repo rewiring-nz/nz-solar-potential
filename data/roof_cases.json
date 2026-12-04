@@ -9,10 +9,11 @@
    "quotes": [
     "Clearly you have made up a square box on one of the sides of the rectangles",
     "It's the same and still wrong",
-    "On the pyramid you are missing the square in the middle at the top. It ends in a square at the peak which should be visible in both imagery and lidar."
+    "On the pyramid you are missing the square in the middle at the top. It ends in a square at the peak which should be visible in both imagery and lidar.",
+    "36 Stanley Street (4 Dec): the roof lines are clearly not aligned with the photo underneath; they are probably correct lines, but offset and therefore wrong"
    ],
-   "status": "needs_verdict",
-   "flagged_times": 3,
+   "status": "wrong",
+   "flagged_times": 4,
    "history": [
     {
      "facets": 4,
@@ -752,10 +753,11 @@
    "first_flagged": "2026-09-23",
    "defect": "32 Frankton Road: a very disorganised layout. The underlying roof is simple and straight, ",
    "quotes": [
-    "32 Frankton Road: a very disorganised layout. The underlying roof is simple and straight, it just has lots of obstructions; the way panels are laid out on it is clearly wrong"
+    "32 Frankton Road: a very disorganised layout. The underlying roof is simple and straight, it just has lots of obstructions; the way panels are laid out on it is clearly wrong",
+    "32 Frankton Road (4 Dec): these panels are being placed in the courtyard incorrectly. That is not a roof"
    ],
-   "status": "needs_verdict",
-   "flagged_times": 1,
+   "status": "wrong",
+   "flagged_times": 2,
    "history": [
     {
      "facets": 0,
@@ -1562,6 +1564,50 @@
    "defect": "This building is not showing in 3D with imagery draped",
    "quotes": [
     "This building is not showing in 3D with imagery draped"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 4740721,
+   "region": "pilot",
+   "first_flagged": "2026-12-04",
+   "defect": "32 Suburb Street (4 Dec): this roof outline is not aligned to the photo underneath",
+   "quotes": [
+    "32 Suburb Street (4 Dec): this roof outline is not aligned to the photo underneath"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 4740514,
+   "region": "pilot",
+   "first_flagged": "2026-12-04",
+   "defect": "5 Panorama Place (4 Dec): these roof lines are wrong, and panels are being placed on the s",
+   "quotes": [
+    "5 Panorama Place (4 Dec): these roof lines are wrong, and panels are being placed on the shady side before the sunny side"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 4740515,
+   "region": "frankton_arm_lake",
+   "first_flagged": "2026-12-04",
+   "defect": "24 Panorama Terrace (4 Dec): there shouldn't be a single standalone panel like this",
+   "quotes": [
+    "24 Panorama Terrace (4 Dec): there shouldn't be a single standalone panel like this"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 4740970,
+   "region": "frankton_arm_lake",
+   "first_flagged": "2026-12-04",
+   "defect": "22 Earnslaw Terrace (4 Dec): roof lines here are clearly wrong",
+   "quotes": [
+    "22 Earnslaw Terrace (4 Dec): roof lines here are clearly wrong"
    ],
    "status": "open",
    "flagged_times": 1

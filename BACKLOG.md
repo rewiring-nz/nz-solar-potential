@@ -358,6 +358,23 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Ship
 
+- **Owner's reports, 4 Dec (v97): six roofs, all logged in `roof_cases.json`.**
+  - 32 Frankton Rd `4725584`, panels in the courtyard: FIXED in code, needs a
+    pilot re-lay. `trim_to_roof` rebuilt the trimmed footprint from its outer
+    ring, so the outline's 1,200 m2 courtyard hole became roof; residual fill
+    laid a 1,207 m2 flat face with 285 panels over the garden. Holes are kept
+    now (`tests/test_trim_keeps_holes.py`). 12 outlines in the local regions
+    have holes.
+  - 36 Stanley St `4735292` and 32 Suburb St `4740721`, drawing off the
+    photo: see Imagery, "Weak but self-consistent lean".
+  - 5 Panorama Pl `4740514`: roof lines wrong, and Auto's 28 panels sit on
+    the south slope with the north slope bare. Not yet traced: check whether
+    the north slope is read as one face with the wrong aspect (then
+    `away_from_sun` tags it shady) before touching the fill order.
+  - 24 Panorama Tce `4740515` (frankton_arm_lake): a lone panel on the shady
+    face inside Auto's 28. `assign_fill_ranks` orders the shady side by
+    array, but a one-panel array still enters before the main band ends.
+  - 22 Earnslaw Tce `4740970` (frankton_arm_lake): roof lines wrong.
 - **Finding bad layouts automatically: not solved.** `tools/layout_faults.py`
   measures each served roof against LINZ's open LiDAR (panels off their
   array's plane, over open air, faces that misfit the surface) and for
@@ -2854,6 +2871,22 @@ corner joins); missed joins; folds 1-4; final model on all labels; street.
 
 ## Imagery
 
+- **Weak but self-consistent lean (4 Dec, not shipped).** A match under
+  `SHARP_MIN` borrows its neighbours' median even when its own window and the
+  roof-only look agree. 32 Frankton Rd: own (0.1, -1.2) at 3.6, roof look
+  (0.1, -1.3) at 3.8, shipped borrowed (0.0, -0.4). 36 Stanley St: own
+  (-0.8, 0.6) at 3.5, roof look (-0.8, 0.5) at 3.3, shipped (0.1, 0.0). A
+  rule "own and roof look agree within `ROBUST_M`, both at sharpness >= 3.0,
+  within `SECOND_LOOK_MAX_M` of the neighbours" passes 103 of pilot's 215 weak
+  roofs and moves 20 by more than 0.5 m. The agent's blind calls on a
+  render sheet of those 20 chose the new shift on 4 of 10 decided: not
+  evidence for it. Needs the owner's blind verdicts (sheet and key in the
+  4 Dec chat). Separately, 36 Stanley St's layout faces sit (0.6, -0.7) m
+  from its LINZ outline in the LiDAR frame, while `outline_fit` records a
+  (-1.0, -0.5) slide: find which stage moves them before judging the lean.
+  32 Suburb St's lean is trusted (0.9, -1.0 at 6.0) and sits on the photo
+  roof in the cached tiles; the photo roof is larger than the LINZ outline
+  on its north and west sides (eaves, below).
 - **Survey-year photo for markup and image steps.** Measured on 98 roofs:
   more precise (0.335 vs 0.328) but finds a fifth fewer small objects. Retry
   with the vent contrast threshold tuned per photo
