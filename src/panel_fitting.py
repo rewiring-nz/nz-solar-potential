@@ -1296,6 +1296,58 @@ def _tag_fragment_arrays(panels):
     return panels
 
 
+# ONE ARRAY, ONE WAY OF FACING. Panels that touch across a valley or a hip
+# are one block by contact (_assign_array_membership) but not one install:
+# they face different ways. Ranked as one block they share one mean yield,
+# so a sunny face joined to a shady one waits behind every array sunnier than
+# their average. 5 Panorama Place: the north slope's 4 panels (1,424
+# kWh/m2) touched the 34 on a south-falling strip (1,012) across the valley;
+# the 38 averaged 441 kWh a panel and filled after the south slope's 20
+# (492), so Auto's 28 sat on the south side with the north slope bare.
+# For ORDERING only, faces within ORIENT_SAME_ASPECT_DEG and
+# ORIENT_SAME_SLOPE_DEG of each other (or both under ORIENT_FLAT_DEG) are
+# one group; array_id, array_size, confetti and straggler tags are
+# unchanged. SOLAR_ORDER_BY_ORIENTATION=0 orders by array alone.
+ORDER_BY_ORIENTATION = os.environ.get("SOLAR_ORDER_BY_ORIENTATION", "1") != "0"
+ORIENT_SAME_ASPECT_DEG = 30.0
+ORIENT_SAME_SLOPE_DEG = 8.0
+ORIENT_FLAT_DEG = 5.0
+
+
+def _same_orientation(a, b):
+    """True when two (slope, aspect) faces are one way of facing."""
+    (sa, aa), (sb, ab) = a, b
+    if sa < ORIENT_FLAT_DEG and sb < ORIENT_FLAT_DEG:
+        return True
+    if abs(sa - sb) > ORIENT_SAME_SLOPE_DEG:
+        return False
+    if sa < ORIENT_FLAT_DEG or sb < ORIENT_FLAT_DEG:
+        return False
+    return abs((aa - ab + 180.0) % 360.0 - 180.0) <= ORIENT_SAME_ASPECT_DEG
+
+
+def _orientation_groups(panels):
+    """{id(panel): label}: panels of one array that face one way share a
+    label (see ORDER_BY_ORIENTATION); every label is 0 when it is off or a
+    panel does not carry its face's orientation."""
+    out, reps = {}, {}
+    for q in panels:
+        if (not ORDER_BY_ORIENTATION or q.get("facet_slope_deg") is None
+                or q.get("facet_aspect_deg") is None):
+            out[id(q)] = 0
+            continue
+        o = (float(q["facet_slope_deg"]), float(q["facet_aspect_deg"]))
+        lst = reps.setdefault(q.get("array_id", 0), [])
+        for i, r in enumerate(lst):
+            if _same_orientation(o, r):
+                out[id(q)] = i + 1
+                break
+        else:
+            lst.append(o)
+            out[id(q)] = len(lst)
+    return out
+
+
 def _order_by_array(panels, poa_key):
     """Fill order that finishes one array before starting the next.
 
@@ -1315,9 +1367,9 @@ def _order_by_array(panels, poa_key):
     time before it starts removing whole arrays."""
     if not panels:
         return []
-    groups = {}
+    groups, way = {}, _orientation_groups(panels)
     for p in panels:
-        groups.setdefault(p.get("array_id", 0), []).append(p)
+        groups.setdefault((p.get("array_id", 0), way[id(p)]), []).append(p)
     # MEAN yield per panel, not total. Total let a big shaded array outrank a
     # small sunny one -- 40 panels x poor sun beats 12 x full sun on total --
     # so lowering the density slider stripped the SUNNY panels first

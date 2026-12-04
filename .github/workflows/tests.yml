@@ -48,7 +48,7 @@ jobs:
                    region_ids regional_staging repeat_roofs seam_fixes seam_steps \
                    surveys terrain_ground reports_to_issues \
                    publish_prune reading_shift_frame roof_benchmark score_review trim_keeps_holes \
-                   ci_coverage; do
+                   ci_coverage order_by_orientation; do
             echo "::group::$t"
             python tests/test_$t.py || failed=1
             echo "::endgroup::"
@@ -59,18 +59,18 @@ jobs:
         run: |
           set +e
           failed=0
-          for t in workings generation economics bill_tool low_solar_battery reference_cases wholesale; do
+          for t in workings generation economics bill_tool low_solar_battery low_solar_fog reference_cases wholesale; do
             echo "::group::$t (js)"
             node tests/test_$t.mjs || failed=1
             echo "::endgroup::"
           done
           exit "$failed"
-      - name: Map and pipeline page logic (map_layers, pipeline_progress, pipeline_tree, address_search)
+      - name: Map and pipeline page logic (map_layers, pipeline_progress, pipeline_tree, address_search, home_cut)
         if: always()
         run: |
           set +e
           failed=0
-          for t in map_layers pipeline_progress pipeline_tree address_search \
+          for t in map_layers pipeline_progress pipeline_tree address_search home_cut \
                    map_navigation pipeline_raster_preview sun_shadows; do
             echo "::group::$t (js)"
             node tests/test_$t.js || failed=1

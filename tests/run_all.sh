@@ -52,7 +52,7 @@ run() {
 
 run "pure functions"        $PY tests/test_pure.py
 if command -v node >/dev/null 2>&1; then
-  for t in economics workings generation bill_tool low_solar_battery reference_cases wholesale; do
+  for t in economics workings generation bill_tool low_solar_battery low_solar_fog reference_cases wholesale; do
     run "$t (js)"           node tests/test_$t.mjs
   done
   run "map layer legend (js)" node tests/test_map_layers.js
@@ -61,6 +61,7 @@ if command -v node >/dev/null 2>&1; then
   run "pipeline raster preview (js)" node tests/test_pipeline_raster_preview.js
   run "pipeline area tree (js)" node tests/test_pipeline_tree.js
   run "address search (js)" node tests/test_address_search.js
+  run "household cap ends on a block (js)" node tests/test_home_cut.js
   run "sun shadows (js)" node tests/test_sun_shadows.js
 else
   echo ""; echo "=== economics: SKIPPED (no node) ==="
@@ -104,6 +105,7 @@ run "face straighten"        $PY tests/test_face_straighten.py
 run "face rectify"           $PY tests/test_face_rectify.py
 run "face steps"             $PY tests/test_face_steps.py
 run "trim keeps courtyards"  $PY tests/test_trim_keeps_holes.py
+run "fill order by orientation" $PY tests/test_order_by_orientation.py
 run "obstruction planes"     $PY tests/test_obstruction_planarity.py
 run "racking"                $PY tests/test_racking.py
 run "project secrets"       $PY tests/test_project_secrets.py

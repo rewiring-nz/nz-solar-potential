@@ -1373,16 +1373,24 @@ const BT_CSS = `
 .sx-why[open] > summary::after { content: " ⌄"; }
 .sx-why[open] { color: var(--sx-ink-2); }
 .sx-why.sx-inline { display: inline; }
-.sx-seg { display: inline-flex; background: var(--sx-fill-2); border-radius: 9px; padding: 2px; gap: 0; flex-wrap: nowrap; justify-content: flex-end; flex: none; }
+/* Choices follow the design standard (ui.css, docs/developers/design-standard.md)
+   where the page loads it: a segmented control whose chosen option carries
+   the brand gradient with dark --on-brand text in both themes. The fallbacks
+   keep the card usable on a page without ui.css. */
+.sx-seg { display: inline-flex; background: var(--card-2, var(--sx-fill-2)); border: 1px solid var(--card-line, transparent);
+  border-radius: var(--r-pill, 9px); padding: 3px; gap: 2px; flex-wrap: nowrap; justify-content: flex-end; flex: none; }
 /* A choice never breaks inside itself: in a narrow column the whole group
    drops under its label, right-aligned (it had wrapped "None" onto a second
    line and squeezed "Hot water" into two, 20 Oct). */
 .sx-row:has(> .sx-seg) { flex-wrap: wrap; row-gap: 6px; }
 .sx-row:has(> .sx-seg) > .lbl { min-width: max-content; }
 .sx-row > .sx-seg { margin-left: auto; }
-.sx-seg button { background: none; border: 0; color: var(--sx-ink); font: 500 13px/1 inherit; font-family: inherit; padding: 6px 10px; border-radius: 7px; cursor: pointer; }
-.sx-seg button.on { background: #636366; box-shadow: 0 1px 3px rgba(0,0,0,.35); font-weight: 600; }
-.sx-seg button:focus-visible { outline: 2px solid var(--sx-tint); outline-offset: 1px; }
+.sx-seg button { background: none; border: 0; color: var(--ink-2, var(--sx-ink)); font: 600 13px/1 inherit; font-family: inherit; padding: 6px 11px;
+  border-radius: var(--r-pill, 7px); cursor: pointer; white-space: nowrap; transition: background .15s ease, color .15s ease; }
+.sx-seg button:hover { color: var(--ink, var(--sx-ink)); background: var(--card-hover, transparent); }
+.sx-seg button.on, .sx-seg button.on:hover { background: var(--brand-grad, #ffb000); color: var(--on-brand, #16181d);
+  box-shadow: var(--shadow-1, 0 1px 3px rgba(0,0,0,.35)); }
+.sx-seg button:focus-visible { outline: none; box-shadow: var(--focus-ring, 0 0 0 2px var(--sx-tint)); }
 .sx-switch { position: relative; width: 44px; height: 27px; flex: none; }
 .sx-switch input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
 .sx-switch i { position: absolute; inset: 0; background: var(--sx-fill-2); border-radius: 14px; transition: background .18s; pointer-events: none; }
@@ -1471,10 +1479,11 @@ const BT_CSS = `
 .sx-range input::-moz-range-thumb { pointer-events: auto; width: 22px; height: 22px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); cursor: grab; }
 .sx-range input:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--sx-tint); }
 .sx-more .sx-h:first-child { margin-top: 22px; }
-.sx-explore { display: block; width: 100%; margin-top: 10px; background: var(--sx-fill); border: 0; border-radius: 12px;
+.sx-explore { display: block; width: 100%; margin-top: 10px; background: var(--card-2, var(--sx-fill)); border: 1px solid var(--card-line, transparent); border-radius: var(--r-md, 12px);
   color: var(--sx-ink); font: 500 13.5px/1.3 inherit; font-family: inherit; padding: 10px 14px; text-align: left; cursor: pointer; }
 .sx-explore span { float: right; color: var(--sx-ink-3); font-size: 17px; line-height: 1; }
-.sx-explore:hover, .sx-explore:focus-visible { background: rgba(255,255,255,.08); outline: none; }
+.sx-explore:hover { background: var(--card-hover, rgba(255,255,255,.08)); border-color: var(--ink-3, transparent); }
+.sx-explore:focus-visible { outline: none; box-shadow: var(--focus-ring, 0 0 0 2px var(--sx-tint)); }
 .sx-lead { margin: 2px 4px 10px; }
 .sx-key { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--sx-ink-2); margin: 0 4px 8px; }
 .sx-key i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
@@ -1501,8 +1510,14 @@ const BT_CSS = `
 .sx-bigfoot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 .sx-seasons-big { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 /* the lightbox's tabs and its year and year-by-year charts */
-.sx-bigtabs { flex: 1; display: flex; max-width: 620px; }
-.sx-bigtabs button { flex: 1; font-size: 14px; padding: 8px 10px; }
+/* the lightbox's charts are sections of one thing: tabs, underlined, never filled */
+.sx-seg.sx-bigtabs { flex: 1; display: flex; max-width: 620px; background: none; border: 0; border-bottom: 1px solid var(--card-line, var(--sx-sep));
+  border-radius: 0; padding: 0; overflow-x: auto; scrollbar-width: none; }
+.sx-seg.sx-bigtabs button { flex: 1; position: relative; font-size: 14px; padding: 10px 10px 11px; border-radius: 0; }
+.sx-seg.sx-bigtabs button:hover { background: none; }
+.sx-seg.sx-bigtabs button.on, .sx-seg.sx-bigtabs button.on:hover { background: none; color: var(--ink, var(--sx-ink)); box-shadow: none; }
+.sx-seg.sx-bigtabs button.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px;
+  border-radius: 3px 3px 0 0; background: var(--brand-grad, #ffb000); }
 .sx-chartbtns .sx-explore { margin-top: 8px; }
 .sx-yzoom { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .sx-ynav { display: inline-flex; align-items: center; gap: 8px; }
@@ -1592,8 +1607,10 @@ body.clb-open .wk-sheet { z-index: 4600; }
 .sx-sbill .sx-hours { margin-left: auto; font-size: 12px; color: var(--sx-ink-3); }
 .sx-year .sx-row { justify-content: flex-start; }
 #bt-year-sum { margin: 8px 14px 4px; }
-.sx-btn { background: var(--sx-fill-2); border: 0; border-radius: 9px; color: var(--sx-ink); font: 500 13px/1 inherit; font-family: inherit; padding: 8px 12px; cursor: pointer; }
-.sx-btn:hover, .sx-btn:focus-visible { background: #636366; outline: none; }
+.sx-btn { background: var(--card, var(--sx-fill-2)); border: 1px solid var(--card-line, transparent); border-radius: var(--r-sm, 9px); color: var(--ink, var(--sx-ink));
+  font: 600 13px/1 inherit; font-family: inherit; padding: 8px 12px; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+.sx-btn:hover:not(:disabled) { background: var(--card-hover, #636366); border-color: var(--ink-3, transparent); }
+.sx-btn:focus-visible { outline: none; box-shadow: var(--focus-ring, 0 0 0 2px var(--sx-tint)); }
 .sx-method { padding: 6px 14px 12px; font-size: 13.5px; line-height: 1.55; color: var(--sx-ink-2); }
 .sx-method p { margin: 8px 0; }
 .sx-method b { color: var(--sx-ink); font-weight: 600; }
