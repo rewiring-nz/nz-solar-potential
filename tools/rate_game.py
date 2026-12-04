@@ -12,7 +12,8 @@ THE RULE. Ten roofs a round, of the kind the reader picks, one at a time, drawn
 as the live map draws it (faces red, panels blue, obstructions orange) with
 the plain photo one tap away. Four answers: "Near perfect" throws streamers
 and moves on; "Good(ish)", "Small faults" and "Wrong" open an "Any comments?"
-box with a Next button. A tap on the picture adds a numbered pin with a kind.
+box with a Next button and ask for clicks on the picture: each click drops a
+numbered pin and opens a comment box at that spot (points: x, y, text).
 The picture zooms (pinch, trackpad, double tap, the + and - buttons) and takes
 a double-size picture when it does (<key>_p2.jpg, <key>_d2.jpg).
 The tenth roof earns confetti and the offer of another ten.
@@ -243,6 +244,22 @@ PAGE = r"""<!doctype html>
   .pin.on { background: var(--accent); color:#fff; border-color:#fff; }
   .tools { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; align-items:center; justify-content:space-between; }
   .pill { padding: 7px 12px; font-size: 14px; border-radius: 99px; }
+  /* the comment box of a spot, at the spot */
+  .pop { position:absolute; z-index: 4; width: min(264px, calc(100% - 12px)); background: var(--card); color: var(--ink); border-radius: 14px; padding: 10px;
+         box-shadow: 0 10px 28px rgba(0,0,0,.4); cursor: default; animation: popin .2s cubic-bezier(.2,1.3,.4,1) both; }
+  @keyframes popin { from { opacity:0; transform: scale(.9); } to { opacity:1; transform:none; } }
+  .pop::before { content:""; position:absolute; left: var(--tip, 50%); top:-7px; margin-left:-7px; border: 7px solid transparent; border-top: 0; border-bottom-color: var(--card); }
+  .pop.above::before { top:auto; bottom:-7px; border: 7px solid transparent; border-bottom: 0; border-top-color: var(--card); }
+  .pop label { display:block; font-weight: 700; font-size: 13.5px; margin-bottom: 6px; }
+  .pop textarea { min-height: 54px; padding: 8px 10px; border-radius: 10px; font-size: 16px; }
+  .pill.dark { background: var(--ink); color: var(--card); border-color: var(--ink); font-weight: 700; }
+  .prompt { margin: 0 0 8px; padding: 10px 12px; border-radius: 12px; background: #fff5dc; color: #7a4b00; font-weight: 700; font-size: 15px; line-height: 1.35; animation: nudge 1.6s ease 2; }
+  .prompt.done { animation: none; background: transparent; padding: 0 2px; color: var(--ink2); font-weight: 600; font-size: 13.5px; }
+  @keyframes nudge { 0%,100% { transform: none; } 50% { transform: translateY(-3px); } }
+  .pinlist { list-style: none; margin: 0 0 8px; padding: 0; display:grid; gap: 6px; }
+  .pinrow { width:100%; display:flex; align-items:flex-start; gap: 9px; text-align:left; padding: 8px 10px; border-radius: 12px; font-size: 14.5px; line-height: 1.35; }
+  .pinrow i { flex: 0 0 auto; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color:#fff; font-style: normal; font-weight: 700; font-size: 12.5px; display:flex; align-items:center; justify-content:center; }
+  .pinrow.on { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(245,158,11,.18); }
   .pinbox { margin-top: 10px; border:1px solid var(--line); border-radius: 14px; padding: 12px; animation: open .25s ease both; }
   .chips { display:flex; flex-wrap:wrap; gap:6px; margin: 8px 0 2px; }
   .chips button { padding: 7px 11px; font-size: 14px; border-radius: 99px; }
@@ -256,8 +273,8 @@ PAGE = r"""<!doctype html>
   .v-minor { background: linear-gradient(135deg, #fbbf24, #d97706); } .v-wrong { background: linear-gradient(135deg, #f87171, #dc2626); }
   .verdicts.chosen button:not(.picked) { opacity: .55; filter: saturate(.7); }
   .verdicts button.picked { transform: scale(1.03); box-shadow: 0 0 0 3px #fff, 0 0 0 6px rgba(24,32,43,.25); }
-  .comment { overflow: hidden; margin-top: 12px; animation: open .3s cubic-bezier(.2,.8,.2,1) both; }
-  @keyframes open { from { opacity:0; transform: translateY(-8px); max-height: 0; } to { opacity:1; transform:none; max-height: 320px; } }
+  .comment { margin-top: 12px; animation: open .3s cubic-bezier(.2,.8,.2,1) both; }
+  @keyframes open { from { opacity:0; transform: translateY(-8px); } to { opacity:1; transform:none; } }
   textarea { width:100%; font: inherit; border:1.5px solid var(--line); border-radius: 14px; padding: 12px; min-height: 84px; resize: vertical; background:#fff; color:var(--ink); transition: border-color .15s ease, box-shadow .15s ease; }
   textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px rgba(245,158,11,.18); outline: none; }
   .next { width:100%; margin-top: 10px; padding: 15px; font-weight: 800; font-size: 17px; border:0; color:#fff; background: linear-gradient(135deg, #1f2937, #111827); border-radius: 16px; }
@@ -299,9 +316,42 @@ PAGE = r"""<!doctype html>
   @media (prefers-color-scheme: dark) {
     :root { --ink:#eef1f6; --ink2:#a7b0bf; --line:#313846; --bg:#11151b; --card:#1a2029; --shadow: 0 10px 30px rgba(0,0,0,.4); }
     body { background: radial-gradient(1200px 500px at 50% -200px, #4a3410 0%, transparent 70%), var(--bg); }
-    button { background:#232a35; color:var(--ink); } textarea { background:#232a35; }
+    button { background:#232a35; color:var(--ink); } textarea { background:#232a35; } .prompt { background:#3a2c10; color:#fcd98a; }
     .kind .ico { background:#3a2c10; } .chips button[aria-pressed="true"] { background:#eef1f6; color:#11151b; border-color:#eef1f6; }
     .next { background: linear-gradient(135deg, #f3f4f6, #d1d5db); color:#111827; } a, .link { color:#8fb1ff; } .dots i.now { background:#566070; }
+  }
+  /* the two layouts come last, so they win over the rules above */
+  /* A LAPTOP SHOWS THE ROOF AND ITS BUTTONS SIDE BY SIDE, with the picture sized to the window's height, so nothing is below the fold */
+  @media (min-width: 880px) {
+    main { max-width: 1120px; }
+    body.playing main { padding-top: 10px; }
+    .play-grid { display:grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: 24px; align-items: start; }
+    .play-grid .stage { width: min(100%, calc(100vh - 204px)); width: min(100%, calc(100dvh - 204px)); margin-top: 10px; }
+    .play-grid .q { margin-top: 2px; text-align:left; font-size: 18px; }
+    .play-grid .right { position: sticky; top: 10px; }
+    #start, #cheer { max-width: 640px; margin-left:auto; margin-right:auto; }
+  }
+  /* A PHONE SHOWS THE WHOLE TURN ON ONE SCREEN: a smaller picture with the photo switch on it, the four answers in one row, and tighter spacing */
+  @media (max-width: 879px) {
+    main { padding-top: 8px; }
+    body.playing header { margin-bottom: 6px; } body.playing h1 { font-size: 17px; } body.playing .level { display: none; }
+    .play-grid { padding: 12px; }
+    .play-grid .stage { width: min(100%, 41vh); width: min(100%, 41dvh); margin-top: 8px; }
+    .play-grid .tools { position: relative; margin: 0; height: 0; }
+    .play-grid #hint { display:none; }
+    .play-grid #toggle { position:absolute; left: max(8px, calc(50% - 20.5dvh + 8px)); bottom: 10px; z-index: 3; font-size: 12.5px; padding: 5px 10px; background: rgba(255,255,255,.92); color:#111; border:0; box-shadow: 0 2px 8px rgba(0,0,0,.3); }
+    .play-grid .ztip { display:none; }
+    .q { margin: 10px 0 8px; font-size: 15px; }
+    .verdicts { grid-template-columns: repeat(4, 1fr); gap: 6px; }
+    .verdicts button { padding: 9px 2px; font-size: 12.5px; border-radius: 13px; line-height: 1.15; }
+    .verdicts button .e { font-size: 21px; }
+    .comment { margin-top: 8px; }
+    .prompt { padding: 7px 10px; font-size: 13.5px; margin-bottom: 6px; }
+    .comment > textarea { min-height: 46px; padding: 9px 11px; }
+    .next { margin-top: 6px; padding: 12px; font-size: 16px; }
+    .play-grid .right > .row { margin-top: 8px; }
+    main { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+    .pinlist { max-height: 64px; overflow:auto; }
   }
 </style></head><body>
 <canvas id="fx" aria-hidden="true"></canvas>
@@ -326,30 +376,36 @@ PAGE = r"""<!doctype html>
   </section>
 
   <section id="play" hidden>
-    <div class="card">
-      <div class="top"><div class="dots" id="dots" role="img"></div><span class="muted" id="place"></span></div>
-      <div class="stage" id="stage" tabindex="0" role="group" aria-label="The roof. Tap a spot to pin what is wrong there.">
-        <div class="zoomer" id="zoomer"><img id="img-photo" alt="Aerial photo of the roof"><img id="img-draw" alt="The same photo with the drawn roof faces, panels and obstructions"></div>
-        <span class="ztip" id="ztip">Pinch or double-tap to zoom</span>
-        <div class="zoomctl"><button type="button" id="zout" aria-label="Zoom out">&minus;</button><button type="button" id="zin" aria-label="Zoom in">+</button></div>
+    <div class="card play-grid">
+      <div class="left">
+        <div class="top"><div class="dots" id="dots" role="img"></div><span class="muted" id="place"></span></div>
+        <div class="stage" id="stage" tabindex="0" role="group" aria-label="The roof. Tap a spot to say what is wrong there.">
+          <div class="zoomer" id="zoomer"><img id="img-photo" alt="Aerial photo of the roof"><img id="img-draw" alt="The same photo with the drawn roof faces, panels and obstructions"></div>
+          <span class="ztip" id="ztip">Pinch or double-tap to zoom</span>
+          <div class="zoomctl"><button type="button" id="zout" aria-label="Zoom out">&minus;</button><button type="button" id="zin" aria-label="Zoom in">+</button></div>
+          <div class="pop" id="pop" hidden>
+            <label for="pop-text" id="pop-label">What's wrong here?</label>
+            <textarea id="pop-text" maxlength="300" rows="2" placeholder="What's wrong here?"></textarea>
+            <div class="row" style="margin-top:6px"><button type="button" class="link" id="pop-remove">Remove</button><button type="button" class="pill dark" id="pop-done">Done</button></div>
+          </div>
+        </div>
+        <div class="tools">
+          <button type="button" class="pill" id="toggle" aria-pressed="false">&#128065; Show the photo only</button>
+          <span class="muted" id="hint">Click the picture to comment on a spot</span>
+        </div>
       </div>
-      <div class="tools">
-        <button type="button" class="pill" id="toggle" aria-pressed="false">&#128065; Show the photo only</button>
-        <span class="muted" id="hint">Tap the picture to pin what's wrong</span>
+      <div class="right">
+        <p class="q">How well is this roof drawn?</p>
+        <div class="verdicts" id="verdicts"></div>
+        <div class="comment" id="comment" hidden>
+          <p class="prompt" id="prompt"><span aria-hidden="true">&#128070;</span> Click on the image and tell me what's wrong in a comment</p>
+          <ol class="pinlist" id="pinlist"></ol>
+          <label for="comment-text" class="muted" style="position:absolute;left:-9999px">Any other comments?</label>
+          <textarea id="comment-text" maxlength="500" placeholder="Any other comments?"></textarea>
+          <button type="button" class="next" id="next">Next <span>&rarr;</span></button>
+        </div>
+        <div class="row"><button type="button" class="link" id="skip">Skip this roof</button><button type="button" class="link" id="open-examples2" hidden>Examples</button><a id="onmap" target="_blank" rel="noopener" class="muted">On the map</a></div>
       </div>
-      <div class="pinbox" id="pinbox" hidden>
-        <b id="pin-title"></b>
-        <div class="chips" id="pin-kinds"></div>
-        <div class="row" style="margin-top:6px"><button type="button" class="link" id="pin-remove">Remove this pin</button><button type="button" class="pill" id="pin-done">Done</button></div>
-      </div>
-      <p class="q">How well is this roof drawn?</p>
-      <div class="verdicts" id="verdicts"></div>
-      <div class="comment" id="comment" hidden>
-        <label for="comment-text" class="muted" style="position:absolute;left:-9999px">Any comments?</label>
-        <textarea id="comment-text" maxlength="500" placeholder="Any comments?"></textarea>
-        <button type="button" class="next" id="next">Next <span>&rarr;</span></button>
-      </div>
-      <div class="row"><button type="button" class="link" id="skip">Skip this roof</button><button type="button" class="link" id="open-examples2" hidden>See examples of ratings</button><a id="onmap" target="_blank" rel="noopener" class="muted">See it on the map</a></div>
     </div>
   </section>
 
@@ -371,7 +427,6 @@ PAGE = r"""<!doctype html>
 <script>
 const ITEMS = __ITEMS__;
 const VERDICTS = __VERDICTS__;          // [key, label, emoji, opens the comment box]
-const POINT_KINDS = __POINT_KINDS__;
 const IMG = "__IMG_BASE__";
 const STORE = "__STORE__";              // "" = answers stay in this browser
 const SET = "__SET__";
@@ -435,6 +490,7 @@ function show() {
   cur = queue.shift();
   if (!cur) return roundEnd(false);
   pins = []; sel = -1; picked = null; busy = false;
+  el("pop").hidden = true; el("pop-text").value = "";
   clearTimeout(tapTimer); lastTap = null; ptrs.clear(); pinch = drag = null;
   Z.s = 1; Z.x = 0; Z.y = 0; applyZoom(); el("ztip").style.opacity = rated() < 3 ? 1 : 0;
   el("img-photo").src = IMG + cur.key + "_p.jpg";
@@ -454,7 +510,7 @@ function show() {
 
 function record(verdict) {
   const a = { id: cur.id, verdict, comment: verdict === "skip" ? "" : el("comment-text").value.trim().slice(0, 500),
-              points: pins.map(p => ({ x: p.x, y: p.y, kind: p.kind })), at: new Date().toISOString() };
+              points: pins.map(p => ({ x: p.x, y: p.y, text: (p.text || "").trim() })), at: new Date().toISOString() };
   state.answers[cur.key] = a; save(); send(cur.key, a);
   if (verdict !== "skip") done++;
 }
@@ -525,34 +581,72 @@ function roundEnd(none) {
 el("more").addEventListener("click", () => start(state.kind));
 el("switch").addEventListener("click", () => { document.body.classList.remove("playing"); el("cheer").hidden = true; el("play").hidden = true; el("start").hidden = false; intro(); });
 
-// --- pins ---
+// --- pins: a click on the picture drops a numbered pin and opens a comment box at that spot ---
+function placePop() {
+  const pop = el("pop");
+  if (sel < 0 || !pins[sel]) { pop.hidden = true; return; }
+  const w = el("stage").clientWidth, h = el("stage").clientHeight;
+  const px = Z.x + pins[sel].x * w * Z.s, py = Z.y + pins[sel].y * h * Z.s;
+  if (px < -4 || py < -4 || px > w + 4 || py > h + 4) { pop.hidden = true; return; }     // its pin has been panned off the picture
+  pop.hidden = false;
+  const pw = pop.offsetWidth, ph = pop.offsetHeight;
+  pop.style.left = Math.max(6, Math.min(w - pw - 6, px - pw / 2)) + "px";
+  const below = py + 20 + ph <= h - 4 || py - 20 - ph < 4;
+  pop.style.top = (below ? Math.min(h - ph - 4, py + 20) : py - 20 - ph) + "px";
+  pop.classList.toggle("above", !below);
+  pop.style.setProperty("--tip", Math.max(14, Math.min(pw - 14, px - parseFloat(pop.style.left))) + "px");
+}
 function drawPins() {
-  const stage = el("zoomer");
-  stage.querySelectorAll(".pin").forEach(p => p.remove());
+  const zm = el("zoomer");
+  zm.querySelectorAll(".pin").forEach(p => p.remove());
   pins.forEach((p, i) => {
     const b = document.createElement("button");
     b.type = "button"; b.className = "pin" + (i === sel ? " on" : ""); b.textContent = String(i + 1);
     b.style.left = (100 * p.x) + "%"; b.style.top = (100 * p.y) + "%";
     if (!p.fresh) b.style.animation = "none";
     p.fresh = false;
-    b.setAttribute("aria-label", `Pin ${i + 1}`);
+    b.setAttribute("aria-label", `Comment ${i + 1}` + (p.text ? ": " + p.text : ""));
     b.addEventListener("pointerdown", e => e.stopPropagation());
-    b.addEventListener("click", e => { e.stopPropagation(); sel = i; drawPins(); });
-    stage.appendChild(b);
+    b.addEventListener("click", e => { e.stopPropagation(); openPin(i); });
+    zm.appendChild(b);
   });
-  el("pinbox").hidden = sel < 0;
-  el("hint").textContent = pins.length ? `${pins.length} pin${pins.length === 1 ? "" : "s"} on this roof` : "Tap the picture to pin what's wrong";
-  if (sel < 0) return;
-  el("pin-title").textContent = `Pin ${sel + 1}: what is wrong here?`;
-  const chips = el("pin-kinds"); chips.textContent = "";
-  POINT_KINDS.forEach(([k, label]) => {
-    const b = document.createElement("button");
-    b.type = "button"; b.textContent = label; b.setAttribute("aria-pressed", String(pins[sel].kind === k));
-    b.addEventListener("click", () => { pins[sel].kind = k; drawPins(); });
-    chips.appendChild(b);
+  el("hint").textContent = pins.length ? `${pins.length} comment${pins.length === 1 ? "" : "s"} on the picture` : "Click the picture to comment on a spot";
+  const list = el("pinlist"); list.textContent = "";
+  pins.forEach((p, i) => {
+    const li = document.createElement("li");
+    const b = document.createElement("button"); b.type = "button"; b.className = "pinrow" + (i === sel ? " on" : "");
+    const n = document.createElement("i"); n.textContent = String(i + 1);
+    const t = document.createElement("span"); t.textContent = p.text || "No comment yet"; if (!p.text) t.className = "muted";
+    b.append(n, t); b.addEventListener("click", () => openPin(i));
+    li.appendChild(b); list.appendChild(li);
   });
+  el("prompt").classList.toggle("done", pins.length > 0);
+  if (sel >= 0) { el("pop-label").textContent = `Comment ${sel + 1}: what's wrong here?`; if (el("pop-text").value !== (pins[sel].text || "")) el("pop-text").value = pins[sel].text || ""; }
+  placePop();
 }
-function addPin(x, y) { if (busy) return; pins.push({ x, y, kind: "other", fresh: true }); sel = pins.length - 1; drawPins(); }
+function openPin(i) { sel = i; drawPins(); el("pop-text").focus({ preventScroll: true }); }
+function closePin() { sel = -1; drawPins(); }
+function addPin(x, y) { if (busy) return; pins.push({ x, y, text: "", fresh: true }); openPin(pins.length - 1); }
+el("stage").addEventListener("keydown", e => {            // keyboard: a comment in the middle of the picture
+  if (e.target !== el("stage") || (e.key !== "Enter" && e.key !== " ")) return;
+  e.preventDefault(); addPin(0.5, 0.5);
+});
+["pointerdown", "pointerup", "click", "wheel", "dblclick"].forEach(t => el("pop").addEventListener(t, e => e.stopPropagation()));
+el("pop-text").addEventListener("input", e => {
+  if (sel < 0) return;
+  pins[sel].text = e.target.value.slice(0, 300);
+  const row = el("pinlist").children[sel]; if (row) { const t = row.querySelector("span"); t.textContent = pins[sel].text || "No comment yet"; t.className = pins[sel].text ? "" : "muted"; }
+});
+el("pop-text").addEventListener("keydown", e => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); closePin(); } else if (e.key === "Escape") closePin(); });
+el("pop-done").addEventListener("click", closePin);
+el("pop-remove").addEventListener("click", () => { pins.splice(sel, 1); closePin(); });
+el("toggle").addEventListener("click", () => {
+  const on = el("toggle").getAttribute("aria-pressed") !== "true";
+  el("toggle").setAttribute("aria-pressed", String(on));
+  el("toggle").innerHTML = on ? "&#128065; Show the drawing" : "&#128065; Show the photo only";
+  el("img-draw").style.opacity = on ? 0 : 1;
+});
+
 // --- zoom: two fingers pinch, a trackpad pinches or scrolls, a double tap zooms in and out, one finger drags a zoomed roof.
 // A tap that is none of those drops a pin. Pins are placed in the picture's own frame, so they hold their roof when it is zoomed.
 const Z = { s: 1, x: 0, y: 0, max: 6 };
@@ -568,6 +662,7 @@ function applyZoom(anim) {
   el("zout").disabled = Z.s <= 1.01; el("zin").disabled = Z.s >= Z.max - 0.01;
   if (Z.s > 1.01) el("ztip").style.opacity = 0;
   if (Z.s > 1.25) sharpen();
+  placePop();
 }
 function zoomAt(cx, cy, ns, anim) {          // keep the point under (cx, cy), in stage pixels, where it is
   ns = Math.max(1, Math.min(Z.max, ns));
@@ -586,7 +681,7 @@ function sharpen() {                         // the double-size pictures, fetche
 const stageXY = e => { const r = el("stage").getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
 const ptrs = new Map(); let pinch = null, drag = null, lastTap = null, tapTimer = 0;
 el("stage").addEventListener("pointerdown", e => {
-  if (e.target.closest(".zoomctl, .pin") || (e.pointerType === "mouse" && e.button !== 0)) return;
+  if (e.target.closest(".zoomctl, .pin, .pop") || (e.pointerType === "mouse" && e.button !== 0)) return;
   el("stage").setPointerCapture(e.pointerId);
   ptrs.set(e.pointerId, stageXY(e));
   if (ptrs.size === 2) {
@@ -642,19 +737,6 @@ const midZoom = f => { const w = el("stage").clientWidth; zoomAt(w / 2, w / 2, Z
 el("zin").addEventListener("click", e => { e.stopPropagation(); midZoom(1.6); });
 el("zout").addEventListener("click", e => { e.stopPropagation(); midZoom(1 / 1.6); });
 addEventListener("resize", () => applyZoom());
-el("stage").addEventListener("keydown", e => {            // keyboard: a pin in the middle of the picture
-  if (e.target !== el("stage") || (e.key !== "Enter" && e.key !== " ")) return;
-  e.preventDefault(); addPin(0.5, 0.5);
-});
-el("pin-done").addEventListener("click", () => { sel = -1; drawPins(); });
-el("pin-remove").addEventListener("click", () => { pins.splice(sel, 1); sel = -1; drawPins(); });
-el("toggle").addEventListener("click", () => {
-  const on = el("toggle").getAttribute("aria-pressed") !== "true";
-  el("toggle").setAttribute("aria-pressed", String(on));
-  el("toggle").innerHTML = on ? "&#128065; Show the drawing" : "&#128065; Show the photo only";
-  el("img-draw").style.opacity = on ? 0 : 1;
-});
-
 VERDICTS.forEach(v => {
   const b = document.createElement("button");
   b.type = "button"; b.className = "v-" + v[0]; b.dataset.v = v[0];
@@ -781,7 +863,6 @@ def page(manifest, img_base, store="", set_name="roofs1", examples=None, example
             .replace("__PHRASES__", json.dumps(PHRASES))
             .replace("__EXAMPLES__", json.dumps(examples or [], separators=(",", ":")).replace("<", "\\u003c"))
             .replace("__EX_BASE__", examples_base)
-            .replace("__POINT_KINDS__", json.dumps(POINT_KINDS))
             .replace("__IMG_BASE__", img_base)
             .replace("__STORE__", store)
             .replace("__SET__", set_name))
@@ -866,6 +947,9 @@ def main(argv=None):
             print(f"{k} #{v['id']}: near perfect {v['perfect']}, good(ish) {v['good']}, small faults {v['minor']}, wrong {v['wrong']}, pins {len(v['points'])}")
             for c in v["comments"]:
                 print(f"    \u201c{c[:200]}\u201d")
+            for q in v["points"]:
+                if (q.get("text") or "").strip():
+                    print(f"    at {q.get('x', 0):.2f}, {q.get('y', 0):.2f}: \u201c{q['text'].strip()[:200]}\u201d")
     return 0
 
 
