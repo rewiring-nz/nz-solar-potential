@@ -9,11 +9,11 @@ window.SITE = {
   // Bumped on every DEPLOY of this site's data: the ?v= param is the only
   // thing that makes a browser re-fetch the data files and pmtiles, whose
   // URLs are otherwise identical across builds.
-  dataVersion: "97",
+  dataVersion: "98",
   // Where the data lives: one folder per release in the tiles bucket
   // (tools/publish_served.py). Rolling back is pointing this at an older
   // version folder that is still there (the newest three are kept).
-  dataBase: "https://storage.googleapis.com/solar-potential-map-tiles/v97/",
+  dataBase: "https://storage.googleapis.com/solar-potential-map-tiles/v98/",
   // The Electricity Authority network region whose home prices the bill
   // model uses (regional_prices.js): 34 = Queenstown (Aurora Energy).
   priceRegion: 34,
@@ -35,6 +35,8 @@ window.SITE = {
     "auckland/auckland/hillcrest": 3,
     // Somerfield is on Orion's network: Central Canterbury (30).
     "christchurch-city/christchurch/somerfield": 30,
+    // Cashmere is also on Orion's network.
+    "christchurch-city/christchurch/cashmere": 30,
   },
   defaultView: { center: [168.6620, -45.0320], zoom: 15.5 },
   // Areas offered in the search box, ranked above street addresses.
@@ -53,7 +55,8 @@ window.SITE = {
     ["Glenorchy", 168.3870, -44.8500, 15], ["Kinloch", 168.3500, -44.8390, 15.5],
     // Test regions outside the district (2 Dec 2026), toward a national map.
     ["Island Bay, Wellington", 174.7712, -41.3381, 15], ["Hillcrest, Auckland", 174.7364, -36.7924, 15],
-    ["Somerfield, Christchurch", 172.6240, -43.5627, 15]
+    ["Somerfield, Christchurch", 172.6240, -43.5627, 15],
+    ["Cashmere, Christchurch", 172.6347, -43.5737, 15]
   ],
   // 3D obstruction boxes take their top from the LiDAR inside them, never
   // below 0.15 m over the roof plane (buildings3d.js OBST_TOP_DSM). On the
