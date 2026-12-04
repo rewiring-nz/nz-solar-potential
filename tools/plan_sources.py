@@ -55,6 +55,16 @@ PHOTO_MAX_GSD = 0.1     # the colour stage works on a 0.1 m grid; coarser photos
 SAMPLE_TILES = 6        # point-cloud tiles checked in a store before it is accepted
 
 
+# A SURVEY IS CHOSEN ONLY WHERE ITS SURFACE HOLDS THE REGION'S BUILDINGS. A
+# sheet of a regional survey can touch a region's box and hold none of its
+# roofs: for Cashmere (Christchurch, 4 Dec 2026) the first survey with a point
+# cloud was Canterbury 2020-2025, whose one touching sheet has no value under
+# any of the 3,632 buildings and whose point cloud has 3 tiles there, while
+# the Christchurch 2020-2021 survey holds all 3,632 with 72 tiles.
+HELD_MIN = 0.9
+HELD_SAMPLE = 300
+
+
 def _get(url, timeout=60, tries=3):
     for attempt in range(tries):
         try:
@@ -185,6 +195,31 @@ def plan(region):
         same_years = sorted(((len(words(t) & words(title)), t, url) for t, url in surfaces
                              if years(t) == years(title)), reverse=True)
         return next((url for _, _, url in same_years if touches(url)), None)
+    def held(url):
+        """Share of the region's buildings (a seeded sample of HELD_SAMPLE)
+        whose centre has a value in this surface; None with no outlines yet."""
+        try:
+            import geopandas as gpd
+            import numpy as np
+            import rasterio
+            from src.region_build import area_paths
+            g = gpd.read_file(area_paths(region)["outlines"])
+            c = g.geometry.centroid.sample(min(HELD_SAMPLE, len(g)), random_state=7)
+            xs, ys = np.array(c.x), np.array(c.y)
+            have = np.zeros(len(xs), bool)
+            for t in s3_rasters.tiles_touching(url, bbox):
+                with rasterio.open("/vsicurl/" + t) as ds:
+                    b = ds.bounds
+                    idx = np.where((xs > b.left) & (xs < b.right) & (ys > b.bottom) & (ys < b.top) & ~have)[0]
+                    if not len(idx):
+                        continue
+                    vals = np.array([v[0] for v in ds.sample([(xs[i], ys[i]) for i in idx])])
+                    have[idx[np.isfinite(vals) & (vals != ds.nodata)]] = True
+            return float(have.mean()) if len(have) else None
+        except Exception as exc:
+            print(f"  (could not count buildings in {url}: {type(exc).__name__}: {exc})")
+            return None
+
     rows, chosen, newer = [], None, None
     for layer in layers:
         sv = surveys.survey_for(bbox, region, overrides={"dsm_layer": layer["id"]})
@@ -196,9 +231,10 @@ def plan(region):
             tiles = []
         cloud = find_point_cloud(tiles, years(layer["title"]), stores)
         s3 = s3_surface(layer["title"])
+        share = held(s3) if s3 else None
         rows.append({"layer": layer["id"], "title": layer["title"], "tiles": len(tiles),
-                     "point_cloud": f"{cloud[0]} ({cloud[1]})" if cloud else None, "s3": s3})
-        if cloud and s3:
+                     "point_cloud": f"{cloud[0]} ({cloud[1]})" if cloud else None, "s3": s3, "held": share})
+        if cloud and s3 and (share is None or share >= HELD_MIN):
             chosen = (layer, cloud, s3)
             break
     if chosen:
@@ -206,7 +242,8 @@ def plan(region):
         # than the one built from: its surface is for changed buildings
         last = max(years(chosen[0]["title"]))
         newer = next((row["s3"] for row in rows
-                      if row["s3"] and max(years(row["title"]), default=0) > last), None)
+                      if row["s3"] and max(years(row["title"]), default=0) > last
+                      and (row["held"] is None or row["held"] >= HELD_MIN)), None)
 
     photos = []
     for title, url in catalog_children(IMAGERY):
@@ -259,7 +296,8 @@ def main(argv=None):
     for row in result["surveys"]:
         print(f"  survey {row['layer']}  {row['title']}: "
               f"point cloud {row['point_cloud'] or 'none public'} ({row['tiles']} tiles), "
-              f"S3 surface {'reaches the region' if row['s3'] else 'none reaching the region'}")
+              f"S3 surface {'reaches the region' if row['s3'] else 'none reaching the region'}"
+              + ("" if row.get("held") is None else f", holds {row['held']:.0%} of its buildings"))
     print(f"  photos: {result['photo']['title'] if result['photo'] else 'no urban survey at 0.1 m or finer covers it'}")
     if not result["pins"]:
         print("  NO SURVEY WITH A PUBLIC POINT CLOUD: the reader would read nothing here; "
