@@ -40,6 +40,19 @@ class RateGameTests(unittest.TestCase):
         self.assertIn('placeholder="Any comments?"', html)
         self.assertNotIn("Copy my answers", html)
 
+    def test_the_robot_has_a_line_for_every_answer_and_examples_show_when_given(self):
+        self.assertEqual(sorted(G.PHRASES), sorted(G.VERDICT_KEYS))
+        self.assertIn("I tried my best, but I am only robot", G.PHRASES["wrong"])
+        self.assertIn("I knocked that bad boy out of the park, love it", G.PHRASES["perfect"])
+        ex = [{"verdict": "wrong", "img": "x.jpg", "caption": "Not close"}]
+        html = G.page(ROWS, "https://example.org/img/", "", "t", ex, "https://example.org/ex/")
+        self.assertIn("See examples of ratings", html)
+        self.assertIn('"caption":"Not close"', html)
+        root = Path(__file__).resolve().parents[1]
+        import json
+        for e in json.loads((root / "data/review/rate_roofs1/examples.json").read_text()):
+            self.assertIn(e["verdict"], G.VERDICT_KEYS)
+
     def test_the_site_publishes_the_page_the_map_links_to(self):
         from tools.site_assets import FRONTEND_FILES
         root = Path(__file__).resolve().parents[1]
