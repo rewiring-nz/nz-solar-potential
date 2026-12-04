@@ -145,6 +145,36 @@ class DocumentationTests(unittest.TestCase):
             build_site(root)
             self.assertFalse((output / "stale.txt").exists())
 
+    def test_built_pages_link_assets_by_content_hash(self):
+        """A built page names the exact script and stylesheet it was built
+        with, so a browser holding an older cached copy fetches the new one."""
+        import hashlib
+        import re
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            (out / "app.js").write_text("one", encoding="utf-8")
+            (out / "css").mkdir()
+            (out / "css" / "ui.css").write_text("body{}", encoding="utf-8")
+            (out / "docs").mkdir()
+            (out / "page.html").write_text(
+                '<script src="app.js"></script><link href="css/ui.css" rel="stylesheet">'
+                '<script src="https://unpkg.com/x.js"></script><script src="gone.js"></script>'
+                '<script>const t = `src="${f}.js"`;</script>', encoding="utf-8")
+            (out / "docs" / "d.html").write_text('<script src="../app.js"></script>', encoding="utf-8")
+            from tools.build_static_site import stamp_asset_links
+            stamp_asset_links(out)
+            h = lambda b: hashlib.sha256(b).hexdigest()[:10]
+            page = (out / "page.html").read_text(encoding="utf-8")
+            self.assertIn(f'src="app.js?v={h(b"one")}"', page)
+            css_hash = h(b"body{}")
+            self.assertIn(f'href="css/ui.css?v={css_hash}"', page)
+            self.assertIn('src="https://unpkg.com/x.js"', page)   # not ours
+            self.assertIn('src="gone.js"', page)                  # not in the site
+            self.assertIn('`src="${f}.js"`', page)                # script text untouched
+            self.assertIn(f'src="../app.js?v={h(b"one")}"', (out / "docs" / "d.html").read_text(encoding="utf-8"))
+            stamp_asset_links(out)                                # idempotent: no double stamp
+            self.assertEqual(page, (out / "page.html").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
