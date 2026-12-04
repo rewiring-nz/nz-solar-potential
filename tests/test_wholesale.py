@@ -134,9 +134,19 @@ def main() -> int:
           r[at["all_sum_real"]] > 1.2 * r[at["all_sum_nominal"]])
 
     # ---- recompute days from the Electricity Authority's rows ----------------
+    # The raw cache holds only the months fetched on this machine: the monthly
+    # workflow fetches the newest two and the one six months back, so a fixed
+    # list of days crashed it on the first month it lacked (2024-08, 4 Dec
+    # 2026) and the refresh could never commit. Each cached month's 15th is
+    # checked as well, so a fresh fetch is always recomputed.
     raw = F.RAW / "BEN2201"
-    if raw.exists():
-        for day in ("2024-08-15", "2026-04-05", "2025-09-28", "2001-06-20"):
+    months = sorted(p.stem for p in raw.glob("*.csv")) if raw.exists() else []
+    days = [day for day in ("2024-08-15", "2026-04-05", "2025-09-28", "2001-06-20")
+            if f"{day[:4]}{day[5:7]}" in months]
+    days += [f"{m[:4]}-{m[4:]}-15" for m in months
+             if f"{m[:4]}-{m[4:]}-15" in by_date and f"{m[:4]}-{m[4:]}-15" not in days]
+    if days:
+        for day in days:
             rows = [r for r in csv.DictReader(open(raw / f"{day[:4]}{day[5:7]}.csv")) if r["date"] == day]
             total = sum(float(r["dollars_per_mwh"]) for r in rows)
             got = by_date[day]
@@ -147,7 +157,7 @@ def main() -> int:
             if len(rows) == 48:
                 check(f"BEN2201 {day}: periods 15-20 and 37-42 are the peak hours", abs(peak - got[at["peak_sum_nominal"]]) < 0.01)
     else:
-        print("skip raw recompute: data/wholesale/raw not on this machine")
+        print("skip raw recompute: no cached month of data/wholesale/raw holds a checked day")
 
     print(f"\n{len(FAILS)} failed" if FAILS else "\nall passed")
     return 1 if FAILS else 0
