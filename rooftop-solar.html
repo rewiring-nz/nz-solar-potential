@@ -59,18 +59,6 @@
     background: linear-gradient(to right, #00000a, #91009c, #e64616, #feb400, #fffff6); }
   .legend-obstruction { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; opacity: 0.85; }
   .legend-swatch { width: 12px; height: 12px; border-radius: 2px; background: rgba(255,59,48,0.35); border: 1px dashed #ff3b30; flex: none; }
-  .toggle-row { display: flex; gap: 8px; margin: 8px 0 20px; }
-  .toggle-btn {
-    flex: 1; padding: 6px 10px; font-size: 12px; font-weight: 700; border-radius: 6px; cursor: pointer;
-    /* Light text on dark grey: black on #6f6f6f measured 4.18:1, under the
-       4.5:1 tools/contrast_check.js asks for. */
-    border: 1px solid #555; background: #3a3f47; color: #eef1f5; transition: all 0.15s;
-  }
-  .toggle-btn.active { background: #0a1f44; color: #fff; border-color: #0a1f44; }
-  #toggle-heatmap-dash.active {
-    background: linear-gradient(90deg, #ffd500, #ff8c00); color: #000; border-color: #ffb300;
-  }
-  #toggle-layout-dash.active { background: #266db6; color: #fff; border-color: #266db6; }
   .tuning { border-top: 1px solid #ddd; margin-top: 8px; padding-top: 8px; }
   .tuning summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #333; }
   .slider-row { margin: 8px 0 0; }
@@ -143,7 +131,6 @@
   /* The 3D toggle sits with the zoom buttons and reads as one of them. */
   #btn-3d { font: 700 12px/1 system-ui, sans-serif; width: 29px; height: 29px;
     background: #fff; border: 0; cursor: pointer; color: #333; }
-  #btn-3d.active, #btn-3d-photo.active { background: var(--accent, #ffd24a); color: #111; }
   .panel-caveat { font-size: var(--fs-meta); color: var(--warn); margin-top: var(--s2); line-height: 1.4; }
   /* Economics reads as four plain statements rather than a table of rows: the
      label carries the weight and the figure sits under it light, so the eye
@@ -153,17 +140,6 @@
      sunny day of the same season. */
   .curve-toggle { display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center;
     gap: 6px; margin: 2px 0 6px; }
-  .curve-seg { display: inline-flex; background: rgba(255,255,255,.06); border-radius: 8px; padding: 2px; gap: 2px; }
-  .curve-seg .curve-btn { border: 0; background: none; color: rgba(235,235,245,.7);
-    font: 600 11.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-    padding: 6px 8px; border-radius: 6px; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; }
-  .curve-seg .curve-btn.active { background: rgba(255,255,255,.14); color: #fff; }
-  .curve-seg .curve-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .curve-btn { flex: none; padding: 4px 11px; font-size: var(--fs-label); font-weight: 650;
-    font-family: inherit; cursor: pointer; border-radius: 6px;
-    background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-2); }
-  .curve-btn.active { background: rgba(255,210,74,0.15); border-color: rgba(255,210,74,0.5);
-    color: var(--accent); }
   .econ-inputs { margin-top: var(--s3); padding-top: var(--s3);
     border-top: 1px solid var(--line); }
   .econ-assump-head { font-size: var(--fs-label); font-weight: 700; color: var(--ink-2);
@@ -268,11 +244,6 @@
   .bytype-money.neg { background: linear-gradient(135deg, #3d4654 0%, #2b323d 100%); }
   .btype-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
   .btype-row:empty { display: none; }
-  .btype-chip { font: inherit; font-size: var(--fs-meta); padding: 3px 8px; border-radius: 12px;
-    border: 1px solid rgba(255,255,255,0.25); background: rgba(255,255,255,0.10); color: inherit;
-    cursor: pointer; line-height: 1.3; }
-  .btype-chip:hover { background: rgba(255,255,255,0.18); }
-  .btype-chip.off { opacity: 0.38; text-decoration: line-through; }
   .econ-basis { font-size: var(--fs-meta); color: var(--ink-3); line-height: 1.45; margin-top: var(--s2); }
   /* Layout details table: same rhythm and alignment as .kv rows. */
   .popup #layout-details table { width: 100%; font-size: var(--fs-label); margin: 0; }
@@ -301,27 +272,17 @@
   }
   .dashboard .slider-row label { color: #ccc; }
   .dashboard .slider-row { margin-top: 10px; }
-  .collapse-btn {
-    background: none; border: none; color: #ccc; cursor: pointer; font-size: 13px; line-height: 1;
-    padding: 2px 4px; flex: none;
-  }
-  .collapse-btn:hover { color: #fff; }
   .dashboard-body { overflow: hidden; }
   /* Open by default: the totals for everything in view show at once, and
      the split by building type waits behind "Building types". Collapsed,
      only the Heat Map / Panel Layout buttons show. */
   .dashboard-inview.collapsed .dashboard-body > :not(.toggle-row):not(#inview-expand) { display: none; }
   .dashboard-inview:not(.collapsed) #inview-expand { display: none; }
-  #inview-expand { display: block; width: 100%; margin-top: 8px; background: none; border: none; padding: 2px 0;
-    color: var(--ink-2, #bbb); font: inherit; font-size: var(--fs-label, 11px); text-align: left; cursor: pointer; }
-  #inview-expand:hover, #inview-expand:focus-visible { color: #fff; }
   .bytype-more { width: 100%; margin-top: var(--s3); }
   .bytype-more:has(.bytype:empty) { display: none; }
-  .bytype-more > summary { cursor: pointer; list-style: none; font-size: var(--fs-label, 11px); color: var(--ink-2, #bbb); padding: 2px 0; }
   .bytype-more > summary::-webkit-details-marker { display: none; }
   .bytype-more > summary::after { content: " \25BE"; }
   .bytype-more[open] > summary::after { content: " \25B4"; }
-  .bytype-more > summary:hover, .bytype-more > summary:focus-visible { color: #fff; outline: none; }
   .rsp-heading { font-size: 19px; font-weight: 800; letter-spacing: 0.2px;
     background: linear-gradient(90deg, #ffe600, #ff8c00);
     -webkit-background-clip: text; background-clip: text;
@@ -461,9 +422,6 @@
   /* Collapsed search: an icon beside the dashboard that opens into a field. */
   .addr-search { position: absolute; top: 12px; left: 336px; z-index: 4; display: flex;
     align-items: flex-start; }
-  .addr-search #addr-toggle { width: 34px; height: 34px; flex: none; cursor: pointer;
-    background: rgba(20,20,20,0.9); color: #fff; border: 1px solid #666; border-radius: 8px;
-    font-size: 15px; line-height: 1; padding: 0; }
   .addr-search input { width: 0; padding: 0; border: none; opacity: 0; pointer-events: none;
     box-sizing: border-box; background: #2e3440; color: #fff; border-radius: 6px; font-size: 13px;
     transition: width .16s ease, opacity .16s ease, padding .16s ease; margin-left: 6px; height: 34px; }
@@ -474,30 +432,13 @@
   /* Secondary actions live out of the way, bottom-left. */
   #corner-actions { position: absolute; bottom: 24px; left: 12px; z-index: 4;
     display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
-  .corner-btn { cursor: pointer; background: rgba(20,20,20,0.85); color: #ddd;
-    border: 1px solid #555; border-radius: 6px; font-size: 11px; font-weight: 600;
-    padding: 5px 9px; font-family: inherit; text-align: left; }
-  .corner-btn:hover { background: rgba(40,40,40,0.95); color: #fff; }
-  a.corner-btn { text-decoration: none; }
-  #page-navigation nav { display: flex; flex-direction: column; gap: 6px;
-    background: rgba(20,20,20,0.95); padding: 8px 10px; margin-top: 4px;
-    border: 1px solid #555; border-radius: 6px; font-size: 12px; }
   #page-navigation a { color: #b9d8ff; }
-  /* the data-source note had no colour of its own: on the dark menu it took
-     the page ink, black on near-black (contrast 1.3:1, tools/contrast_check.js) */
-  #page-navigation #map-data-source { color: #c9ced6; }
-  html.light #page-navigation #map-data-source { color: var(--ink-2); }
-  #page-navigation a:focus-visible, #page-navigation summary:focus-visible {
-    outline: 2px solid var(--accent); outline-offset: 2px; }
   #bug-report-btn { color: #ffb3b3; }
   #advanced-menu { position: relative; }
   #advanced-menu > summary { list-style: none; }
   #advanced-menu > summary::-webkit-details-marker { display: none; }
   #advanced-menu > summary::after { content: " \25B4"; opacity: .7; }
   #advanced-menu[open] > summary::after { content: " \25BE"; }
-  #advanced-menu .adv-items { display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
-    padding: 6px 0 0 10px; margin-left: 4px; border-left: 2px solid rgba(255,255,255,.25); }
-  html.light #advanced-menu .adv-items { border-left-color: rgba(15,20,30,.2); }
   /* Panel editing. Handles are DOM rather than map layers so they can be real
      buttons -- hit-testing a 22px circle drawn into a tile is far worse. */
   .pe-handle { position:absolute; border:none; cursor:pointer; font-family:inherit;
@@ -518,11 +459,6 @@
   #panel-edit-bar .pe-sent { color:#7ee2a8; font-size:12px; margin-left:6px; }
   #panel-edit-bar .pe-hint { color:#93a1ab; font-size:11.5px; line-height:1.45; }
   #panel-edit-bar .pe-actions { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
-  #panel-edit-bar button { background:#252d35; color:#e9eef2; border:1px solid #39424c;
-                           border-radius:4px; padding:5px 10px; font-size:12px; cursor:pointer; }
-  #panel-edit-bar button:hover:not(:disabled) { background:#2f3841; }
-  #panel-edit-bar button.on, #panel-edit-bar button.primary { background:#147a3a; border-color:#1b9e4b; color:#fff; }
-  #panel-edit-bar button.primary:hover { background:#11692f; }
   /* right-click / long-press menu (context_menu.js) */
   #map-context-menu { position:fixed; z-index:40; min-width:230px; padding:4px;
     background:var(--surface); color:var(--ink); border:1px solid var(--line);
@@ -543,27 +479,10 @@
   /* Flagging a layout has to be nearly free or nobody does it. One click
      sends; the follow-up chips are optional and only appear afterwards. */
   .flag-wrap { margin-top:12px; border-top:1px solid rgba(255,255,255,.10); padding-top:10px; }
-  .flag-btn { background:rgba(255,120,120,.12); border:1px solid rgba(255,140,140,.45);
-              color:#ffb3b3; border-radius:4px; padding:7px 11px; font-size:12.5px;
-              cursor:pointer; width:100%; text-align:left; }
-  .flag-btn:hover { background:rgba(255,120,120,.22); }
-  .flag-btn.edit-panels-btn { background:rgba(120,180,255,.10); border-color:rgba(140,190,255,.45);
-              color:#a9cdf5; margin-bottom:6px; }
-  /* the light-blue text was 1.5:1 on the white panel */
-  html.light .flag-btn.edit-panels-btn { color: #1d4f8a; border-color: rgba(29,79,138,.45); }
   .flag-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
-  .flag-chip { background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.18);
-               color:inherit; border-radius:11px; padding:4px 10px; font-size:11.5px;
-               cursor:pointer; }
-  .flag-chip:hover { background:rgba(255,255,255,.16); }
   .flag-done { font-size:12px; color:#9ae6b4; margin-top:7px; }
   /* Layer toggles read their state from a dot rather than the word "Off",
      so the row is the same length whichever way it is set. */
-  .corner-btn .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-    margin-right: 7px; background: rgba(255,255,255,0.22); vertical-align: middle;
-    border: 1px solid rgba(255,255,255,0.28); }
-  .corner-btn.active { color: var(--ink); border-color: rgba(255,210,74,0.55); }
-  .corner-btn.active .dot { background: var(--accent); border-color: var(--accent); }
 
   .addr-results div { padding: 7px 10px; font-size: 12.5px; cursor: pointer; color: #eee; }
   .addr-results div:hover, .addr-results div.active { background: #266db6; color: #fff; }
@@ -821,11 +740,6 @@
   .side-panel.wide .panel-cols > * { min-width: 0; }
   .side-panel.wide #bldg-econ.est-section,
   .side-panel.wide #layout-details > .est-title { border-top: none; margin-top: 0; padding-top: 0; }
-  .side-panel-close {
-    position: absolute; top: 10px; right: 10px; background: rgba(255,255,255,0.1); border: none;
-    color: #fff; width: 26px; height: 26px; border-radius: 6px; cursor: pointer; font-size: 15px; line-height: 1;
-  }
-  .side-panel-close:hover { background: rgba(255,255,255,0.2); }
   .side-panel-share { right: 42px; display: grid; place-items: center; padding: 0; }
   .share-note { position: absolute; top: 42px; right: 10px; z-index: 3; background: #0a1f44; color: #fff;
     font-size: 12px; font-weight: 600; padding: 6px 10px; border-radius: 6px; box-shadow: 0 2px 10px rgba(0,0,0,0.35); }
@@ -842,6 +756,128 @@
   .side-panel .tuning-summary { background: rgba(255,255,255,0.08); color: #eee; }
   .side-panel .tuning-reset { background: rgba(255,255,255,0.08); color: #fff; border-color: #666; }
   .side-panel .slider-row label { color: #ccc; }
+  /* ---- MAP CONTROLS ON THE DESIGN STANDARD (ui.css; rules and reasons in
+     docs/developers/design-standard.md). The page keeps its own class names,
+     which its script switches (.active, .on, aria-pressed), and takes every
+     colour, radius, shadow and focus ring from ui.css tokens, so both themes
+     follow from the tokens and no rule below is theme-specific. What is
+     chosen carries the brand gradient with --on-brand text (7.6:1 or better);
+     --accent stays a text and line colour. Meaning-bearing colours are not
+     controls and are left as they were: the green saving box and money pills,
+     the heat-map, payback and facet legends, and the slider fills. */
+
+  /* Segmented control: the Heat Map / Panel Layout switch (desktop dashboard
+     and phone bar), the curve chart's Average / Sunny day. */
+  .toggle-row { display: flex; gap: 4px; padding: 4px; margin: var(--s2) 0 var(--s5);
+    border-radius: var(--r-pill); background: var(--card-2); border: 1px solid var(--card-line); }
+  .curve-seg { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--r-pill);
+    background: var(--card-2); border: 1px solid var(--card-line); }
+  .toggle-btn, .curve-seg .curve-btn { flex: 1; appearance: none; border: 0; background: none; color: var(--ink-2);
+    font: inherit; font-size: 13px; font-weight: 600; line-height: 1; padding: 8px 12px;
+    border-radius: var(--r-pill); cursor: pointer; white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    transition: background var(--ease), color var(--ease); }
+  .curve-seg .curve-btn { flex: none; font-size: 12px; padding: 6px 11px; }
+  .toggle-btn:hover, .curve-seg .curve-btn:hover { color: var(--ink); background: var(--card-hover); }
+  .toggle-btn.active, .curve-seg .curve-btn.active,
+  .toggle-btn.active:hover, .curve-seg .curve-btn.active:hover {
+    background: var(--brand-grad); color: var(--on-brand); box-shadow: var(--shadow-1); }
+
+  /* Secondary buttons on the map: the corner actions, the Advanced menu and
+     its items, the search toggle, the 3D buttons' frame is MapLibre's. */
+  .corner-btn, .addr-search #addr-toggle { appearance: none; display: inline-flex; align-items: center; gap: 6px;
+    background: var(--card); color: var(--ink); border: 1px solid var(--card-line); border-radius: var(--r-sm);
+    box-shadow: var(--shadow-1); font: inherit; font-size: 12px; font-weight: 600; line-height: 1.2;
+    padding: 6px 10px; text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer;
+    transition: background var(--ease), border-color var(--ease), color var(--ease); }
+  .corner-btn:hover, .addr-search #addr-toggle:hover { background: var(--card-hover); border-color: var(--ink-3); }
+  .addr-search #addr-toggle { width: 34px; height: 34px; flex: none; justify-content: center; padding: 0;
+    font-size: 15px; line-height: 1; }
+  /* A layer switch is a chip: outlined when off, the brand when on. The dot
+     repeats the state for anyone who cannot tell the fills apart. */
+  .corner-btn .dot { display: inline-block; flex: none; width: 8px; height: 8px; border-radius: 50%;
+    box-sizing: border-box; border: 1.5px solid var(--ink-3); background: none; }
+  .corner-btn.active, .corner-btn[aria-pressed="true"],
+  .corner-btn.active:hover, .corner-btn[aria-pressed="true"]:hover {
+    background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+  .corner-btn.active .dot, .corner-btn[aria-pressed="true"] .dot { background: var(--on-brand); border-color: var(--on-brand); }
+  #advanced-menu[open] > summary { border-color: var(--ink-3); }
+  #advanced-menu .adv-items { display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
+    padding: 6px 0 0 10px; margin-left: 4px; border-left: 2px solid var(--card-line); }
+  #page-navigation nav { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 8px 10px;
+    background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-sm);
+    box-shadow: var(--shadow-1); font-size: 12px; color: var(--ink-2); }
+  #btn-3d.active, #btn-3d-photo.active { background: var(--brand-grad); color: var(--on-brand); }
+
+  /* Quiet (ghost) buttons: the dashboard's collapse and "totals" toggles,
+     "Building types", the roof card's close and share. */
+  .collapse-btn, #inview-expand, .bytype-more > summary { appearance: none; background: none; border: 0;
+    color: var(--ink-2); font: inherit; cursor: pointer; border-radius: var(--r-sm);
+    transition: color var(--ease), background var(--ease); }
+  .collapse-btn { flex: none; font-size: 13px; line-height: 1; padding: 4px 6px; }
+  #inview-expand { display: block; width: 100%; margin-top: var(--s2); padding: 4px 6px; margin-left: -6px;
+    font-size: var(--fs-label); text-align: left; }
+  .bytype-more > summary { list-style: none; font-size: var(--fs-label); padding: 4px 6px; margin-left: -6px; width: max-content; }
+  .collapse-btn:hover, #inview-expand:hover, .bytype-more > summary:hover { color: var(--ink); background: var(--card-hover); }
+  .side-panel-close { position: absolute; top: 10px; right: 10px; width: 28px; height: 28px; padding: 0;
+    border: 0; border-radius: var(--r-sm); background: var(--card-hover); color: var(--ink);
+    font-size: 15px; line-height: 1; cursor: pointer; transition: background var(--ease); }
+  .side-panel-close:hover { background: var(--card-line); }
+  .side-panel-share { right: 42px; display: grid; place-items: center; }
+
+  /* Roof card actions: secondary buttons, full width; the reasons after a
+     report are chips. */
+  .flag-btn { appearance: none; display: block; width: 100%; text-align: left; background: var(--card-2);
+    color: var(--ink); border: 1px solid var(--card-line); border-radius: var(--r-sm); font: inherit;
+    font-size: 13px; font-weight: 600; padding: 8px 12px; cursor: pointer;
+    transition: background var(--ease), border-color var(--ease); }
+  .flag-btn:hover { background: var(--card-hover); border-color: var(--ink-3); }
+  .flag-btn.edit-panels-btn { margin-bottom: 6px; }
+  .flag-chip, .btype-chip { appearance: none; display: inline-flex; align-items: center; border: 1px solid var(--card-line);
+    background: var(--card); color: var(--ink-2); font: inherit; font-size: 12px; font-weight: 600; line-height: 1.3;
+    padding: 4px 11px; border-radius: var(--r-pill); cursor: pointer;
+    transition: background var(--ease), color var(--ease), border-color var(--ease); }
+  .flag-chip:hover, .btype-chip:hover { color: var(--ink); border-color: var(--ink-3); }
+  /* building types shown are on (the brand); a hidden type is outlined */
+  .btype-chip:not(.off) { background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+  .btype-chip.off { text-decoration: line-through; }
+
+  /* Tabs: the assumptions dialog's Energy / Economics. */
+  .settings-tab { flex: 1; position: relative; appearance: none; background: none; border: 0; color: var(--ink-2);
+    font: inherit; font-size: 13px; font-weight: 600; padding: 10px 8px 11px; cursor: pointer;
+    transition: color var(--ease); }
+  .settings-tab:hover, .settings-tab.active { color: var(--ink); }
+  .settings-tab.active::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 3px;
+    border-radius: 3px 3px 0 0; background: var(--brand-grad); }
+
+  /* Hand panel editing (Advanced > Edit panels): secondary buttons; the
+     current tool and Send are the brand. */
+  #panel-edit-bar button { appearance: none; background: var(--card-2); color: var(--ink); border: 1px solid var(--card-line);
+    border-radius: var(--r-sm); font: inherit; font-size: 12.5px; font-weight: 600; padding: 5px 10px; cursor: pointer; }
+  #panel-edit-bar button:hover:not(:disabled) { background: var(--card-hover); border-color: var(--ink-3); }
+  #panel-edit-bar button.on, #panel-edit-bar button.primary,
+  #panel-edit-bar button.on:hover:not(:disabled), #panel-edit-bar button.primary:hover:not(:disabled) {
+    background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+
+  /* One focus ring for every control on the page, keyboard only. */
+  .toggle-btn:focus-visible, .curve-btn:focus-visible, .corner-btn:focus-visible, .addr-search #addr-toggle:focus-visible,
+  .collapse-btn:focus-visible, #inview-expand:focus-visible, .bytype-more > summary:focus-visible,
+  .side-panel-close:focus-visible, .flag-btn:focus-visible, .flag-chip:focus-visible, .btype-chip:focus-visible,
+  .settings-tab:focus-visible, #panel-edit-bar button:focus-visible, #btn-3d:focus-visible, #btn-3d-photo:focus-visible,
+  #page-navigation a:focus-visible, .sba-expand:focus-visible, .clb-x:focus-visible, #season-curves:focus-visible,
+  .cov-row:focus-visible, .econ-band:focus-visible, .auto-reset:focus-visible, .m-round:focus-visible, .m-close:focus-visible {
+    outline: none; box-shadow: var(--focus-ring); }
+  @media (prefers-reduced-motion: reduce) {
+    .toggle-btn, .curve-btn, .corner-btn, .collapse-btn, #inview-expand, .flag-btn, .flag-chip, .btype-chip,
+    .settings-tab, .side-panel-close { transition: none; }
+  }
+  @media (max-width: 700px) {
+    /* the phone's view switch: the same segmented control, thumb-sized */
+    .m-modes { display: flex; flex: 1; min-width: 0; padding: 3px; gap: 3px; border-radius: var(--r-pill);
+      background: var(--card); border: 1px solid var(--card-line); box-shadow: 0 2px 12px rgba(0,0,0,.35); }
+    .m-modes .toggle-btn { min-height: 42px; padding: 0 8px; font-size: 15px; }
+  }
+
   #m-bottom, .m-sheet { display: none; }
   #zoom-hint {
     display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
@@ -903,12 +939,6 @@
     #m-bottom { display: flex; align-items: center; gap: 8px; position: absolute; z-index: 6;
       left: calc(8px + env(safe-area-inset-left, 0px)); right: calc(8px + env(safe-area-inset-right, 0px));
       bottom: calc(var(--m-bot) + var(--m-sheet-h)); transition: bottom .25s ease; }
-    .m-modes { display: flex; flex: 1; min-width: 0; padding: 3px; gap: 3px; border-radius: 14px;
-      background: var(--surface); border: 1px solid var(--line); box-shadow: 0 2px 12px rgba(0,0,0,.35); }
-    html.light .m-modes, html.light .m-round { background: #fff; }
-    .m-modes .toggle-btn, html.light .m-modes .toggle-btn { flex: 1; min-height: 42px; padding: 0 8px; font-size: 15px;
-      border-radius: 11px; border-color: transparent; background: none; color: var(--ink-2); }
-    .m-modes .toggle-btn.active, html.light .m-modes .toggle-btn.active { background: #0a1f44; color: #fff; }
     .m-round { flex: none; width: 48px; height: 48px; border-radius: 14px; display: grid; place-items: center; padding: 0;
       background: var(--surface); color: var(--ink); border: 1px solid var(--line); cursor: pointer;
       box-shadow: 0 2px 12px rgba(0,0,0,.35); }
@@ -932,7 +962,7 @@
     #corner-actions #advanced-menu > summary { display: none; }
     #corner-actions #advanced-menu .adv-items, html.light #corner-actions #advanced-menu .adv-items {
       align-items: stretch; gap: 8px; padding: 0; margin: 0; border: 0; }
-    #corner-actions .corner-btn { min-height: 46px; font-size: 15px; padding: 0 14px; border-radius: 12px;
+    #corner-actions .corner-btn { min-height: 46px; font-size: 15px; padding: 0 14px; border-radius: var(--r-sm); box-shadow: none;
       display: flex; align-items: center; gap: 8px; }
     #corner-actions #econ-row .corner-btn:first-child { flex: 1; }
     #corner-actions #toggle-money { min-width: 46px; justify-content: center; }
@@ -990,9 +1020,6 @@
     #m-slider { accent-color: #ffb000; }
   }
 
-  .settings-tab { flex:1; background:none; border:none; border-bottom:2px solid transparent;
-    color:var(--ink-3); padding:9px 6px; font-size:12px; font-weight:700; cursor:pointer; font-family:inherit; }
-  .settings-tab.active { color:#fff; border-bottom-color:#ffd24a; }
   #settings-modal .slider-row { margin-bottom:9px; }
   #settings-modal .slider-row label { display:flex; justify-content:space-between; font-size:11.5px;
     color:#ccc; margin-bottom:2px; }
@@ -1036,8 +1063,6 @@
   html.light .legend-facet { color: var(--ink); background: #f3f5f8; }
   html.light .rate-strip { background: rgba(15,20,30,0.05); }
   html.light .rate-gen { background: rgba(15,20,30,0.55); }
-  html.light .curve-seg { background: rgba(15,20,30,.06); }
-  html.light .curve-seg .curve-btn { color: var(--ink-2); }
   html.light .econ-inputs input[type=number] { background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
   html.light .econ-value.econ-neg { color: var(--ink); }
   html.light .econ-net-inline.econ-neg { color: var(--ink); }
@@ -1064,27 +1089,16 @@
   html.light .disclaimer-card strong { color: #8b1a1a; }
   html.light .disclaimer-card a { color: #a3201f; }
   html.light .dashboard .slider-row label { color: var(--ink-2); }
-  html.light .collapse-btn { color: var(--ink-2); }
-  html.light .collapse-btn:hover { color: var(--ink); }
-  html.light #inview-expand:hover, html.light #inview-expand:focus-visible { color: var(--ink); }
   html.light .coverage-select { color: var(--ink); background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
   html.light .addr-results { background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
   html.light .addr-search input { color: var(--ink); background: #f3f5f8; }
   html.light .addr-search.open input { border-color: rgba(15,20,30,0.15); }
-  html.light .corner-btn { color: var(--ink-2); background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
-  html.light .corner-btn:hover { color: var(--ink); background: #f3f5f8; }
-  html.light #page-navigation nav { background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
   html.light #page-navigation a { color: var(--ink-2); }
   html.light #bug-report-btn { color: var(--ink); }
   html.light #panel-edit-bar { color: var(--ink); background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
-  html.light #panel-edit-bar button { color: var(--ink); background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
-  html.light #panel-edit-bar button:hover:not(:disabled) { background: #f3f5f8; }
-  html.light #panel-edit-bar button.primary { color: #fff; background: #147a3a; border-color: #147a3a; }
   html.light #panel-edit-bar .pe-delta, html.light #panel-edit-bar .pe-sent { color: #12703a; }
   html.light #panel-edit-bar .pe-hint { color: #4a5560; }
   html.light .flag-wrap { border-top-color: rgba(15,20,30,0.15); }
-  html.light .flag-btn { color: var(--ink); }
-  html.light .corner-btn .dot { background: rgba(15,20,30,0.22); border-color: rgba(15,20,30,0.15); }
   html.light .addr-results div { color: var(--ink); }
   html.light .sys-size { background: rgba(15,20,30,.05); }
   html.light .sys-head { color: var(--ink-2); }
@@ -1124,8 +1138,6 @@
   html.light .sba-more > summary { background: rgba(15,20,30,.055); }
   html.light .sba-more > summary::after { color: var(--ink-2); }
   html.light .sba-title { color: var(--ink-2); }
-  html.light .side-panel-close { color: var(--ink); background: rgba(15,20,30,0.1); }
-  html.light .side-panel-close:hover { background: rgba(15,20,30,0.2); }
   html.light .side-panel .popup .assumptions { color: var(--ink-2); }
   html.light .side-panel .popup td { color: var(--ink-2); }
   html.light .side-panel .popup td.val { color: var(--ink); }
@@ -1144,20 +1156,12 @@
   html.light #settings-modal > div:first-child { border-bottom-color: rgba(15,20,30,0.12) !important; }
   .quote-warn { color: #ff9b90; }
   html.light .quote-warn { color: #b8301f; }
-  html.light .settings-tab.active { color: var(--ink); border-bottom-color: #b37a00; }
-  html.light .settings-tab { color: var(--ink-2); }
   html.light #settings-modal .slider-row label { color: var(--ink-2); }
   html.light .cost-tier span { color: var(--ink-2); }
   html.light .cost-tier input { color: var(--ink); background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
-  html.light .dashboard, html.light .legend, html.light .legend-facet, html.light .loading,
-  html.light .addr-search #addr-toggle, html.light #page-navigation nav {
+  html.light .dashboard, html.light .legend, html.light .legend-facet, html.light .loading {
     background: rgba(255,255,255,0.96); color: var(--ink); border-color: rgba(15,20,30,0.15);
     box-shadow: 0 2px 10px rgba(0,0,0,0.15); }
-  html.light .dashboard .slider-row label, html.light .collapse-btn { color: var(--ink-2); }
-  html.light .collapse-btn:hover, html.light #inview-expand:hover { color: var(--ink); }
-  html.light .corner-btn { background: rgba(255,255,255,0.95); color: var(--ink-2); border-color: rgba(15,20,30,0.18);
-    box-shadow: 0 1px 4px rgba(0,0,0,0.12); }
-  html.light .corner-btn:hover { background: #fff; color: var(--ink); }
   html.light #page-navigation a { color: #1f5fa8; }
   html.light .coverage-select, html.light .addr-search input, html.light .econ-inputs input[type=number],
   html.light .cost-tier input, html.light #bug-note {
@@ -1169,31 +1173,20 @@
   html.light .side-panel { box-shadow: 0 8px 28px rgba(0,0,0,0.18); }
   html.light .clb-card { background: #fff; border-color: rgba(15,20,30,0.12); color: var(--ink); }
   html.light #panel-edit-bar { background: rgba(255,255,255,0.97); color: var(--ink); border-color: rgba(15,20,30,0.15); }
-  html.light #panel-edit-bar button { background: #f1f3f6; color: var(--ink); border-color: rgba(15,20,30,0.18); }
-  html.light #panel-edit-bar button:hover:not(:disabled) { background: #e5e9ef; }
-  html.light #panel-edit-bar button.on { background: #1b9e4b; color: #fff; }
   html.light .cov-row.active { background: rgba(179,122,0,0.12); }
   html.light .rsp-heading { background: linear-gradient(90deg, #e3a400, #e2560a);
     -webkit-background-clip: text; background-clip: text; }
-  html.light .toggle-btn { background: #eef1f5; color: var(--ink-2); border-color: rgba(15,20,30,0.18); }
-  html.light .toggle-btn.active { background: #0a1f44; color: #fff; border-color: #0a1f44; }
-  html.light #toggle-heatmap-dash.active { background: linear-gradient(90deg, #ffd500, #ff8c00); color: #000; border-color: #ffb300; }
-  html.light #toggle-layout-dash.active { background: #266db6; color: #fff; border-color: #266db6; }
   html.light #bug-report-btn { color: #c0392b; }
-  html.light .corner-btn .dot { border-color: rgba(15,20,30,0.35); }
   /* the bill tool's own palette (bill_tool.js BT_CSS), light */
   html.light .sx { --sx-fill: rgba(15,20,30,.045); --sx-fill-2: rgba(15,20,30,.07); --sx-sep: rgba(15,20,30,.10);
     --sx-ink: #1c2027; --sx-ink-2: rgba(28,32,39,.72); --sx-ink-3: rgba(28,32,39,.66);
     --sx-tint: #8a5d00; --sx-good: #17702f; }
   /* generated from the injected stylesheets (bill_tool.js, workings.js, sun_shadows.js) */
-  /* the selected choice: dark ink on the dark-theme grey #636366 was 2.7:1 */
-  html.light .sx-seg button.on { background: #fff; color: #1c2027; box-shadow: 0 1px 3px rgba(15,20,30,.25); }
   html.light .sx-cell:hover, html.light .sx-cell:focus-visible { background: rgba(15,20,30,.04); }
   html.light .sx-row.go:hover, html.light .sx-row.go:focus-visible { background: rgba(15,20,30,.035); }
   html.light .sx-bills .after:hover, html.light .sx-bills .after:focus-visible { background: rgba(15,20,30,.05); }
   html.light .sx-foot .warn { color: var(--ink); }
   html.light .sx-billrow .after:hover, html.light .sx-billrow .after:focus-visible { background: rgba(15,20,30,.05); }
-  html.light .sx-explore:hover, html.light .sx-explore:focus-visible { background: rgba(15,20,30,.08); }
   html.light .sx-key i.pk { background: rgba(15,20,30,.12); }
   html.light .sx-tip { background: #f3f5f8; }
   html.light .sx-figs span:hover, html.light .sx-figs span:focus-visible { background: rgba(15,20,30,.05); }

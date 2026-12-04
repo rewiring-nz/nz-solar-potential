@@ -10,8 +10,7 @@
 //
 // Run before every front-end release: open a building in Panel Layout, run
 // it, switch to Heat Map, run it again, and repeat at phone width. Expected
-// output in both themes: only the AI banner's close glyph (4.3:1, an icon
-// control, where 3:1 applies).
+// output in both themes: "LIGHT 0" and "DARK 0".
 (() => {
   const parse = c => { const m = c.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(/[ ,\/]+/).filter(Boolean).map(Number); return [p[0], p[1], p[2], p.length > 3 ? p[3] : 1]; };
   const lum = ([r, g, b]) => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b); };
