@@ -552,6 +552,13 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   - *Running.* Cashmere read again and built with the switch on the VM
     (`~/lean_chain.sh`, log `~/lean_chain.log`; v99 state kept as
     `pub_v99_cashmere`, the result as `cash_readlean`). Not published.
+  - *The VM powered off 8 minutes into the first run.* Its idle check was
+    still the `pgrep -E` version of 8 Nov (`busy=` empty at every check in
+    `/var/log/idle-stop.log`), so only a load over 1.0 kept it up, and the
+    lean pass ran on one core. `read_shifts` now measures across the cores
+    (Cashmere in about 30 s), and the fixed `tools/vm_idle_stop.sh` is the
+    VM's `startup-script` metadata and installed on the running VM: the next
+    check logged `busy=16`.
   - *Open.* 37 Holliss Avenue's north face; the share of Cashmere roofs
     carrying the placement warning (36% in v98) before and after; the same
     read for Hillcrest, Somerfield and Island Bay; Wanaka and Hawea, where
