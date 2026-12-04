@@ -46,7 +46,9 @@ jobs:
                    local_release_web local_releases money_groups photo_shape \
                    pipeline_web_batch pipeline_web_catalog quickstart_map reading_referee \
                    region_ids regional_staging repeat_roofs seam_fixes seam_steps \
-                   surveys terrain_ground reports_to_issues; do
+                   surveys terrain_ground reports_to_issues \
+                   publish_prune reading_shift_frame roof_benchmark score_review trim_keeps_holes \
+                   ci_coverage order_by_orientation; do
             echo "::group::$t"
             python tests/test_$t.py || failed=1
             echo "::endgroup::"
@@ -68,9 +70,30 @@ jobs:
         run: |
           set +e
           failed=0
-          for t in map_layers pipeline_progress pipeline_tree address_search home_cut; do
+          for t in map_layers pipeline_progress pipeline_tree address_search home_cut \
+                   map_navigation pipeline_raster_preview sun_shadows; do
             echo "::group::$t (js)"
             node tests/test_$t.js || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      # Tests written for unittest's runner (they import src/ and tools/ from
+      # the repo root rather than setting the path themselves). They ran only
+      # in tests/run_all.sh, never on a pull request, until tests/test_ci_coverage.py
+      # began listing every test file CI leaves out.
+      - name: Raster acquisition, cache and survey selection (unittest)
+        if: always()
+        run: |
+          set +e
+          failed=0
+          for t in acquisition_geometry fetch_raster_merge fetch_region_selection imagery_survey_index \
+                   imagery_tiles national_dsm_preview pack_raster_provenance raster_acquisition_plan \
+                   raster_cache raster_cache_config raster_disk_plan raster_freshness raster_invalidation \
+                   raster_job_supervisor raster_plan_cli raster_plan_handoff raster_prepare \
+                   raster_region_plan raster_regional_execution raster_reservations \
+                   raster_source_selection survey_run_pinning; do
+            echo "::group::$t (unittest)"
+            python -m unittest tests.test_$t || failed=1
             echo "::endgroup::"
           done
           exit "$failed"

@@ -236,7 +236,12 @@ class NativeImageryWebTests(unittest.TestCase):
         self.assertFalse(result["blockers"], result["blockers"])
         job = JobManager(self.data, self.data.parent)._prepare_job(result, False, False)
         verify_admission = unittest.mock.Mock()
-        with patch("src.fetch_regions.REGIONS_DIR", self.data / "regions"):
+        # A web job hands its pipeline the estimate's existing-raster policy
+        # (tools/pipeline_webui/jobs.py SOLAR_EXISTING_RASTER_POLICY, default
+        # reuse_valid); prepare_mapped_fetch reads it from the environment.
+        policy = {"SOLAR_EXISTING_RASTER_POLICY": job.get("existing_raster_policy", "reuse_valid")}
+        with patch("src.fetch_regions.REGIONS_DIR", self.data / "regions"), \
+                patch.dict("os.environ", policy):
             acquire = prepare_mapped_fetch(
                 result["raster_plan"], job["raster_admission"], "area", verify_admission)
             self.assertEqual(acquire(("area", "imagery")), output.resolve())
@@ -247,7 +252,7 @@ class NativeImageryWebTests(unittest.TestCase):
                                          output, res=.1, resampling="average")
         self.assertEqual(manifest["layer_id"], 101)
         self.assertEqual([path.read_bytes() for path in
-                          (directory / "previous_imagery").glob("*/imagery_mosaic.tif")],
+                          (directory / "previous_rasters").glob("*/imagery_mosaic.tif")],
                          [b"previous photo"])
         self.assertGreaterEqual(verify_admission.call_count, 3)
 
