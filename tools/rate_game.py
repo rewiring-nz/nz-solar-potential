@@ -5,6 +5,7 @@ says whether each is right, and pins comments on the picture.
     python tools/rate_game.py sample --homes 200 --business 100 --out ~/rate/manifest.json   # build VM
     python tools/rate_game.py render ~/rate/manifest.json --tiles ~/rate/img                 # build VM
     python tools/rate_game.py page   ~/rate/manifest.json --img-base <url>/ --out rate_roofs.html
+    python tools/rate_game.py fetch  --out ~/rate/answers                                    # stored answers, from the bucket
     python tools/rate_game.py tally  answers.json [more.json ...]                            # what came back
 
 THE RULE. One roof at a time, drawn as the live map draws it (faces red,
@@ -29,6 +30,12 @@ suburb only.
 
 ANSWERS are kept in the reader's browser and can be copied out. Where the page
 is built with --store, each answer is also sent there as one small JSON file.
+The store is gs://solar-potential-map-answers (STORE below): anyone may add an
+object and nobody but the project may read, list, replace or delete one
+(allUsers holds roles/storage.objectCreator only; tested 4 Dec 2026: write
+200, overwrite 401, read 403, list 401, delete 401). Its CORS admits POST from
+the site's own origin. Nothing limits how much a stranger can write, so the
+bucket holds nothing else and its size is worth a look now and then.
 """
 import argparse
 import json
@@ -40,6 +47,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 
+STORE_BUCKET = "gs://solar-potential-map-answers"
+STORE = "https://storage.googleapis.com/upload/storage/v1/b/solar-potential-map-answers/o"
 VERDICTS = [("right", "Looks right"), ("minor", "Small faults"), ("wrong", "Wrong")]
 POINT_KINDS = [
     ("missing_line", "A roof line is missing here"),
@@ -466,9 +475,12 @@ def main(argv=None):
     p = sub.add_parser("page")
     p.add_argument("manifest")
     p.add_argument("--img-base", required=True, help="URL folder of the pictures, ending in /")
-    p.add_argument("--store", default="", help="upload URL each answer is POSTed to (default: none)")
+    p.add_argument("--store", default="", help=f"upload URL each answer is POSTed to (default: none; the project's is {STORE})")
     p.add_argument("--set", default="roofs1")
     p.add_argument("--out", required=True)
+    f = sub.add_parser("fetch")
+    f.add_argument("--set", default="roofs1")
+    f.add_argument("--out", required=True)
     t = sub.add_parser("tally")
     t.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
@@ -486,6 +498,14 @@ def main(argv=None):
         rows = json.loads(Path(a.manifest).expanduser().read_text())
         Path(a.out).write_text(page(rows, a.img_base, a.store, a.set))
         print(f"{len(rows)} roofs -> {a.out}")
+    elif a.cmd == "fetch":
+        import subprocess
+        out = Path(a.out).expanduser()
+        out.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["gcloud", "storage", "rsync", "-r", "-q", f"{STORE_BUCKET}/answers/{a.set}", str(out)], check=True)
+        files = sorted(out.rglob("*.json"))
+        print(f"{len(files)} answers from {len({p.parent.name for p in files})} readers -> {out}")
+        print(f"then: python tools/rate_game.py tally {out}/*/*.json")
     else:
         docs = []
         for f in a.files:
