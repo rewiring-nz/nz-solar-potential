@@ -98,7 +98,12 @@ def build_issue(report):
 
 
 def run(args, **kw):
-    return subprocess.run(args, check=True, text=True, capture_output=True, **kw).stdout
+    try:
+        return subprocess.run(args, check=True, text=True, capture_output=True, **kw).stdout
+    except subprocess.CalledProcessError as e:
+        if "matched no objects" not in (e.stderr or ""):
+            print(f"{' '.join(args[:3])} failed: {(e.stderr or '').strip()}", file=sys.stderr)
+        raise
 
 
 def list_new():
