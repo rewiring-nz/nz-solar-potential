@@ -48,6 +48,9 @@ DATA_LIMITS = [
     ("wholesale_prices.json", "newest wholesale price day", 45),
 ]
 SITE_LAG = dt.timedelta(hours=6)          # live site's commit behind main's newest
+# The monitors fail on purpose when they find something, and each keeps its
+# own issue for that; the watchdog checks only that they run.
+MONITORS = {"watchdog.yml", "live-site-checks.yml"}
 
 
 # ---- cron ----------------------------------------------------------------
@@ -177,8 +180,11 @@ def check(now: dt.datetime | None = None) -> list[str]:
         if missed:
             problems.append(f"**{s['name']}** (`{s['file']}`, `{s['cron']}`) was due "
                             f"{missed:%d %b %H:%M} UTC and has not run since.")
-        done = [r for r in runs if r["status"] == "completed" and r["conclusion"] not in ("skipped", "cancelled")]
-        if done and done[0]["conclusion"] != "success":
+        # a pull request's run checks code that is not live yet, so it says
+        # nothing about the job: only scheduled, manual and triggered runs count
+        done = [r for r in runs if r["status"] == "completed" and r["event"] != "pull_request"
+                and r["conclusion"] not in ("skipped", "cancelled")]
+        if done and done[0]["conclusion"] != "success" and s["file"] not in MONITORS:
             problems.append(f"**{s['name']}**: its newest run ({_time(done[0]['created_at']):%d %b %H:%M} UTC, "
                             f"{done[0]['event']}) ended `{done[0]['conclusion']}`: {done[0]['html_url']}")
     for file, what, days in DATA_LIMITS:
