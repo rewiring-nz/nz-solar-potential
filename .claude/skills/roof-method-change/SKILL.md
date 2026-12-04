@@ -47,6 +47,13 @@ Before a full build, also run the build's own code on a sample with the
 change off and on (`tools/layout_ab.py`, each change behind a `SOLAR_*`
 switch) and score both with `tools/layout_health.py`.
 
+A change that only swaps one reading for another on some roofs (as
+`tools/prism_pass.py` does for steep prism roofs) can be tried without
+reading again: write the swapped readings to a new folder, point
+`SOLAR_STUDENT_FACES_DIR` at it, and run `tools/markup_benchmark.py run` and
+`score` with it off and on. Compare `score.json` roof by roof: the summary
+moved 0.01 while two drawn roofs went from line F 1.00 to 0.00 (4 Dec 2026).
+
 ## Building a district with the method
 
 - **One recipe, one place.** The switches of the reader-led build live in

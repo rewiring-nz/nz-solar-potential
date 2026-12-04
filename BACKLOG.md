@@ -525,6 +525,48 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 ## Roof lines
 
+- **Steep roofs read from their section (4 Dec 2026, `SOLAR_PRISM_ROOF`,
+  off; awaiting the owner's blind review).** Reported on 25 Stanley Street
+  (#5371147): panels across the ridges of a steep sawtooth roof.
+  - *Measured.* Of 346 roofs with half their faces at 45 degrees or more,
+    151 (44%) are 40% or more off the survey (`tools/roof_fit.py`), against
+    10% of the other 38,442. The pitch on these roofs is read right (57
+    degrees); the lines are not. Stanley Street's five gabled bays have
+    slopes 2 m wide in plan: the live reading has 8 faces where there are
+    10 and they explain 53% of its returns. On a 57 degree face a line 0.5 m
+    out is 0.77 m off the roof in height.
+  - *The reading.* `src/prism_roof.py`: the returns seen along the ridges
+    fall on one broken line; its pieces are the faces and its corners the
+    ridges and valleys. Stanley Street: 10 faces, 97% of returns explained.
+    0.02 s a roof. It replaces the leading reading (whichever it is: the
+    live Stanley Street reading is a paid one) only when the roof is a
+    prism (85% of returns within 0.25 m of the line), steep (half its area
+    at 27 degrees or more) and the section explains 10 points more of the
+    returns. `tools/prism_pass.py` applies it to regions already read.
+  - *Against the markup.* Without the steep rule it took 3 of the 181 drawn
+    roofs and 2 came out wrong, both flat town-centre roofs drawn as 2
+    faces and built as 4 (#5372590, #5370320: line F 1.00 to 0.00). That is
+    why it is limited to steep roofs. With the rule it takes one drawn roof
+    (#5371581, line F 0.86 to 0.87). The markup holds almost no steep
+    roofs, so it cannot say whether the reading is right on them.
+  - *Reach.* 324 of 44,716 live roofs (0.7%), 315 of them homes: Wanaka 67,
+    Arrowtown 62, Speargrass 23, Somerfield 22, Fernhill 19, Island Bay 19.
+    44% of all roofs are prisms; most are shallow and keep their reading.
+  - *Built.* Three houses through the build's own code
+    (`data/review/steep_4dec/three_houses.jpg`): Stanley Street 55 to 73
+    panels, none across a ridge; #4724317 (Wanaka) a missed ridge found, 24
+    to 30; #4747685 (Gorge Road) kept its reading. A seeded random 24 of
+    the 324, live beside section: `data/review/steep_4dec/sample_24.jpg`.
+    The agent's calls before review: section better on 8, live on 3, the
+    same on 13 (`data/review/steep_4dec/pairs.json`).
+  - *Blind review sent.* https://claude.ai/artifact/BsgtUAY7J8SoivT6d52h8s
+    (key `data/blind_check/answer_key_steep_4dec.json`). Nothing is built
+    into a region or published until it is answered.
+  - *Not covered.* Steep roofs that are not one prism: L-shaped and
+    multi-wing roofs (#5371144, next door to Stanley Street: best direction
+    explains 53%; #4741366 Kelvin Heights 79%). Next: read each wing's own
+    section. A roof with a small hip or front gable can pass as a prism and
+    lose it (#3491169 Island Bay in the sample).
 - **Rate a roof: a public review page (4 Dec 2026).** Live at
   https://rewiring-nz.github.io/nz-solar-potential/rate_roofs.html
   (`rate_roofs.html` on `main`, built by `tools/rate_game.py`). A reader

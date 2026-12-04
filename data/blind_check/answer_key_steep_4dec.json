@@ -1,0 +1,170 @@
+[
+ {
+  "key": "r01",
+  "id": 4720225,
+  "a": "section",
+  "b": "live",
+  "mine": "same"
+ },
+ {
+  "key": "r02",
+  "id": 4720050,
+  "a": "live",
+  "b": "section",
+  "mine": "section"
+ },
+ {
+  "key": "r03",
+  "id": 4744437,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r04",
+  "id": 3491169,
+  "a": "section",
+  "b": "live",
+  "mine": "live"
+ },
+ {
+  "key": "r05",
+  "id": 3527628,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r06",
+  "id": 3490621,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r07",
+  "id": 4738204,
+  "a": "section",
+  "b": "live",
+  "mine": "section"
+ },
+ {
+  "key": "r08",
+  "id": 2102451,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r09",
+  "id": 2098633,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r10",
+  "id": 2101450,
+  "a": "live",
+  "b": "section",
+  "mine": "section"
+ },
+ {
+  "key": "r11",
+  "id": 5371068,
+  "a": "section",
+  "b": "live",
+  "mine": "section"
+ },
+ {
+  "key": "r12",
+  "id": 4730430,
+  "a": "section",
+  "b": "live",
+  "mine": "live"
+ },
+ {
+  "key": "r13",
+  "id": 4746982,
+  "a": "section",
+  "b": "live",
+  "mine": "same"
+ },
+ {
+  "key": "r14",
+  "id": 4725277,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r15",
+  "id": 4725170,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r16",
+  "id": 4747201,
+  "a": "section",
+  "b": "live",
+  "mine": "same"
+ },
+ {
+  "key": "r17",
+  "id": 4741463,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r18",
+  "id": 4743400,
+  "a": "live",
+  "b": "section",
+  "mine": "same"
+ },
+ {
+  "key": "r19",
+  "id": 4724055,
+  "a": "live",
+  "b": "section",
+  "mine": "section"
+ },
+ {
+  "key": "r20",
+  "id": 5374106,
+  "a": "live",
+  "b": "section",
+  "mine": "section"
+ },
+ {
+  "key": "r21",
+  "id": 4723837,
+  "a": "section",
+  "b": "live",
+  "mine": "same"
+ },
+ {
+  "key": "r22",
+  "id": 4747921,
+  "a": "section",
+  "b": "live",
+  "mine": "live"
+ },
+ {
+  "key": "r23",
+  "id": 4737822,
+  "a": "live",
+  "b": "section",
+  "mine": "section"
+ },
+ {
+  "key": "r24",
+  "id": 4732075,
+  "a": "section",
+  "b": "live",
+  "mine": "section"
+ }
+]
