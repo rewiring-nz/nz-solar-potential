@@ -69,10 +69,24 @@ const LowSolar = (() => {
           month[i] = dt.getUTCMonth(); year[i] = dt.getUTCFullYear();
         }
         const qmap = (ix.qmaps || []).find(q => (q.cells || []).includes(c.name)) || null;
-        return { name: c.name, lat: c.lat, lon: c.lon, t0, mj, month, year, qmap };
+        return { name: c.name, lat: c.lat, lon: c.lon, t0, mj, month, year, qmap, fog: fogMask(ix, c.name, qmap, t0) };
       }).catch(() => null).then(d => { if (!d) delete cells[c.name]; return d; });
     }
     return cells[c.name];
+  }
+
+  // MODIS FOG (index.json "fog", tools/research/fog_modis/fog_qmap.py): a bit
+  // per day from fog.start, set where NASA MODIS saw a warm, smooth cloud top
+  // over half the cell's valley floor on both passes. ERA5 misses that basin
+  // fog: at Cromwell's pyranometer it gives 10% dark winter days against 23%,
+  // and 20% with the mask. A cell under a station map takes no fog.
+  function fogMask(ix, name, qmap, t0) {
+    const f = ix.fog;
+    if (!f || !f.cells || !f.cells[name] || (qmap && !qmap.fog_cell)) return null;
+    const bin = atob(f.cells[name]), bits = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bits[i] = bin.charCodeAt(i);
+    const s = Date.UTC(+f.start.slice(0, 4), +f.start.slice(5, 7) - 1, +f.start.slice(8, 10));
+    return { from: Math.round((s - t0) / 86400000), n: f.days, cap: f.cap, bits };
   }
 
   // piecewise-linear lookup, held at the bottom end, slope 1 past the top
@@ -140,16 +154,21 @@ const LowSolar = (() => {
     for (let i = 0; i < n; i++) if (!Number.isNaN(cell.mj[i])) { fill[cell.month[i]] += cell.mj[i]; fillN[cell.month[i]]++; }
     const monthMean = Array.from(fill, (s, m) => s / Math.max(fillN[m], 1));
     const qm = cell.qmap && cell.qmap.months && cell.qmap.months.length === 12 ? cell.qmap.months : null;
+    const fog = cell.fog || null;
     for (let i = 0; i < n; i++) {
       const m = cell.month[i];
       let v = Number.isNaN(cell.mj[i]) ? monthMean[m] : cell.mj[i];
+      const k = fog ? i - fog.from : -1;
+      const inFog = fog != null && k >= 0 && k < fog.n;
       // THE STATION'S DARK DAYS (tools/station_qmap.py): the day's share of
       // its month's average moved from its place in ERA5's distribution to
       // the same place in Queenstown Airport's
       // (and at the station's brightness, which only sets the day's clearness)
-      if (qm) v = monthMean[m] * (qm[m].level || 1) * interp(v / monthMean[m], qm[m].era5, qm[m].station);
+      // a fog qmap stands in for the mask only on days the mask does not cover
+      if (qm && !inFog) v = monthMean[m] * (qm[m].level || 1) * interp(v / monthMean[m], qm[m].era5, qm[m].station);
       const doy = Math.floor((cell.t0 + i * 86400000 - Date.UTC(cell.year[i], 0, 1)) / 86400000) + 1;
       const x = h0(lat, doy);
+      if (inFog && (fog.bits[k >> 3] >> (k & 7)) & 1) v = Math.min(v, fog.cap * x.h);
       const kt = x.h > 0 ? Math.min(v / x.h, 0.9) : 0;
       const kd = Math.max(0, Math.min(1, diffuseFraction(kt, x.ws)));
       dif[i] = v * kd; beam[i] = v - dif[i];
@@ -494,7 +513,9 @@ const LowSolar = (() => {
         `<details class="clb-info"><summary>How this is worked out</summary>` +
           `<p>Daily sunlight for every day from ${r.y0} to ${r.y1} comes from the ERA5 reanalysis (Copernicus Climate Change Service, via Open-Meteo, CC BY 4.0) for the ~25 km grid cell at ${cell.lat}, ${cell.lon}. Each day is split into direct sun and grey-sky light by how clear it was. Each part is scaled to this roof's own average day in that month, split the same way. That average comes from the roof's tilt, direction, panels and shading from hills, trees and buildings. A tilted roof gains from direct sun, not from cloud, so a dull day is dull on every roof.</p>` +
           `<p>A low-solar day makes under ${pct}% of the roof's average day across the whole year. Winter's average day is well under the year's, so these are mostly dark winter days. A run is low-solar days in a row. The once-a-decade run is the length only one year in ten beats. The common run is the middle year's longest.</p>` +
-          (cell.qmap
+          (cell.fog
+            ? `<p>Inland valleys fill with fog on still winter days, and ERA5 misses it. On days NASA's MODIS satellites saw fog over this cell's valley floor (from ${cell.fog.from >= 0 ? new Date(cell.t0 + cell.fog.from * 86400000).getUTCFullYear() : r.y0}), the day's clearness is capped at a fifth of a cloudless day's. For earlier years the same correction is applied as a spread of days. Checked at the Cromwell, Wānaka and Queenstown pyranometers (May&ndash;July 2016&ndash;2025), it doubles ERA5's count of dark winter days towards the sensors' and lengthens its dark runs. Fog under frontal cloud is not seen, so real runs can still be longer. MODIS imagery courtesy of NASA EOSDIS GIBS.</p>`
+            : cell.qmap
             ? `<p>Checked against Queenstown Airport's pyranometer (Earth Sciences NZ / NIWA, daily, 1991&ndash;2026): ERA5 follows it day by day (correlation 0.92) but smooths out the darkest days. The station records very dark winter days five times as often. So each day's sunlight, as a share of its month's average, is mapped onto the station's spread of days. This keeps ERA5's 86 years of weather with the station's dark days. Over the years both cover, the runs match the station's own to within a day.</p>`
             : `<p>Checked against NASA's satellite record (POWER, 1984&ndash;2024): the same average sunlight and a day-by-day correlation of 0.94. In the Wakatipu, a station record shows ERA5 smooths out the darkest days. No station correction is applied here, so real runs can be somewhat longer.</p>`) + `</details>` +
       `</div></div>`;
@@ -509,6 +530,6 @@ const LowSolar = (() => {
     });
   }
 
-  return { render, renderFull, analyse, battery, roofMonthly, monthly, dailyGen, weatherYear, getCell, h0, diffuseFraction };
+  return { render, renderFull, analyse, battery, roofMonthly, monthly, dailyGen, weatherYear, getCell, h0, diffuseFraction, fogMask };
 })();
 if (typeof module !== "undefined") module.exports = LowSolar;

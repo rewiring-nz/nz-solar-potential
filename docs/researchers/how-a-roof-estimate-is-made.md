@@ -330,9 +330,9 @@ How many days in a row a roof makes little power, and the battery a home would n
 
 ### Low-solar runs
 
-ERA5 daily sunlight, 1940–2025 (Copernicus, via Open-Meteo, CC BY 4.0), sets the day-to-day pattern; the roof's own seasonal output sets the level. Direct and diffuse light are scaled separately. A low day is under 20% (editable) of the roof's average day. The card shows the longest run on record, the once-a-decade run and a typical year's run. ERA5 smooths the darkest days, so in the Wakatipu each day is mapped onto the Queenstown Aero station record.
+ERA5 daily sunlight, 1940–2025 (Copernicus, via Open-Meteo, CC BY 4.0), sets the day-to-day pattern; the roof's own seasonal output sets the level. Direct and diffuse light are scaled separately. A low day is under 20% (editable) of the roof's average day. The card shows the longest run on record, the once-a-decade run and a typical year's run. ERA5 smooths the darkest days, so in the Wakatipu each day is mapped onto the Queenstown Aero station record. ERA5 also misses inland-basin fog. Where `climate/era5/index.json` carries a MODIS fog mask for a cell with no station map, a day NASA MODIS saw fog over the cell's valley floor (July 2002 on) has its clearness capped at 0.20; earlier years take the same correction as a quantile map. At Cromwell's pyranometer this takes ERA5's dark winter days from 10% to 20% (sensor 23%).
 
-**Source:** `low_solar.js · tools/pack_era5_daily.py · tools/station_qmap.py`
+**Source:** `low_solar.js · tools/pack_era5_daily.py · tools/station_qmap.py · tools/research/fog_modis/fog_qmap.py`
 
 ### Battery for a home
 
