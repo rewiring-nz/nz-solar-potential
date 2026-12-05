@@ -122,7 +122,8 @@
   // says (the view before this rule); "lidar" draws the survey everywhere.
   let ROOF_MODE = (/[?&]SOLAR_3D_ROOF=(faces|lidar|auto)\b/.exec(location.search) || [])[1] || "auto";
   // HOW A PANEL IS DRAWN (switch: ?SOLAR_PANEL_LOOK=real|flat, SITE.panelLook,
-  // or Buildings3D.setPanelLook). "flat": one shaded colour per panel. "real":
+  // or Buildings3D.setPanelLook). "flat": one shaded colour per panel. "real",
+  // the default:
   // the panel surface is drawn by the fragment shader from each panel's own
   // (u, v) frame: a 6 x 20 grid of half-cut cells split across the middle,
   // faint busbars, a 35 mm aluminium frame, and the glass's sky reflection and
@@ -132,7 +133,7 @@
   // so far views do not shimmer. The panel's own colour (navy, or its
   // economics band) is the cell colour, so every colour mode still reads.
   let PANEL_LOOK = (/[?&]SOLAR_PANEL_LOOK=(real|flat)\b/.exec(location.search) || [])[1]
-    || (window.SITE && window.SITE.panelLook) || "flat";
+    || (window.SITE && window.SITE.panelLook) || "real";
   // FIT_TOL_M is half the weld's step limit (WELD_STEP_M, 0.6 m): two faces
   // that each lie within it of one surveyed surface meet within the limit, so
   // faces that pass are welded into one skin where the survey shows no step.
@@ -164,6 +165,9 @@
     panel: hex("#0d2c5e"),
     panelLine: hex("#8fb4e3"),
     panelFrame: [0.72, 0.74, 0.77],
+    // the "real" look's cells: near-black with a blue cast, as monocrystalline
+    // modules read from the street (the flat look keeps the 2D map's navy)
+    panelReal: hex("#16213a"),
     select: hex("#ffd166"),
     selectLine: hex("#f5a300"),
   };
@@ -1345,7 +1349,7 @@
         if (b) return hex(b.colour);
       }
     } catch (e) { /* economics not ready */ }
-    return C.panel;
+    return PANEL_LOOK === "real" ? C.panelReal : C.panel;
   }
   function viewState() {
     const v = {};
@@ -2239,7 +2243,7 @@ void main() {
       R.mat.panels = m === "real" ? R.mat.panelsReal : R.mat.panelsFlat;
       R.mat.panelLines.color.setRGB(...(m === "real" ? C.panelFrame : C.panelLine));
       for (const b of R.batches) b.panels.material = R.mat.panels;
-      S.map.triggerRepaint();
+      mergePanels();
       return PANEL_LOOK;
     },
     get panelLook() { return PANEL_LOOK; },
