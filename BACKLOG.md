@@ -526,7 +526,7 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 ## Roof lines
 
 - **One row of panels where two fit: the reader was reading without each
-  roof's photo shift (5 Dec 2026, open: the fix helps the reported roofs and drops faces on others; not shipped).** Reported
+  roof's photo shift (5 Dec 2026, open: the fix helps the reported roofs and drops faces on others; three rules since, candidate building; not shipped).** Reported
   on four Cashmere roofs (cases #2029283 9 Karitane Drive, #2085445 58
   Rossmore Terrace, #5139741 49 Holliss Avenue, #2132247 37 Holliss Avenue).
   - *Cause.* The reader traces on the map's photo with the returns laid over
@@ -610,10 +610,45 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     wall, an edge drop is kept clear, 58 panels to 28). The share of each
     face's returns on its plane was tried as the measure first and picked
     the wrong reading on #2006321 (0.84 with, 0.81 without).
-  - *Next.* When the re-read without the switch ends: sync the VM, build
-    Cashmere from the per-roof pick with both rules (`cash_hybrid`), then a
-    control from the plain re-read (`cash_reread_off`), and compare each
-    with v99 roof by roof.
+  - *Both rules over the region (`cash_hybrid`), with a control read again
+    and built with neither (`cash_reread_off`), 5 Dec.* Against v99, over
+    3,632 buildings:
+
+    | build | panels | roofs under 0.9 confidence | more panels | fewer | lost 5+ | gained 5+ |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | v99 | 112,931 | 1,045 | | | | |
+    | control (no switch) | 113,071 | 1,062 | 395 | 403 | 138 | 147 |
+    | lean on every roof | 118,250 | 680 | 1,570 | 1,117 | 437 | 821 |
+    | both rules | 118,051 | 739 | 1,343 | 902 | 336 | 726 |
+
+    The four reported roofs keep their gain (74, 40, 32, 19); #2104218 71
+    to 81, #2006321 back at 57, #2132565 54 against 71. The lean was kept
+    on 2,395 roofs and set aside on 839. A panel count is not the measure
+    of a layout: of three losers built alone both ways, #2086261 and
+    #1976302 lose panels with faces that lie on planes better (0.81 to
+    0.97, 0.47 to 0.68), and only #2101366 is a wrong lean. Roofs losing 5
+    or more are 9 to 18% of every band of plane agreement, return density
+    and bare area: the count does not find the wrong ones.
+  - *The control differs from v99 on 798 roofs with no switch set.* The
+    reader is not the cause: 40 roofs read twice, and against the
+    afternoon's reading, are identical file for file. Open: what else
+    differs between the v99 Cashmere build and a build of the same
+    readings now (the readings v99 was built from were overwritten by the
+    candidate run and cannot be compared).
+  - *Third rule (5 Dec): the lean's faces must lie on planes no less
+    well.* #2101366 passed the returns test by 8 returns of 245 with a
+    lean 0.57 m off; its faces fell from 65% on plane to 44% and the build
+    left both north faces bare (46 panels to 23). `lean_holds` now reads
+    each roof both ways and keeps the lean only where its reading holds at
+    least as many returns inside its edge and its faces' on-plane share is
+    no more than 0.02 lower: 211 of the 2,395 fail it, leaving 2,189 with
+    the lean. The lean's own faces laid at both positions do not stand in
+    for the second reading (129 of the 339 roofs whose planes got worse),
+    so the reading time doubles for roofs with a lean. Building as
+    `cash_hybrid2` (`~/hy3.sh`, log `~/hy3.log`).
+  - *Next.* Compare `cash_hybrid2` with v99 and the control; render the
+    reported roofs and a seeded sample of homes that includes losers; send
+    the case sheets; then a blind review against v99, which is what decides.
   - *37 Holliss Avenue's north face (#2132247): marginal, not the shift.*
     Read 4.25 m deep along the slope at its deepest; two upright rows need
     4.12 m (two panels of 1.961 m and the 0.1 m setbacks) across the whole
