@@ -583,9 +583,26 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     build would otherwise take the switch-on readings unasked.
     `reader_build.sh` overwrites the readings in place and
     `keep_regions.sh` does not keep them: a test read needs its own copy.
-  - *Next.* Three losers first (#2132565, #2104218, #2006321): why a slab
-    goes unread with the shift, and whether the shift should be per face
-    height or the read should fall back to no shift when it loses a face.
+  - *Why a section goes bare (5 Dec).* The reader returns the same number
+    of faces with and without the switch; the build drops one. A read face
+    whose returns are under 45% on one plane is kept bare unless the returns
+    cut it cleanly (`roof_partition._clean_cut`). #2132565: the east face
+    read with the switch is 57 m2 against 49, sits 1.5 m further north and
+    takes in returns from another level (388 returns against 190, on-plane
+    share 0.17 against 0.94). #2104218: one read face lies over two slabs
+    either way (0.13); without the switch the returns cut it in two, with
+    it the cut returns one part and the face goes bare, so that loss is the
+    cut being unstable, not the shift.
+  - *Being tried: keep, per roof, the reading the returns back better.*
+    Score = each face's area times the share of its returns on its plane,
+    over the faces' area (scratch `~/score.py` on the VM). On the six: 
+    #2132565 0.97 without, 0.84 with; #1976302 0.47 without, 0.68 with; the
+    rest within 0.03. Queued on the VM (`~/hy_chain.sh`, log
+    `~/hy_chain.log`): score every roof, then two builds, a control from
+    the readings made again without the switch (`cash_reread_off`: what a
+    plain re-read alone changes against v99) and the per-roof pick
+    (`cash_hybrid`); the VM ends at the v99 state. Nothing in the repo
+    implements the pick yet.
   - *Open.* 37 Holliss Avenue's north face; the share of Cashmere roofs
     carrying the placement warning (36% in v98) before and after; the same
     read for Hillcrest, Somerfield and Island Bay; Wanaka and Hawea, where
