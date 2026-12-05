@@ -43,7 +43,8 @@ def _catalog_props(region: str) -> dict | None:
             "major_name": row.get("town"), "territorial_authority": ", ".join(councils)}
 
 
-def _size(region: str, unavailable_exports: set[str] | None = None) -> dict:
+def _size(region: str, unavailable_exports: set[str] | None = None,
+          include_footprints: bool = False) -> dict:
     from src import localities as L
     key = os.environ.get("LINZ_API_KEY", "")
     props = _catalog_props(region)
@@ -71,9 +72,11 @@ def _size(region: str, unavailable_exports: set[str] | None = None) -> dict:
     if not n:
         raise LookupError(f"{props.get('name')} has no building outlines; choose another area")
     bbox = L.outlines_bbox_wgs84(outlines)
-    from src.acquisition_geometry import footprints_by_role
-    return {"buildings": n, "bbox": bbox, "bbox_km2": round(L.bbox_km2(bbox), 3),
-            "acquisition_footprints_by_role": footprints_by_role(outlines)}
+    result = {"buildings": n, "bbox": bbox, "bbox_km2": round(L.bbox_km2(bbox), 3)}
+    if include_footprints:
+        from src.acquisition_geometry import footprints_by_role
+        result["acquisition_footprints_by_role"] = footprints_by_role(outlines)
+    return result
 
 
 def _sizes(request: dict) -> dict:
@@ -386,7 +389,7 @@ def _raster_plan(request: dict) -> dict:
         directory = data / "regions" / region
         if (is_locality_id(region) and not ((directory / "locality.json").is_file()
                 and (directory / "building_outlines.geojson").is_file())):
-            row["planning_footprints"] = _size(region, unavailable_exports)["acquisition_footprints_by_role"]
+            row["planning_footprints"] = _size(region, unavailable_exports, True)["acquisition_footprints_by_role"]
     imagery_selections = []
     if request.get("native_imagery") is True and request["include_imagery"]:
         imagery_selections = _select_native_imagery(request, rows, mappings, get_json)

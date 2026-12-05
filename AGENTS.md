@@ -202,6 +202,13 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   acquisition timings are per-run in `data/pipeline_runs/` (outline preparation
   is recorded under the selection area). See
   [web pipeline guide](docs/data-maintainers/web-pipeline.md#use-it).
+- The Local **Build** action queues whole areas immediately with defaults,
+  skipping areas already queued or running in either lane and locally staged
+  areas in progress. Each job plans sources and checks disk at launch; a
+  planning failure is isolated, and warnings are shown in job details.
+  Cancellation during a metadata calculation takes effect after it returns.
+  Grid and explicitly reviewed builds still use the planner
+  (`tools/pipeline_webui/jobs.py`, `tools/pipeline_webui/server.py`).
 - Local pipeline execution uses `src/local_queue.py` and
   `tools/pipeline_queue.py`: loopback coordinator, JSON state and one worker
   process by default (`--workers` changes the pool size). Different regions in
@@ -487,6 +494,10 @@ figure for the same thing. Code enforces this:
   The worker reuses one council GeoPackage and process for the batch, creating
   the council export once when missing before falling back to locality WFS;
   exact outline bounds are retained for raster planning.
+- For an unprepared locality, the web raster planner calculates role-specific
+  footprints from the selected outlines before planning rather than using the
+  area bbox (`tools/pipeline_webui/geo_worker.py`). The fetcher still compares
+  the approved footprints against the prepared inputs and refuses drift.
 - A region id is its path under `data/regions/` and `data/out/`
   (`src/region_ids.py`): a LINZ NZ Suburbs and Localities area
   `<council>/<town>/<suburb>` (layer `config.LINZ_SUBURBS_LOCALITIES_LAYER`,

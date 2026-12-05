@@ -530,6 +530,33 @@ def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
             server.shutdown()
             server.server_close()
 
+
+def test_default_local_jobs_queue_before_planning_and_require_no_cloud_approval():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        server, c = _serve(Path(tmp))
+        planning, release = threading.Event(), threading.Event()
+        def planner(region):
+            planning.set()
+            release.wait(10)
+            return {"status": "error", "error": "fixture planning failure"}
+        server.app.jobs.default_planner = planner
+        try:
+            assert c.request("POST", "/api/jobs/defaults", {"regions": ["pilot"]}, token=None)[0] == 403
+            assert c.request("POST", "/api/jobs/defaults",
+                             {"regions": ["pilot"], "target": "developer"})[0] == 400
+            code, result = c.request("POST", "/api/jobs/defaults", {"regions": ["pilot", "other"]})
+            assert code == 202 and len(result["job_ids"]) == 2, result
+            assert planning.wait(10)
+            code, duplicate = c.request("POST", "/api/jobs/defaults", {"regions": ["pilot", "other"]})
+            assert code == 202 and duplicate["job_ids"] == []
+            assert duplicate["skipped"] == ["pilot", "other"]
+            assert c.request("POST", f"/api/jobs/{result['job_ids'][1]}/cancel", {})[0] == 202
+        finally:
+            release.set()
+            server.app.jobs.wait(10)
+            server.shutdown()
+            server.server_close()
+
 def test_staging_task_history_keeps_active_and_orders_by_finish_time():
     from tools.pipeline_webui.artifacts import Artifacts
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -558,5 +585,6 @@ if __name__ == "__main__":
     test_staging_web_workflow()
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
     test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
+    test_default_local_jobs_queue_before_planning_and_require_no_cloud_approval()
     test_staging_task_history_keeps_active_and_orders_by_finish_time()
     print("pipeline web server tests passed")

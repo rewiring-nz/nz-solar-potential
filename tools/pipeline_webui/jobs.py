@@ -43,7 +43,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from src.region_ids import file_slug, list_regions
+from src.region_ids import file_slug, is_grid_selection_id, list_regions, validate
 from src.raster_plan_handoff import plan_digest, plan_for_regions
 from tools.pipeline_webui.cloud import parse_cloud_line
 from tools.pipeline_webui.estimate import referee_note
@@ -715,9 +715,15 @@ class JobManager:
 
     def _plan_default(self, lane: Lane, job: dict) -> bool:
         self._begin(job)
-        job["waiting"] = "Planning datasets and checking disk"
-        self._save(job)
         try:
+            with (self._job_dir(job["job_id"]) / "stdout.log").open("a", encoding="utf-8") as log:
+                if not self._wait_for_region(lane, job, job["regions"][0], log):
+                    job["status"] = "cancelled"
+                    job["runs"][0]["status"] = "cancelled"
+                    self._finish(job)
+                    return False
+            job["waiting"] = "Planning datasets and checking disk"
+            self._save(job)
             estimate = self.default_planner(job["regions"][0])
             if lane.cancel_requested:
                 job["status"] = "cancelled"
@@ -726,6 +732,9 @@ class JobManager:
                 return False
             if estimate.get("status") != "ready":
                 raise JobError(estimate.get("error") or "Dataset planning failed")
+            job["planning_warnings"] = list(estimate.get("warnings") or [])
+            for row in estimate.get("regions") or []:
+                job["planning_warnings"].extend(row.get("warnings") or [])
             if estimate.get("blockers"):
                 raise JobError("; ".join(estimate["blockers"]))
             planned = self._prepare_job(estimate, False, False)
@@ -739,7 +748,8 @@ class JobManager:
         except Exception as exc:
             job["status"] = "cancelled" if lane.cancel_requested else "failed"
             job["runs"][0]["status"] = job["status"]
-            job["error"] = f"Dataset planning failed ({type(exc).__name__}): {exc}"
+            detail = str(exc) if isinstance(exc, JobError) else type(exc).__name__
+            job["error"] = f"Dataset planning failed: {detail}"
             self._finish(job)
             return False
 

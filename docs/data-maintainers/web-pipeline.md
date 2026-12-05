@@ -133,10 +133,14 @@ stays open until you close it.
 - **Plan datasets…** opens the real build planner for the selected areas. It resolves
   required inputs automatically, exposes only supported optional choices, and shows
   per-area estimates before submission.
-- **Build** uses the recommended source choices, estimates the selected areas, and
-  queues all startable local work without another confirmation. Cloud targets still
-  require explicit acknowledgement of the displayed cost; blocked or failed estimates
-  remain open for review.
+- **Build** queues each selected whole local area immediately with recommended
+  defaults. Each job plans its datasets and checks disk when it reaches the
+  front of the local lane; source and coverage warnings appear in job details.
+  Areas already queued or running in either lane, or being staged locally, are
+  skipped and listed. Planning failure affects only that job. Use **Plan
+  datasets…** to review or change options before queueing. Grid cells retain
+  the build planner. Cloud targets still require explicit acknowledgement of
+  the displayed cost.
 - **Push to staging** (Local only) copies each selected region's built
   output into a frozen, checksummed [staged copy](#config-page). A region can
   be staged when it is built, its latest local build succeeded and no queued
@@ -232,9 +236,10 @@ determined, the estimate fails rather than starting an under-reserved transfer.
 The advertised size is rechecked when the source metadata is due for refresh;
 a change requires a new estimate. Other mapped sources may still use the
 unknown-asset allowance. These assumptions can underestimate other
-inputs, peak usage or files on other filesystems. The panel displays the
-allocations and cache budget before submission; the cooperative reservation
-checks available space again at launch, but does not allocate or cap it.
+inputs, peak usage or files on other filesystems. **Plan datasets…** displays
+allocations and cache budget before submission; default Build plans at launch.
+The cooperative reservation checks available space at launch, but does not
+allocate or cap it.
 
 Multiple automatically estimated mapped areas can be queued together or added
 to a busy local queue. The local build card lets the user select concurrent
@@ -327,7 +332,7 @@ For Developer and Published the estimate also shows the Google Cloud
 cost (see [Cloud builds](#cloud-builds)). Cloud totals sum the separate jobs'
 VM/startup/storage allowances rather than assuming a single combined run.
 The queue button is enabled after checking the cost-acknowledgment box.
-Local builds queue directly from **Add to queue**. Paid options, such as the
+Reviewed local plans queue directly from **Add to queue**. Paid options, such as the
 AI referee, start unticked every time the dialog opens, whatever was chosen
 before; the estimate shows their upper cost when ticked.
 
@@ -412,7 +417,9 @@ The **Tasks** and **History** panels sit over the map.
   its areas, a short summary (*42% · 25 min left*, *Queued #2 · ≈ 12 min*),
   download size, status and **Remove**/**Cancel** — and clicking the line expands it,
   like a region row. Expanded jobs also show approved building, download and disk
-  estimates. Expanded jobs stay open across refreshes. Expanded
+  estimates once available. Default local jobs plan at launch; cancellation
+  while planning takes effect when the current metadata calculation returns,
+  before a build starts. Expanded jobs stay open across refreshes. Expanded
   running jobs show the current stage and area, approximate progress,
   elapsed time, estimated remaining time and the age of the last log/status
   activity. Waiting jobs show their lane position, wait reason and estimated

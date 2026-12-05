@@ -121,6 +121,7 @@
   let cloudUploadSummary = null;
   let releaseState = null;
   let releaseRecords = [];
+  let defaultsQueueing = false;
   let readiness = null;
   $("readiness-refresh").addEventListener("click", async () => {
     $("readiness-refresh").disabled = true;
@@ -442,7 +443,7 @@
     $("act-stage").disabled = !writable || target !== "local" || artifactBusy || cloudRunning || pushing ||
       !stageable.length || stageable.length > 100;
     if (stageable.length > 100) $("act-stage").title = "Push no more than 100 areas per local staging batch.";
-    $("act-build").disabled = !writable || !selectedLeaves().length || artifactBusy || cloudRunning;
+    $("act-build").disabled = !writable || !selectedLeaves().length || artifactBusy || cloudRunning || defaultsQueueing;
     $("staging-list").querySelectorAll("[data-verify-staged]").forEach((button) => {
       button.disabled = !writable || artifactBusy || cloudRunning;
     });
@@ -1365,10 +1366,12 @@
       const list = $("sel-sum").querySelector("details");
       if (list) list.open = selListOpen;
     }
-    $("act-build").disabled = !writable || !leaves.length || !!active.length;
-    $("act-build").title = active.length
+    const defaultLocal = target === "local" && leaves.every((leaf) => leaf.kind !== "cell");
+    $("act-build").disabled = !writable || !leaves.length || defaultsQueueing || (!defaultLocal && !!active.length);
+    $("act-build").title = active.length && !defaultLocal
       ? `${fmtInt(active.length)} selected area(s) are already queued or running; remove them from the selection or cancel their job(s).`
-      : "Build the selected areas.";
+      : defaultLocal ? "Queue selected areas with defaults; existing work is skipped."
+        : "Build the selected areas.";
     $("act-data-plan").disabled = !writable || !leaves.length;
     $("act-stage").disabled = !writable || !stageable.length || stageBatchTooLarge || target !== "local" || pushing || artifactBusy || cloudRunning;
     $("act-stage").title = stageBatchTooLarge ? "Push no more than 100 areas per local staging batch."
@@ -1387,7 +1390,37 @@
   });
   $("act-clear").addEventListener("click", () => { selected.clear(); render(); });
   $("act-data-plan").addEventListener("click", () => openBuild([...selected], { plan: true }));
-  $("act-build").addEventListener("click", () => openBuild([...selected], { autoQueue: true }));
+  $("act-build").addEventListener("click", async () => {
+    const leaves = selectedLeaves();
+    if (target !== "local" || leaves.some((leaf) => leaf.kind === "cell")) {
+      openBuild([...selected], { autoQueue: true });
+      return;
+    }
+    if (!writable || !leaves.length || defaultsQueueing) return;
+    defaultsQueueing = true;
+    $("act-build").disabled = true;
+    let queued = 0;
+    const skipped = [], errors = [];
+    for (let i = 0; i < leaves.length; i += 100) {
+      try {
+        const result = await api("jobs/defaults", {method: "POST",
+          body: {regions: leaves.slice(i, i + 100).map((leaf) => leaf.id)}});
+        queued += result.job_ids.length;
+        skipped.push(...result.skipped);
+        leaves.slice(i, i + 100).forEach((leaf) => selected.delete(leaf.id));
+      } catch (error) {
+        errors.push(error.message);
+      }
+    }
+    defaultsQueueing = false;
+    $("act-notes").textContent = `Queued ${queued} job(s).` +
+      (skipped.length ? ` Already building or being staged: ${skipped.join(", ")}.` : "") +
+      (errors.length ? ` Could not queue ${errors.length} batch(es): ${errors.join("; ")}.` : "");
+    if (queued) $("stage-queue").open = true;
+    render();
+    loadQueue();
+    loadStatus();
+  });
   $("act-cancel").addEventListener("click", async () => {
     const jobs = new Map();
     selectedLeaves().forEach((l) => activeJobsFor(l.id).forEach((j) => jobs.set(j.job_id, j)));
@@ -1997,6 +2030,7 @@
       <table>${runs}</table>
       ${fc.status && fc.status !== "not needed" ? `<div class="muted">Map combine: ${esc(fc.status)}</div>` : ""}
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
+      ${(job.planning_warnings || []).map((warning) => `<div class="warn">${esc(warning)}</div>`).join("")}
       ${running && writable ? `<button class="small" id="cancel-btn">${job.status === "queued" ? "Remove from queue" : "Cancel"}</button>` : ""}
       ${job.preview_url ? `<p><a href="${esc(job.preview_url)}" target="_blank" rel="noopener">Open the developer preview</a></p>` : ""}
       ${job.status === "succeeded" && (job.target || "local") === "local" ? `<p><a href="/preview.html" target="_blank" rel="noopener">Open the map preview</a></p>` : ""}`;

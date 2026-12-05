@@ -1,5 +1,13 @@
 # Backlog
 
+Local Build now queues whole areas immediately with defaults, plans each at
+launch and skips already-running, queued or staging work. Planning failures
+affect only their own jobs; cancellation during metadata work waits for that
+calculation to return. Unprepared localities now plan from outline-derived
+footprints rather than the area bbox, addressing the Waltham first-run mismatch;
+fetch-time footprint validation remains in place. Offline queue and planning
+regressions cover these paths; a fresh real Waltham build has not been run.
+
 Build data now has a read-only production baseline readiness check against the
 checkout's configured production region list and local artifacts. It flags
 unverified, missing and queued/building areas and can select missing tree

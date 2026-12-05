@@ -633,6 +633,38 @@ def test_web_worker_uses_shared_regional_planner():
                     raise AssertionError("raster planning failure was silently accepted")
 
 
+def test_unprepared_locality_plans_the_same_footprints_as_prepared_locality():
+    from unittest.mock import patch
+    from src.fetch_regions import validate_approved_plan
+    from src.raster_source_selection import survey_requests
+    from tools.pipeline_webui import geo_worker
+    region = "christchurch-city/christchurch/waltham"
+    bbox = [172.64, -43.56, 172.67, -43.53]
+    footprints = {
+        "dsm": [[172.641, -43.559, 172.669, -43.531]],
+        "imagery": [[172.642, -43.558, 172.65, -43.54], [172.655, -43.55, 172.668, -43.532]],
+        "reference_imagery": [[172.642, -43.558, 172.65, -43.54]],
+        "pointcloud": [[172.642, -43.558, 172.65, -43.54]],
+    }
+    row = {"region": region, "bbox": bbox, "survey": "fixture", "elevation": "lidar",
+           "source_layers": {"dsm_layer": 101, "imagery_layer": 202}}
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        request = {"data": tmp, "regions": [row], "include_imagery": False}
+        with patch.object(geo_worker, "_size", return_value={"acquisition_footprints_by_role": footprints}):
+            before = geo_worker._raster_plan(request)
+        directory = Path(tmp) / "regions" / region
+        directory.mkdir(parents=True)
+        (directory / "locality.json").write_text(json.dumps({"acquisition_footprints_by_role": footprints}))
+        (directory / "building_outlines.geojson").write_text("{}")
+        after = geo_worker._raster_plan(request)
+        assert before["regions"][0]["footprints_by_role_wgs84"] == footprints
+        assert before["regions"][0]["footprints_by_role_wgs84"] == after["regions"][0]["footprints_by_role_wgs84"]
+        selected = survey_requests(region, footprints, {"name": "fixture", "elevation": "lidar",
+                                                          "dsm_layer": 101, "imagery_layer": 202},
+                                   mappings=[], include_imagery=False)
+        validate_approved_plan(before, region, footprints, selected)
+
+
 def test_local_estimate_displays_optional_cache_inventory_without_changing_plan():
     from unittest.mock import patch
 
@@ -1173,6 +1205,7 @@ if __name__ == "__main__":
                  test_local_estimate_plans_batch_with_fetch_footprints_and_source_fallbacks,
                  test_local_estimate_handles_synthetic_excluded_and_legacy_sources,
                  test_web_worker_uses_shared_regional_planner,
+                 test_unprepared_locality_plans_the_same_footprints_as_prepared_locality,
                  test_local_estimate_displays_optional_cache_inventory_without_changing_plan,
                  test_mapped_batch_estimate_is_unique_inspected_and_blocked_from_execution,
                  test_web_default_plans_national_tiles_and_evaluates_unverified_mosaic,

@@ -113,6 +113,10 @@ class App:
         self.jobs = jobs or JobManager(self.data, self.root, python,
                                        cloud_builder=C.cloud_command,
                                        cloud_env=lambda: C.cloud_env(self.cloud))
+        def plan_default(region: str) -> dict:
+            identifier = self.estimates.start([region], "local", background=False)
+            return self.estimates.get(identifier)
+        self.jobs.default_planner = plan_default
         self.git = git_short(self.root)
         cloud_config = self.cloud.config()
         cloud_staging = CS.CloudStaging(
@@ -417,6 +421,28 @@ class WebHandler(RangeHandler):
                          "preview_bucket": cfg["preview_bucket"],
                          "busy_with": app.jobs.active_jobs().get("cloud")}
         if head == "jobs":
+            if parts == ["jobs", "defaults"] and method == "POST":
+                if set(body) != {"regions"}:
+                    raise HttpError(400, "default local jobs accept only regions")
+                regions = body.get("regions")
+                if not isinstance(regions, list) or not regions or len(regions) > 100:
+                    raise HttpError(400, "select between one and 100 areas")
+                if len({region for region in regions if isinstance(region, str)}) != len(regions):
+                    raise HttpError(400, "area IDs must be unique text")
+                for region in regions:
+                    try:
+                        validate(region)
+                    except ValueError as exc:
+                        raise HttpError(400, str(exc)) from exc
+                with app.stage_gate:
+                    staging = app.artifacts.staging_regions()
+                    eligible = [region for region in regions
+                                if not any(covers(area, region) for area in staging)]
+                    skipped = [region for region in regions if region not in eligible]
+                    result = app.jobs.start_defaults(eligible) if eligible else {"job_ids": [], "skipped": []}
+                    result["skipped"].extend(skipped)
+                RS.invalidate()
+                return 202, result
             if len(parts) == 1 and method == "GET":
                 return 200, {"jobs": app.jobs.list(), "active_job": app.jobs.active,
                              "active_jobs": app.jobs.active_jobs()}

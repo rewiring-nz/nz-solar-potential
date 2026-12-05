@@ -7,6 +7,7 @@ import json
 import os
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 from unittest.mock import patch
@@ -117,6 +118,58 @@ def test_regions_run_in_order_failures_continue_and_combine_runs():
         assert job["progress"] == 1.0 or job["status"] == "failed"
         later = _wait(m, second)
         assert later["status"] == "succeeded" and later["started"] >= job["finished"]
+
+
+def test_default_jobs_plan_at_launch_skip_duplicates_and_remove_waiting():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        planning, release = threading.Event(), threading.Event()
+        calls = []
+
+        def planner(region):
+            calls.append(region)
+            if region == "first":
+                planning.set()
+                assert release.wait(10)
+                return {"status": "ready", "blockers": ["Insufficient disk"]}
+            return {**_estimate(region), "status": "ready", "blockers": []}
+
+        m.default_planner = planner
+        result = m.start_defaults(["first", "remove", "last"])
+        first, remove, last = result["job_ids"]
+        try:
+            assert planning.wait(10)
+            assert calls == ["first"]
+            duplicate = m.start_defaults(["first", "last", "extra"])
+            assert duplicate["skipped"] == ["first", "last"]
+            extra = duplicate["job_ids"][0]
+            assert m.cancel(remove)["status"] == "cancelled"
+        finally:
+            release.set()
+        failed = _wait(m, first)
+        assert failed["status"] == "failed" and "Insufficient disk" in failed["error"]
+        assert _wait(m, last)["status"] == "succeeded"
+        assert _wait(m, extra)["status"] == "succeeded"
+        assert calls == ["first", "last", "extra"]
+
+
+def test_cancel_during_default_planning_does_not_start_a_build():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        planning, release = threading.Event(), threading.Event()
+        def planner(region):
+            planning.set()
+            assert release.wait(10)
+            return {**_estimate(region), "status": "ready", "blockers": []}
+        m.default_planner = planner
+        job_id = m.start_defaults(["pilot"])["job_ids"][0]
+        try:
+            assert planning.wait(10)
+            m.cancel(job_id)
+        finally:
+            release.set()
+        assert _wait(m, job_id)["status"] == "cancelled"
+        assert not (m.data / "out" / "pilot").exists()
 
 
 def test_parallel_batch_uses_selected_workers_and_combines_once():
@@ -522,6 +575,8 @@ def test_queue_and_detail_share_progress_and_recent_outcomes():
 
 if __name__ == "__main__":
     for test in (test_regions_run_in_order_failures_continue_and_combine_runs,
+                 test_default_jobs_plan_at_launch_skip_duplicates_and_remove_waiting,
+                 test_cancel_during_default_planning_does_not_start_a_build,
                  test_parallel_batch_uses_selected_workers_and_combines_once,
                  test_grid_batch_final_job_combines_all_submitted_cells,
                  test_single_region_success_is_combined_by_coordinator,
