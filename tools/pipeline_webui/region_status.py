@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from src.region_ids import is_grid_selection_id
+from tools.artifact_common import ArtifactError
 from tools.pipeline_webui import region_catalog as RC
 from tools.pipeline_webui.common import DATA, read_json, web_dir
 
@@ -34,6 +35,43 @@ RUN_STATUS = {"PASS": "succeeded", "DEGRADED": "succeeded", "FAIL": "failed"}
 ACTIVE = {"queued", "running"}
 _cache: dict[str, Any] = {}
 _lock = threading.Lock()
+
+
+def release_readiness(data: Path, artifacts, jobs, remote) -> dict:
+    """Inspect local candidates for the configured production regions, without modifying them."""
+    baseline = remote.published_regions()
+    staged = artifacts.staging.current()["regions"]
+    active = []
+    for lane in jobs.queue().values():
+        active.extend(job for job in lane.get("work_items", lane.get("jobs", []))
+                      if job.get("status") in ACTIVE or job.get("status") == "pending")
+    rows = []
+    for region in baseline["regions"]:
+        busy = sorted({job.get("target", "local") for job in active
+                       for item in job.get("regions") or []
+                       if item == region or item.startswith(region + "/grid-")})
+        errors = []
+        candidates = []
+        identifier = staged.get(region)
+        if identifier:
+            try:
+                artifacts.staging.verify(identifier)
+                artifacts.releases._regional_summary(artifacts.staging.artifacts_path(identifier), region)
+                candidates.append({"source": "local staging", "staging_id": identifier})
+            except (ArtifactError, OSError, ValueError) as exc:
+                errors.append(f"Local staging: {exc}")
+        source = Path(data) / "out" / region
+        if source.is_dir() and "local" not in busy:
+            try:
+                artifacts.releases._regional_summary(source, region)
+                candidates.append({"source": "local build"})
+            except (ArtifactError, OSError, ValueError) as exc:
+                errors.append(f"Local build: {exc}")
+        rows.append({"region": region, "candidates": candidates, "building": busy,
+                     "status": "unverified" if candidates else "building" if busy else "missing",
+                     "errors": errors})
+    return {"data_base": baseline["data_base"], "data_version": baseline["data_version"],
+            "regions": rows, "scope": "configured production and local artifacts only"}
 
 
 def current_model() -> dict:

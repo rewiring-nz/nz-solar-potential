@@ -279,6 +279,11 @@ class WebHandler(RangeHandler):
         if head == "releases":
             if len(parts) == 1 and method == "GET":
                 return 200, app.artifacts.releases.list()
+            if parts == ["releases", "readiness"] and method == "GET":
+                try:
+                    return 200, RS.release_readiness(app.data, app.artifacts, app.jobs, app.remote)
+                except (OSError, ValueError) as exc:
+                    raise HttpError(503, f"Production baseline unavailable: {type(exc).__name__}") from exc
             if len(parts) == 4 and parts[1] == "incomplete" and parts[3] == "log" and method == "GET":
                 return 200, app.artifacts.releases.incomplete_log(parts[2])
             actions = {"create", "verify", "compare", "approve", "activate", "publish", "rollback", "policy", "cleanup"}

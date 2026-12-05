@@ -21,6 +21,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from test_pipeline_web_data import KEY, FakeLinz
 from test_cloud_staging import FakeGcloud
 from test_pipeline_web_jobs import _manager
+from test_local_releases import emitted
 from tools.pipeline_webui import estimate as E
 from tools.pipeline_webui import region_status as RS
 from tools.pipeline_webui.server import App, make_server, port_in_use_message
@@ -490,6 +491,45 @@ def test_cloud_submission_requires_summary_and_explicit_upload_confirmation():
             server.shutdown()
             server.server_close()
 
+
+def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        server, c = _serve(Path(tmp))
+        app = server.app
+        data = Path(tmp) / "data"
+        emitted(data, "pilot", "1")
+        staged = app.artifacts.staging.stage("pilot")
+        emitted(data, "busy", "2")
+        baseline = {"data_base": "https://storage.googleapis.com/example/v1/",
+                    "data_version": "1", "regions": ["pilot", "busy", "missing"]}
+        queue = {"local": {"work_items": [{"status": "pending", "target": "local",
+                                           "regions": ["busy"]}]},
+                 "cloud": {"work_items": []}}
+        try:
+            assert c.request("GET", "/api/releases/readiness", token=None)[0] == 403
+            with patch.object(app.remote, "published_regions", return_value=baseline), \
+                    patch.object(app.jobs, "queue", return_value=queue):
+                code, result = c.request("GET", "/api/releases/readiness")
+                assert code == 200, result
+                rows = {row["region"]: row for row in result["regions"]}
+                assert rows["pilot"]["status"] == "unverified"
+                assert rows["pilot"]["candidates"][0]["staging_id"] == staged["staging_id"]
+                assert rows["busy"]["status"] == "building" and not rows["busy"]["candidates"]
+                assert rows["missing"]["status"] == "missing"
+                (app.artifacts.staging.artifacts_path(staged["staging_id"]) / "sun.json").write_text("corrupt")
+                code, result = c.request("GET", "/api/releases/readiness")
+                assert code == 200
+                pilot = result["regions"][0]
+                assert pilot["status"] == "unverified"
+                assert pilot["candidates"] == [{"source": "local build"}]
+                assert "verification failed" in pilot["errors"][0]
+            with patch.object(app.remote, "published_regions", side_effect=ValueError("invalid")):
+                code, result = c.request("GET", "/api/releases/readiness")
+                assert code == 503 and "unavailable" in result["error"]
+        finally:
+            server.shutdown()
+            server.server_close()
+
 def test_staging_task_history_keeps_active_and_orders_by_finish_time():
     from tools.pipeline_webui.artifacts import Artifacts
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -517,5 +557,6 @@ if __name__ == "__main__":
     test_launcher_page_selection()
     test_staging_web_workflow()
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
+    test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
     test_staging_task_history_keeps_active_and_orders_by_finish_time()
     print("pipeline web server tests passed")

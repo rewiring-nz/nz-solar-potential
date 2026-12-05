@@ -202,6 +202,21 @@ def test_remote_catalog():
     pub = cat.get("published")
     assert pub["versions"] == ["v66", "v67", "v100"] and pub["data_version"] == "67"
     assert [f["properties"]["region"] for f in pub["features"]] == ["a", LOCALITY]
+    try:
+        cat.published_regions()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("readiness must not silently omit an invalid published region")
+    pages[pub_base + "data/build_summary.json"] = {"regions": ["a", LOCALITY]}
+    assert cat.published_regions()["regions"] == ["a", LOCALITY]
+    pages[pub_base + "data/build_summary.json"] = {"regions": ["a", "a"]}
+    try:
+        cat.published_regions()
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("readiness must reject duplicate published regions")
     url = pub["features"][0]["properties"]["preview_url"]
     assert url.startswith(RM.LIVE_SITE + "?lat=-45.00000&lng=168.70000")
     dev = cat.get("developer")

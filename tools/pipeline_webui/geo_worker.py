@@ -71,7 +71,9 @@ def _size(region: str, unavailable_exports: set[str] | None = None) -> dict:
     if not n:
         raise LookupError(f"{props.get('name')} has no building outlines; choose another area")
     bbox = L.outlines_bbox_wgs84(outlines)
-    return {"buildings": n, "bbox": bbox, "bbox_km2": round(L.bbox_km2(bbox), 3)}
+    from src.acquisition_geometry import footprints_by_role
+    return {"buildings": n, "bbox": bbox, "bbox_km2": round(L.bbox_km2(bbox), 3),
+            "acquisition_footprints_by_role": footprints_by_role(outlines)}
 
 
 def _sizes(request: dict) -> dict:
@@ -306,8 +308,9 @@ def _select_native_imagery(request: dict, rows: dict, mappings: list,
     results = []
     collections = {}
     for region, row in rows.items():
-        footprints = acquisition_footprints(
-            region, row["bbox"], data / "regions", role="imagery")
+        planned = row.get("planning_footprints")
+        footprints = (planned["imagery"] if planned else acquisition_footprints(
+            region, row["bbox"], data / "regions", role="imagery"))
         candidates = ranked_for_bounds(frame, footprints)
         # A locality preference also applies to the grid cells generated from it.
         chosen = choices.get(region)
@@ -361,7 +364,7 @@ def _raster_plan(request: dict) -> dict:
     from src.fetch_regions import acquisition_footprints
     from src.raster_region_plan import plan_regions
     from src.raster_source_selection import load_layer_mappings
-    from src.region_ids import validate
+    from src.region_ids import is_locality_id, validate
 
     data = Path(request["data"])
     get_json, get_assets = _metadata_readers(data)
@@ -377,7 +380,13 @@ def _raster_plan(request: dict) -> dict:
         region = validate(row["region"])
         if region in rows:
             raise ValueError(f"Duplicate raster plan region: {region}")
-        rows[region] = row
+        rows[region] = dict(row)
+    unavailable_exports = set()
+    for region, row in rows.items():
+        directory = data / "regions" / region
+        if (is_locality_id(region) and not ((directory / "locality.json").is_file()
+                and (directory / "building_outlines.geojson").is_file())):
+            row["planning_footprints"] = _size(region, unavailable_exports)["acquisition_footprints_by_role"]
     imagery_selections = []
     if request.get("native_imagery") is True and request["include_imagery"]:
         imagery_selections = _select_native_imagery(request, rows, mappings, get_json)
@@ -385,7 +394,9 @@ def _raster_plan(request: dict) -> dict:
         result = plan_regions(
             list(rows), mappings=mappings, include_imagery=request["include_imagery"],
             bbox_for=lambda region: rows[region]["bbox"],
-            footprints_for=lambda region, bbox: acquisition_footprints(region, bbox, data / "regions"),
+            footprints_for=lambda region, bbox: (
+                rows[region].get("planning_footprints")
+                or acquisition_footprints(region, bbox, data / "regions")),
             survey_for=lambda bbox, region: {
                 "name": rows[region]["survey"], "elevation": rows[region]["elevation"],
                 **rows[region]["source_layers"],

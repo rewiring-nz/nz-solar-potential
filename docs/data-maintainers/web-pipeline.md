@@ -465,6 +465,18 @@ minutes; a build can only start from the estimate that was shown.
 
 **⚙ Config** holds settings that are rarely needed.
 
+- **Production baseline readiness** reads the complete region list from the
+  production data URL configured in this checkout, then checks current local
+  staged copies and local emitted outputs against the local release contract.
+  Staged copies are checksum-verified; neither kind is proven to match the
+  published version and both are marked unverified. Queued or running local
+  builds prevent their mutable outputs from being inspected. The check does not
+  inspect remote staging or the build VM, assemble a candidate, or block the
+  existing production workflow. A missing area can be selected in the area
+  tree for a grouped build estimate; areas absent from the tree or already
+  queued are skipped and reported. Choose Local or Developer before building.
+  The configured checkout may not match the live GitHub Pages deployment.
+
 - **National area catalogue**: the council › town › locality list, building
   counts, areas and simplified boundaries come from LINZ and are cached under
   ignored `data/pipeline_web/cache/` (`national_catalog.json` and

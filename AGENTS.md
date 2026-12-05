@@ -170,6 +170,11 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   configured lifetimes, a mark/grace phase and explicit apply; no scheduled purge
   or cloud action occurs. Capture/stage/release/cleanup share the process lock
   `data/.artifact-lifecycle-lock`. See the web-pipeline guide for recovery and CLI.
+- Config's **Production baseline readiness** reads the configured production
+  region list and checks local staged and emitted artifacts
+  (`tools/pipeline_webui/region_status.py`). It marks them unverified against
+  production, does not inspect the VM or remote staging, and does not gate the
+  existing publish path. Missing tree areas can be selected for grouped builds.
 - The web queue and job details share stage-weighted progress
   (`tools/pipeline_webui/jobs.py`, `pipeline_progress.js`). Only success
   reaches 100%; cloud runs without stage telemetry remain indeterminate.

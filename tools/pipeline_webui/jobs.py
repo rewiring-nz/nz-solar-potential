@@ -278,6 +278,7 @@ class JobManager:
         self.dir = web_dir(self.data) / "jobs"
         self.lock = threading.Lock()
         self.lanes = {name: Lane(name) for name in LANES}
+        self.default_planner = None
         self.recover()
 
     @property
@@ -485,6 +486,51 @@ class JobManager:
         self._enqueue(jobs)
         return [job["job_id"] for job in jobs]
 
+    def start_defaults(self, regions: list[str]) -> dict:
+        """Queue local whole-area jobs now; plan each one when it starts."""
+        if self.default_planner is None:
+            raise JobError("default local planning is not configured", 503)
+        if not isinstance(regions, list) or not regions or len(regions) > 100:
+            raise JobError("select between one and 100 areas")
+        for region in regions:
+            try:
+                validate(region)
+            except ValueError as exc:
+                raise JobError(str(exc)) from exc
+            if is_grid_selection_id(region):
+                raise JobError("grid cells require the existing build dialog")
+        if len(set(regions)) != len(regions):
+            raise JobError("an area was selected more than once")
+        created, skipped = [], []
+        with self.lock:
+            occupied = []
+            for lane in self.lanes.values():
+                for identifier in ([lane.active] if lane.active else []) + lane.queue:
+                    occupied.extend(self.load(identifier).get("regions") or [])
+            lane = self.lanes["local"]
+            used_ids = set()
+            for region in regions:
+                if any(other == region or other.startswith(region + "/grid-")
+                       or region.startswith(other + "/grid-") for other in occupied):
+                    skipped.append(region)
+                    continue
+                estimate = {"regions": [{"region": region}], "target": "local",
+                            "options": {"include_imagery": True, "paid_referee": False}}
+                job = self._prepare_job(estimate, False, False)
+                while job["job_id"] in used_ids or self._job_dir(job["job_id"]).exists():
+                    job = self._prepare_job(estimate, False, False)
+                used_ids.add(job["job_id"])
+                job["plan_on_start"] = True
+                self._save(job)
+                lane.queue.append(job["job_id"])
+                created.append(job["job_id"])
+                occupied.append(region)
+            if created and (lane.thread is None or not lane.thread.is_alive()):
+                lane.thread = threading.Thread(target=self._worker, args=(lane,), daemon=True,
+                                               name="lane-local")
+                lane.thread.start()
+        return {"job_ids": created, "skipped": skipped}
+
     def _prepare_job(self, estimate: dict, paid_referee: bool,
                      cloud_cost_acknowledged: bool) -> dict:
         target = estimate.get("target", "local")
@@ -655,6 +701,8 @@ class JobManager:
             try:
                 job = self.load(job_id)
                 if lane.name == "local":
+                    if job.get("plan_on_start") and not self._plan_default(lane, job):
+                        continue
                     self._run_local(lane, job)
                 else:
                     self._run_cloud(lane, job)
@@ -664,6 +712,36 @@ class JobManager:
                 with self.lock:
                     lane.active = None
                     lane.process = None
+
+    def _plan_default(self, lane: Lane, job: dict) -> bool:
+        self._begin(job)
+        job["waiting"] = "Planning datasets and checking disk"
+        self._save(job)
+        try:
+            estimate = self.default_planner(job["regions"][0])
+            if lane.cancel_requested:
+                job["status"] = "cancelled"
+                job["runs"][0]["status"] = "cancelled"
+                self._finish(job)
+                return False
+            if estimate.get("status") != "ready":
+                raise JobError(estimate.get("error") or "Dataset planning failed")
+            if estimate.get("blockers"):
+                raise JobError("; ".join(estimate["blockers"]))
+            planned = self._prepare_job(estimate, False, False)
+            for key in ("estimate_id", "survey_overrides", "raster_plan", "raster_admission",
+                        "raster_plan_sha256", "approved", "estimated_total_s"):
+                job[key] = planned[key]
+            job["plan_on_start"] = False
+            job["waiting"] = None
+            self._save(job)
+            return True
+        except Exception as exc:
+            job["status"] = "cancelled" if lane.cancel_requested else "failed"
+            job["runs"][0]["status"] = job["status"]
+            job["error"] = f"Dataset planning failed ({type(exc).__name__}): {exc}"
+            self._finish(job)
+            return False
 
     def _popen(self, cmd: list, log, env: dict | None = None) -> subprocess.Popen:
         return subprocess.Popen(
@@ -875,7 +953,8 @@ class JobManager:
         if job.get("parallel_tasks"):
             return self._run_parallel_local(lane, job)
         job_dir = self._job_dir(job["job_id"])
-        self._begin(job)
+        if job.get("status") != "running":
+            self._begin(job)
         try:
             with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
                 for i, run in enumerate(job["runs"]):

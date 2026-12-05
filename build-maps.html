@@ -307,6 +307,18 @@
     <p><button class="primary" id="catalog-refresh">Refresh from LINZ</button></p>
     <div id="catalog-progress" role="status" aria-live="polite"></div>
   </section>
+  <details class="stage" id="stage-readiness">
+    <summary>Production baseline readiness</summary>
+    <div class="stage-body">
+      <p>Inspect the configured production region list and available local artifacts. This does not inspect the
+        build VM or remote staging, verify a match with production, or create a release. Missing areas must be
+        resolved before a future release can preserve coverage.</p>
+      <button class="small" id="readiness-refresh">Check readiness</button>
+      <div id="readiness-status" role="status" aria-live="polite"></div>
+      <div id="readiness-list"></div>
+      <p><button class="small" id="readiness-select-all" disabled>Select missing areas in the list</button></p>
+    </div>
+  </details>
   <details class="stage" id="stage-staging" open>
     <summary>Local staging</summary>
     <div class="stage-body">

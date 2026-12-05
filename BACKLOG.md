@@ -1,5 +1,13 @@
 # Backlog
 
+Build data now has a read-only production baseline readiness check against the
+checkout's configured production region list and local artifacts. It flags
+unverified, missing and queued/building areas and can select missing tree
+areas for a grouped build estimate. The check does not inspect the VM or
+remote staging, establish a match to the live release, or gate publishing.
+Developer-to-staging, cloud candidate assembly and production promotion remain
+unimplemented.
+
 Build data now groups active builds and local/remote staging pushes under
 Tasks, with completed outcomes in History. Staging progress reports measured
 area or per-phase artifact counts, not a whole-push completion estimate.

@@ -121,6 +121,55 @@
   let cloudUploadSummary = null;
   let releaseState = null;
   let releaseRecords = [];
+  let readiness = null;
+  $("readiness-refresh").addEventListener("click", async () => {
+    $("readiness-refresh").disabled = true;
+    $("readiness-select-all").disabled = true;
+    $("readiness-status").textContent = "Checking configured production and local artifacts…";
+    try {
+      readiness = await api("releases/readiness");
+      const rows = readiness.regions;
+      $("readiness-status").textContent = `Configured production ${readiness.data_version || "(version unknown)"}: ` +
+        `${rows.length} regions. Local artifacts are not proven to match production.`;
+      $("readiness-list").innerHTML = rows.map((row) => {
+        const detail = row.candidates.map((candidate) => candidate.source).join(", ");
+        const busy = row.building.length ? ` · queued or running: ${row.building.join(", ")}` : "";
+        return `<div><b>${esc(row.region)}</b> · ${esc(row.status)}${esc(busy)}` +
+          `${detail ? ` · ${esc(detail)}` : ""}` +
+          `${row.errors.map((error) => `<div class="warn">${esc(error)}</div>`).join("")}</div>`;
+      }).join("");
+      $("readiness-select-all").disabled = !rows.some((row) => row.status === "missing");
+    } catch (error) {
+      readiness = null;
+      $("readiness-list").textContent = "";
+      $("readiness-status").textContent = `Readiness unavailable: ${error.message}`;
+    } finally {
+      $("readiness-refresh").disabled = false;
+    }
+  });
+  $("readiness-select-all").addEventListener("click", async () => {
+    if (!readiness || !writable) return;
+    $("readiness-select-all").disabled = true;
+    try {
+      const {lanes} = await api("queue");
+      const active = Object.values(lanes).flatMap((lane) => lane.work_items || lane.jobs || [])
+        .filter((job) => job.status === "queued" || job.status === "running" || job.status === "pending");
+      const missing = readiness.regions.filter((row) => row.status === "missing");
+      const available = missing.filter((row) => tree.leaves.has(row.region) &&
+        !active.some((job) => (job.regions || []).some((id) =>
+          id === row.region || id.startsWith(row.region + "/grid-"))));
+      available.forEach((row) => selected.add(row.region));
+      render();
+      location.hash = "";
+      $("act-notes").textContent = `${available.length} missing area(s) selected. ` +
+        `${missing.length - available.length} unavailable in the area tree or already queued; check readiness again. ` +
+        "Choose Local or Developer, then Build to review the grouped estimate.";
+    } catch (error) {
+      $("readiness-status").textContent = `Could not check the queue: ${error.message}`;
+    } finally {
+      $("readiness-select-all").disabled = false;
+    }
+  });
   async function loadStagingTasks() {
     if (!writable || stagingTasksLoading) return;
     stagingTasksLoading = true;

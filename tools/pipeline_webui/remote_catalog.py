@@ -86,6 +86,21 @@ class RemoteCatalog:
     def _json(self, url: str):
         return json.loads(self._get(url).decode("utf-8"))
 
+    def published_regions(self) -> dict:
+        """Read the complete region list from the configured production dataset."""
+        cfg = parse_site_config(self._site_config_text())
+        base = cfg["data_base"]
+        if not base or not _bucket(base):
+            raise ValueError("configured production dataBase is not a Google Storage URL")
+        summary = self._json(base + "data/build_summary.json")
+        regions = summary.get("regions") if isinstance(summary, dict) else None
+        if not isinstance(regions, list) or not regions:
+            raise ValueError("production build summary has no region list")
+        validated = [validate(region) for region in regions]
+        if len(set(validated)) != len(validated):
+            raise ValueError("production build summary has duplicate regions")
+        return {**cfg, "regions": validated}
+
     def _prefixes(self, bucket: str, prefix: str = "") -> list[str]:
         query = urllib.parse.urlencode({"delimiter": "/", "prefix": prefix,
                                         "fields": "prefixes"})
