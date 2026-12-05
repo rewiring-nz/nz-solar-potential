@@ -614,12 +614,29 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     Cashmere from the per-roof pick with both rules (`cash_hybrid`), then a
     control from the plain re-read (`cash_reread_off`), and compare each
     with v99 roof by roof.
-  - *Open.* 37 Holliss Avenue's north face; the share of Cashmere roofs
+  - *37 Holliss Avenue's north face (#2132247): marginal, not the shift.*
+    Read 4.25 m deep along the slope at its deepest; two upright rows need
+    4.12 m (two panels of 1.961 m and the 0.1 m setbacks) across the whole
+    row, and the face narrows. The returns on its plane span 4.53 m: the
+    ridge is read 0.24 m north of where the returns end, and the south face
+    (4.46 m, two rows) has the 0.11 m the north lacks. Moving read ridges
+    onto the planes' meeting line is `SOLAR_RIDGE_SNAP`, off since 25 Oct
+    (it put correct ridges 1 to 2 m off on the 131 drawn roofs). Open.
+  - *The standing houses under the newer survey: first look.* In the full
+    merge (`cash_merged41`) #2092186 and #2147028 are one bare face each
+    (8 and 10 degrees), #2146671 three faces. None of the three has a
+    reader's reading or point faces: the merge withholds the older returns
+    and the reader skips a roof with too few returns, so the build falls
+    back to the 1 m surface's own partition. In v98 #2092186's 41 panels
+    stood on faces of 1 and 2 degrees from the older survey, on a building
+    the surveys show changed by over 1 m on 60% of its roof: the older
+    result may itself be a roof that was not there yet. Not yet rendered.
+    Next: read these from the newer 1 m surface (the reader with the
+    surface's cells as returns) on three houses.
+  - *Open.* The share of Cashmere roofs
     carrying the placement warning (36% in v98) before and after; the same
     read for Hillcrest, Somerfield and Island Bay; Wanaka and Hawea, where
-    the lean reads 0.0 to 0.2 m. The question this replaced, why two
-    standing houses lost every panel under the newer survey (#2092186,
-    #2147028), is not yet looked at.
+    the lean reads 0.0 to 0.2 m.
 
 - **v99 is live: 16 Cashmere buildings taken down since the survey are
   withheld (5 Dec 2026).** v99 is v98 with those 16 marked "demolished"
