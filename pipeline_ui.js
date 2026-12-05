@@ -696,9 +696,8 @@
   function applyLayers() {
     if (baseCatalogue && layersTarget === target) {
       layerLegend.setCatalogue({ ...baseCatalogue,
-        layers: [...baseCatalogue.layers, ...(target === "local"
-          ? [...dsmLayers, ...PipelineRasterPreview.imageryMapLayers(selectedImageryAssets, baseCatalogue)]
-          : [])] }, location.href, {
+        layers: [...PipelineRasterPreview.catalogueLayers(baseCatalogue,
+          target === "local" ? selectedImageryAssets : []), ...(target === "local" ? dsmLayers : [])] }, location.href, {
         skipAnalysis: true, skipIds: ["derived-solar-potential", "source-regional-dem"],
       });
     }

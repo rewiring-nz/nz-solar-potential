@@ -31,6 +31,8 @@
 .map-layer-info { margin: 0 12px 4px 46px; font-size: 11px; color: #b6bdc9; }
 .map-layer-info summary { font-weight: 400; padding: 0; }
 .map-layer-info p { margin: 4px 0; white-space: pre-line; }
+.map-layer-categories { margin: 2px 12px 6px 46px; font-size: 11px; color: #d8e9ff; }
+.map-layer-categories > div { display: flex; align-items: center; gap: 7px; padding: 2px 0; }
 .map-layer-warning { color: #ffb7a9; padding: 4px 12px; margin: 0; font-size: 12px; }
 .facet-geometry-legend { box-sizing: border-box; margin: 6px 10px 4px; padding: 7px 9px;
   border: 1px solid #ffffff30; border-radius: 6px; background: #111820e8;

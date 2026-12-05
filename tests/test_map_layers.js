@@ -62,14 +62,14 @@
     const entries = [
       { id: "source-terrain-dem", label: "Terrain", group: "source" },
       { id: "source-council-outlines", label: "Council", group: "source" },
-      { id: "imagery-selected-missing", label: "Selected", group: "source" },
+      { id: "source-imagery-all", label: "Selected", group: "source" },
       { id: "source-native-raster", label: "Cached", group: "source" },
-      { id: "dsm-preview-cached", label: "DSM view", group: "source" },
+      { id: "dsm-preview", label: "DSM view", group: "source" },
       { id: "localities", label: "Area status", group: "operations" },
     ];
     const display = M.sorted(entries, ["operations", "source", "derived", "analysis", "basemap"], P.sourceLayerOrder);
     assert(display.map(e => e.id).join() ===
-      "localities,imagery-selected-missing,dsm-preview-cached,source-native-raster,source-council-outlines,source-terrain-dem",
+      "localities,source-imagery-all,dsm-preview,source-native-raster,source-council-outlines,source-terrain-dem",
     "build legend source priority is wrong");
     assert(M.sorted(entries)[0].group === "source", "build display priority changed the shared paint order");
   });
@@ -87,7 +87,11 @@
       representation: "metadata", description: "Not cached." }]);
     M.validCatalogue(metadata);
     for (const data of [{}, { version: 2, layers: [] },
-      catalogue([footprint("same", "source"), footprint("same", "source")])]) {
+      catalogue([footprint("same", "source"), footprint("same", "source")]),
+      catalogue([{ ...footprint("bad", "source"), categories: { property: "status", values: [
+        { value: "same", label: "One", colour: "#123" },
+        { value: "same", label: "Two", colour: "#456" },
+      ] } }])]) {
       let rejected = false;
       try { M.validCatalogue(data); } catch (error) { rejected = true; }
       assert(rejected, "accepted invalid catalogue");
@@ -117,6 +121,24 @@
     control.setCatalogue(catalogue([layer]), "https://example.org/");
     await Promise.resolve();
     assert(!control.datasets.get("dsm").visible, "user choice was overwritten");
+  });
+  await test("category styles colour features together under one toggle", async () => {
+    const control = legend();
+    const layer = { ...footprint("categorised", "source"), defaultVisible: true,
+      colour: "#333333", categories: { property: "state", values: [
+        { value: "cached", label: "Cached", colour: "#111111" },
+        { value: "missing", label: "Missing", colour: "#222222" },
+      ] } };
+    control.setCatalogue(catalogue([layer]), "https://example.org/");
+    await Promise.resolve();
+    const expected = ["match", ["get", "state"], "cached", "#111111", "missing", "#222222", "#333333"];
+    assert(JSON.stringify(control.map.getLayer("dataset-categorised-fill").paint["fill-color"]) === JSON.stringify(expected),
+      "fill is not categorised");
+    assert(JSON.stringify(control.map.getLayer("dataset-categorised-line").paint["line-color"]) === JSON.stringify(expected),
+      "outline is not categorised");
+    await control.datasets.get("categorised").entry.setVisible(false);
+    control.setCatalogue(catalogue([layer]), "https://example.org/");
+    assert(!control.datasets.get("categorised").visible, "refresh reset the grouped toggle");
   });
   await test("source metadata stays visible without loading a map dataset", async () => {
     const control = legend();
@@ -393,30 +415,40 @@
         uses: [{ region: "area", role: "imagery", layer_id: 123118 }] };
       const pending = PipelineRasterPreview.imageryMapLayers([asset], catalogue([]));
       control.setCatalogue(catalogue(pending), location.href);
-      await control.datasets.get("imagery-selected-missing").entry.setVisible(true);
-      assert(map.getPaintProperty("dataset-imagery-selected-missing-line", "line-color") === "#f9a8d4",
-        "selected missing imagery is not light pink");
-      const downloaded = { ...pending[0], id: "source-native-imagery",
-        label: "Imagery tiles: downloaded locally", colour: "#be185d",
+      await control.datasets.get("source-imagery-all").entry.setVisible(true);
+      assert(pending[0].data.features[0].properties.display_state === "selected-not-shown",
+        "selected missing imagery has wrong category");
+      const downloaded = { id: "source-native-imagery", representation: "footprint",
         data: { type: "FeatureCollection", features: [{
           ...pending[0].data.features[0],
-          properties: { name: "photo-tile", collection_id: "photos", asset_key: "visual" },
+          properties: { name: "photo-tile", collection_id: "photos", asset_key: "visual",
+            bounds: asset.bbox_wgs84 },
         }] } };
-      const refreshed = PipelineRasterPreview.imageryMapLayers([asset], catalogue([downloaded]));
-      control.setCatalogue(catalogue([downloaded, ...refreshed]), location.href);
-      await control.datasets.get("imagery-selected-downloaded").entry.setVisible(true);
-      await control.datasets.get("source-native-imagery").entry.setVisible(true);
-      assert(!map.getLayer("dataset-imagery-selected-missing-line"), "stale pending overlay remains");
-      assert(map.getPaintProperty("dataset-imagery-selected-downloaded-line", "line-color") === "#db2777",
-        "downloaded selection is not bright pink");
-      assert(map.getPaintProperty("dataset-source-native-imagery-line", "line-color") === "#be185d",
-        "downloaded cache is not dark pink");
-      assert(control.body.textContent.includes("Imagery tiles: downloaded locally"),
-        "downloaded imagery is missing from legend");
-      await control.selectQuery("imagery-selected-downloaded");
-      assert(control.queryId === "imagery-selected-downloaded", "selected tile cannot be queried");
+      const mosaic = { id: "source-imagery", representation: "footprint",
+        data: { type: "FeatureCollection", features: [{
+          ...pending[0].data.features[0], id: "mosaic",
+          properties: { name: "mosaic", bounds: asset.bbox_wgs84 },
+        }] } };
+      const refreshed = PipelineRasterPreview.catalogueLayers(catalogue([downloaded, mosaic]), [asset]);
+      control.setCatalogue(catalogue(refreshed), location.href);
+      await control.datasets.get("source-imagery-all").entry.setVisible(true);
+      assert(refreshed[0].data.features.length === 2 &&
+        refreshed[0].data.features[1].properties.display_state === "selected-present",
+        "downloaded selection was not deduplicated and reclassified");
+      assert(map.getPaintProperty("dataset-source-imagery-all-line", "line-color")[0] === "match",
+        "imagery categories are not coloured by attribute");
+      assert(control.body.textContent.includes("Selected: present locally"),
+        "imagery key is missing");
+      await control.selectQuery("source-imagery-all");
+      assert(control.queryId === "source-imagery-all", "selected tile cannot be queried");
       assert(control.interaction.is("query"), "query did not own map interaction");
-      const queryInput = control.body.querySelector('[aria-label="Query Selected imagery: downloaded locally"]');
+      map.jumpTo({ center: [168.66, -45.03], zoom: 14 });
+      await new Promise(resolve => map.once("idle", resolve));
+      const lngLat = new maplibregl.LngLat(168.66, -45.03);
+      control.inspect({ point: map.project(lngLat), lngLat });
+      assert(control.popup.getElement().textContent.includes("photo-tile") &&
+        control.popup.getElement().textContent.includes("mosaic"), "overlapping imagery cannot be queried together");
+      const queryInput = control.body.querySelector('[aria-label="Query Imagery"]');
       assert(queryInput && queryInput.checked, "query control is not visibly active");
       queryInput.click();
       assert(!control.queryId && !control.interaction.active, "clicking active query did not restore selection");

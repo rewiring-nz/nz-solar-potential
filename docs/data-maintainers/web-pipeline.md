@@ -700,17 +700,16 @@ For **Local**, the dataset catalogue checks actual files in the checkout,
 including shared cached sources and available intermediate outputs. The source
 inventory remains complete when a cache is empty: unavailable categories are
 listed as disabled entries with Details explaining why they may be absent.
-This includes building outlines, raw point cloud, regional DSM, aerial and
-reference imagery, and the 8 m national DEM. The regional bare-earth DEM is
+This includes building outlines, raw point cloud, regional DSM, imagery
+and the 8 m national DEM. The regional bare-earth DEM is
 discovered in survey metadata but is not fetched, so it is not listed. Source
 and derived entries are functional layers rather than a
-checkbox for every region or run. Build-region extents, council source
-coverage, LiDAR, DSM, aerial imagery,
-reference imagery and the 8 m national DEM have separate source entries when
-available. Council source coverage uses the simplified territorial-authority
+checkbox for every region or run. Cached build-region bounding boxes are distinct
+from the locality boundaries in Area status. Council source coverage uses the simplified territorial-authority
 crop polygon cached with the export; older exports without that geometry retain
 a clearly labelled GeoPackage metadata extent. It is not a display of the
 individual cached building features.
+The LiDAR colour key distinguishes full cached tiles from packed subsets.
 
 Build data lists source layers that can be acquired or prepared through its own
 workflow. Separate council building-outline display caches are not listed; the
@@ -732,27 +731,26 @@ valid-data coverage, content integrity nor source freshness is checked by the
 catalogue. Tiles being replaced or needing recovery, and incomplete entries,
 are omitted with a warning.
 
-Imagery has its own pink overlays in **Map layers & status → Source datasets**:
+**Imagery** is one selectable layer for imagery and reference photos from any
+survey. Its colour key distinguishes selected tiles not shown in the cache
+catalogue, selected tiles present locally, other downloaded native tiles,
+prepared regional aerial rasters and prepared reference rasters. A selected
+downloaded tile appears once; prepared raster extents are separate features,
+not native tiles. Preserved `previous_rasters/` and `previous_imagery/` copies
+are not shown as current inputs. Native imagery tiles are excluded from the
+orange generic native-raster overlay.
 
-- **Selected imagery: awaiting download** (light pink) shows imagery and
-  reference tiles pinned to the latest build estimate in this page.
-- **Selected imagery: downloaded locally** (bright pink) shows selected tiles
-  also present in the local cache catalogue.
-- **Imagery tiles: downloaded locally** (dark pink) shows all managed public
-  LINZ RGB imagery tiles found in the native cache, including earlier builds.
-  These tiles are excluded from the orange generic native-raster overlay.
-- **Aerial imagery rasters** uses dark pink for prepared regional photo
-  extents; preserved `previous_imagery/` copies are not shown as current inputs.
-
-The tile overlays are enabled by default when data exists. Use **Query** and
-click a rectangle for tile/collection identity; selected tiles also show LINZ
-layer IDs, input roles and areas. These are footprint overlays, not a display of
-the downloaded photo pixels. Downloaded status is header-based presence, not a
-new integrity/freshness check or valid-pixel guarantee. The selected overlay
-lasts until another estimate or a page reload; the downloaded overlay is
-reconstructed from disk and survives reloads. Local queue transitions refresh
-the catalogue automatically, as do running-job polls at roughly 15-second
-intervals, so newly downloaded tiles appear without a manual metadata refresh.
+The imagery layer is enabled by default when selected or downloaded tiles exist;
+prepared rasters alone remain off by default. Use **Query** and click a rectangle
+for its attributes, including overlapping features; selected tiles also show
+LINZ layer IDs, input roles and areas. These are footprint overlays, not the
+downloaded photo pixels. Presence is based on cache headers, not a new
+integrity/freshness check or valid-pixel guarantee; absence from the catalogue
+does not prove a tile is missing, since busy or incomplete entries are omitted.
+Selection reflects the latest estimate on this page, not all queued jobs, and
+lasts until another estimate or a page reload. Downloaded tiles are reconstructed
+from disk. Local queue transitions refresh the catalogue automatically, as do
+running-job polls at roughly 15-second intervals.
 
 On the Local map, zoom to level 9 or closer to automatically inspect national
 LINZ DSM tiles intersecting the view, independently of area selection. The
@@ -760,10 +758,10 @@ background worker indexes public STAC metadata under ignored
 `data/pipeline_web/cache/` and refreshes it after 24 hours or with **Refresh DSM
 metadata**. Initial discovery can take time; raster payloads are not downloaded.
 Up to 150 intersecting tiles are inspected in batches of eight; zoom in when
-the view exceeds that limit. The map shows separate cached-and-validated,
-missing and attention layers as batches finish. Select **Query** for a layer
-and click a rectangle for its tile, state and size. Layer checkboxes remain
-available to hide them. A failed refresh or inspection is reported, not treated
+the view exceeds that limit. One **National DSM tiles in view** layer uses a
+colour key for cached-and-validated, missing and attention states as batches
+finish. Select **Query** and click a rectangle for its tile, state and size.
+The checkbox hides or shows the whole layer. A failed refresh or inspection is reported, not treated
 as an empty map.
 
 The national DSM viewport is not a list of tiles required by the selected

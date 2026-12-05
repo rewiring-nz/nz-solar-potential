@@ -30,35 +30,59 @@ assert.match(html, /&lt;img&gt;/);
 assert.doesNotMatch(html, /<script>|<img>/);
 assert.equal(R.renderAssetList([], 1), "");
 const layers = R.mapLayers(assets.map((asset) => Object.assign({ bbox_wgs84: [170, -45, 171, -44] }, asset)));
-assert.equal(layers.length, 3);
-assert.equal(layers[0].data.features.length, 1);
-assert.equal(layers[1].data.features.length, 1);
-assert.equal(layers[2].data.features.length, 3);
+assert.equal(layers.length, 1);
+assert.equal(layers[0].data.features.length, 5);
 assert.equal(layers[0].data.features[0].properties.regions, "council/town/one, council/town/two");
-assert.equal(layers[2].data.features[2].properties.state, "recovery_required");
+assert.equal(layers[0].data.features[4].properties.state, "recovery_required");
+assert.equal(layers[0].data.features[4].properties.display_state, "attention");
+assert.equal(layers[0].data.features[1].properties.display_state, "missing");
 assert.equal(layers[0].group, "source");
 assert.equal(layers[0].data.features[0].geometry.coordinates[0][0][0], 170);
-assert.equal(MapLayers.validCatalogue({ version: 1, layers }).layers.length, 3);
+assert.equal(MapLayers.validCatalogue({ version: 1, layers }).layers.length, 1);
 const photo = { ...assets[0], bbox_wgs84: [170, -45, 171, -44],
   uses: [{ region: "one", role: "imagery", layer_id: 123118 }] };
 const reference = { ...photo, item_id: "reference", cache_state: "missing",
   uses: [{ region: "one", role: "reference_imagery", layer_id: 999 }] };
 const dsm = { ...photo, item_id: "dsm", uses: [{ region: "one", role: "dsm", layer_id: 122082 }] };
 const selected = R.imageryMapLayers([photo, reference, dsm, photo]);
-assert.equal(selected.length, 2);
-assert.equal(selected[0].colour, "#f9a8d4");
-assert.equal(selected[1].colour, "#db2777");
-assert.equal(selected[0].data.features.length, 1);
-assert.equal(selected[1].data.features.length, 1);
-assert.equal(selected[0].data.features[0].properties.roles, "reference_imagery");
-assert.equal(selected[1].data.features[0].properties.imagery_layers, "123118");
-assert.equal(MapLayers.validCatalogue({ version: 1, layers: selected }).layers.length, 2);
-const local = { layers: [{ id: "source-native-imagery", data: { features: [
-  { properties: { collection_id: reference.collection_id, name: "reference", asset_key: "visual" } },
-] } }] };
+assert.equal(selected.length, 1);
+assert.equal(selected[0].data.features.length, 2);
+assert.equal(selected[0].data.features[1].properties.roles, "reference_imagery");
+assert.equal(selected[0].data.features[0].properties.imagery_layers, "123118");
+assert.equal(selected[0].data.features[0].properties.display_state, "selected-present");
+assert.equal(MapLayers.validCatalogue({ version: 1, layers: selected }).layers.length, 1);
+const feature = (name, properties = {}) => ({ type: "Feature", geometry: selected[0].data.features[0].geometry,
+  properties: { name, bounds: [170, -45, 171, -44], ...properties } });
+const local = { layers: [
+  { id: "source-native-imagery", representation: "footprint", data: { features: [
+    feature("reference", { collection_id: reference.collection_id, asset_key: "visual", status: "cached" }),
+    feature("old", { collection_id: "other", asset_key: "visual" }),
+  ] } },
+  { id: "source-imagery", representation: "footprint", data: { features: [feature("photo mosaic")] } },
+  { id: "source-reference-imagery", representation: "footprint", data: { features: [feature("reference mosaic")] } },
+  { id: "source-lidar", representation: "footprint", data: { features: [] } },
+] };
 const refreshed = R.imageryMapLayers([photo, reference], local);
-assert.equal(refreshed[0].data.features[0].properties.name, photo.item_id);
-assert.equal(refreshed[1].data.features[0].properties.name, reference.item_id);
-assert.equal(R.imageryMapLayers([dsm]).length, 0);
-assert.equal(R.imageryMapLayers([]).length, 0);
+assert.equal(refreshed[0].data.features.length, 5);
+assert.equal(refreshed[0].data.features[0].properties.display_state, "mosaic");
+assert.equal(refreshed[0].data.features[1].properties.display_state, "reference");
+assert.equal(refreshed[0].data.features[2].properties.display_state, "other");
+assert.equal(refreshed[0].data.features[3].properties.display_state, "selected-not-shown");
+assert.equal(refreshed[0].data.features[4].properties.display_state, "selected-present");
+assert.equal(refreshed[0].data.features[4].properties.status, "cached");
+assert.equal(refreshed[0].data.features[4].properties.extent_kind, "stac_item_extent");
+assert.equal(refreshed[0].bounds.join(","), "170,-45,171,-44");
+const shared = R.imageryMapLayers([photo, { ...photo, uses: [
+  { region: "two", role: "reference_imagery", layer_id: 999 },
+] }, { ...photo, collection_id: "another-survey" }]);
+assert.equal(shared[0].data.features.length, 2);
+assert.equal(shared[0].data.features[0].properties.regions, "one, two");
+assert.equal(shared[0].data.features[0].properties.roles, "imagery, reference_imagery");
+const combined = R.catalogueLayers(local, [photo, reference]);
+assert.equal(combined.length, 2);
+assert.equal(combined[0].categories.property, "status");
+assert.equal(combined[1].id, "source-imagery-all");
+assert.equal(R.imageryMapLayers([dsm])[0].representation, "metadata");
+assert.equal(R.imageryMapLayers([])[0].representation, "metadata");
+assert.equal(R.imageryMapLayers([], { layers: [local.layers[1]] })[0].defaultVisible, false);
 console.log("pipeline raster preview tests passed");

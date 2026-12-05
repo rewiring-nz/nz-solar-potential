@@ -14,9 +14,9 @@
   };
   function sourceLayerOrder(entry) {
     if (entry.group !== "source") return entry.order || 0;
-    if (entry.id.startsWith("imagery-selected-")) return 100;
-    if (entry.id.startsWith("dsm-preview-")) return 90;
-    if (entry.id === "source-native-imagery" || entry.id === "source-native-raster") return 80;
+    if (entry.id === "source-imagery-all") return 100;
+    if (entry.id === "dsm-preview") return 90;
+    if (entry.id === "source-native-raster") return 80;
     if (entry.id === "source-council-outlines") return 70;
     if (entry.id === "source-council-areas") return 60;
     if (entry.id === "source-dsm" || entry.id === "source-imagery") return 50;
@@ -42,39 +42,39 @@
       ${rows}</table></details>`;
   }
   function mapLayers(assets) {
-    const groups = [
-      { key: "cached", label: "National DSM: cached and validated", colour: "#15803d" },
-      { key: "missing", label: "National DSM: missing", colour: "#dc2626" },
-      { key: "attention", label: "National DSM: attention", colour: "#d97706" },
+    const categories = [
+      { value: "cached", label: "Cached and validated", colour: "#15803d" },
+      { value: "missing", label: "Missing", colour: "#dc2626" },
+      { value: "attention", label: "Attention", colour: "#d97706" },
     ];
-    return groups.map((group) => {
-      const features = (assets || []).filter((asset) =>
-        (asset.cache_state === "cached" ? "cached" : asset.cache_state === "missing" ? "missing" : "attention") === group.key
-      ).map((asset) => {
-        const [west, south, east, north] = asset.bbox_wgs84;
-        return {
-          type: "Feature",
-          geometry: { type: "Polygon", coordinates: [[[west, south], [east, south],
-            [east, north], [west, north], [west, south]]] },
-          properties: { name: asset.item_id, layer_id: "dsm-preview-" + group.key,
-            collection: asset.collection_id, asset: asset.asset_key, state: asset.cache_state,
-            size_bytes: asset.size_bytes, regions: (asset.regions || []).join(", ") },
-        };
-      });
+    const features = (assets || []).map((asset) => {
+      const [west, south, east, north] = asset.bbox_wgs84;
       return {
-        id: "dsm-preview-" + group.key, label: group.label, group: "source",
-        representation: "footprint", colour: group.colour, defaultVisible: true,
-        description: "National DSM tiles intersecting the map view, not necessarily required by a build. Rectangles are item extents, not valid-pixel coverage. Cache state is a snapshot, not a reservation. Select Query and click a tile for details.",
-        data: { type: "FeatureCollection", features },
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: [[[west, south], [east, south],
+          [east, north], [west, north], [west, south]]] },
+        properties: { name: asset.item_id, layer_id: "dsm-preview",
+          collection: asset.collection_id, asset: asset.asset_key, state: asset.cache_state,
+          display_state: asset.cache_state === "cached" ? "cached" :
+            asset.cache_state === "missing" ? "missing" : "attention",
+          size_bytes: asset.size_bytes, regions: (asset.regions || []).join(", ") },
       };
-    }).filter((layer) => layer.data.features.length);
+    });
+    return features.length ? [{
+      id: "dsm-preview", label: "National DSM tiles in view", group: "source",
+      representation: "footprint", colour: "#d97706", defaultVisible: true,
+      categories: { property: "display_state", values: categories },
+      description: "National DSM tiles intersecting the map view, not necessarily required by a build. Rectangles are item extents, not valid-pixel coverage. Cache state is a snapshot, not a reservation. Select Query and click a tile for details.",
+      data: { type: "FeatureCollection", features },
+    }] : [];
   }
   function imageryMapLayers(assets, catalogue) {
-    const downloaded = new Set((catalogue?.layers || [])
-      .filter(layer => layer.id === "source-native-imagery")
+    const sourceLayers = (catalogue?.layers || []).filter(layer =>
+      ["source-native-imagery", "source-imagery", "source-reference-imagery"].includes(layer.id));
+    const downloaded = new Map(sourceLayers.filter(layer => layer.id === "source-native-imagery")
       .flatMap(layer => layer.data.features)
-      .map(feature => JSON.stringify([feature.properties.collection_id,
-        feature.properties.name, feature.properties.asset_key])));
+      .map(feature => [JSON.stringify([feature.properties.collection_id,
+        feature.properties.name, feature.properties.asset_key]), feature]));
     const unique = new Map();
     for (const asset of assets || []) {
       const uses = (asset.uses || []).filter(use => ["imagery", "reference_imagery"].includes(use.role));
@@ -83,32 +83,82 @@
       const existing = unique.get(key);
       unique.set(key, { ...asset, uses: [...(existing?.uses || []), ...uses] });
     }
-    return [
-      { key: "missing", label: "Selected imagery: awaiting download", colour: "#f9a8d4" },
-      { key: "downloaded", label: "Selected imagery: downloaded locally", colour: "#db2777" },
-    ].map(group => ({
-      id: "imagery-selected-" + group.key, label: group.label, group: "source",
-      representation: "footprint", colour: group.colour, defaultVisible: true,
-      description: "Imagery tiles pinned to the latest build estimate in this page, including reference photos. " +
-        "Pink rectangles show tile extents, not photos or valid-pixel coverage. " +
-        "Downloaded status uses local headers when available, not a new integrity check.",
-      data: { type: "FeatureCollection", features: [...unique.entries()]
-        .filter(([key, asset]) => (catalogue ? downloaded.has(key) : asset.cache_state === "cached")
-          === (group.key === "downloaded"))
-        .map(([, asset]) => {
-          const [w, s, e, n] = asset.bbox_wgs84;
-          return { type: "Feature", geometry: { type: "Polygon",
-            coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
-          properties: { name: asset.item_id, layer_id: "imagery-selected-" + group.key,
-            collection_id: asset.collection_id, asset_key: asset.asset_key,
-            status: group.key, size_bytes: asset.size_bytes,
-            regions: [...new Set(asset.uses.map(use => use.region))].join(", "),
-            roles: [...new Set(asset.uses.map(use => use.role))].join(", "),
-            imagery_layers: [...new Set(asset.uses.map(use => use.layer_id))].join(", ") } };
-        }) },
-    })).filter(layer => layer.data.features.length);
+    const features = [];
+    for (const layer of sourceLayers) {
+      if (layer.representation === "metadata") continue;
+      for (const feature of layer.data.features) {
+        const key = JSON.stringify([feature.properties.collection_id,
+          feature.properties.name, feature.properties.asset_key]);
+        if (layer.id === "source-native-imagery" && unique.has(key)) continue;
+        const category = layer.id === "source-native-imagery" ? "other" :
+          layer.id === "source-reference-imagery" ? "reference" : "mosaic";
+        features.push({ ...feature, properties: { ...feature.properties,
+          layer_id: "source-imagery-all", display_state: category } });
+      }
+    }
+    for (const [key, asset] of unique) {
+      const [w, s, e, n] = asset.bbox_wgs84;
+      const cached = downloaded.get(key);
+      const present = catalogue ? Boolean(cached) : asset.cache_state === "cached";
+      features.push({ type: "Feature", geometry: { type: "Polygon",
+        coordinates: [[[w, s], [e, s], [e, n], [w, n], [w, s]]] },
+      properties: { ...cached?.properties, name: asset.item_id, layer_id: "source-imagery-all",
+        collection_id: asset.collection_id, asset_key: asset.asset_key,
+        extent_kind: "stac_item_extent", bounds: asset.bbox_wgs84,
+        ...(cached ? { cached_header_bounds: cached.properties.bounds } : {}),
+        display_state: present ? "selected-present" : "selected-not-shown",
+        estimate_cache_state: asset.cache_state, size_bytes: asset.size_bytes,
+        regions: [...new Set(asset.uses.map(use => use.region))].join(", "),
+        roles: [...new Set(asset.uses.map(use => use.role))].join(", "),
+        imagery_layers: [...new Set(asset.uses.map(use => use.layer_id))].join(", ") } });
+    }
+    const description = "Imagery and reference photo extents, including tiles pinned to the latest estimate " +
+      "in this page and prepared regional rasters. Rectangles are not photos or valid-pixel coverage. " +
+      "Local tile presence is based on cache headers, not an integrity or freshness check.";
+    if (!features.length) return [{
+      id: "source-imagery-all", label: "Imagery", group: "source", representation: "metadata",
+      description: description + " No imagery extents are currently available.", colour: "#be185d",
+    }];
+    const priority = { mosaic: 0, reference: 0, other: 1, "selected-not-shown": 2, "selected-present": 2 };
+    features.sort((a, b) => priority[a.properties.display_state] - priority[b.properties.display_state]);
+    const bounds = features.reduce((extent, feature) => {
+      const box = feature.properties.bounds;
+      return [Math.min(extent[0], box[0]), Math.min(extent[1], box[1]),
+        Math.max(extent[2], box[2]), Math.max(extent[3], box[3])];
+    }, [Infinity, Infinity, -Infinity, -Infinity]);
+    return [{
+      id: "source-imagery-all", label: "Imagery", group: "source",
+      representation: "footprint", colour: "#be185d",
+      defaultVisible: unique.size > 0 || downloaded.size > 0, description, bounds,
+      categories: { property: "display_state", values: [
+        { value: "selected-not-shown", label: "Selected: not shown in local cache", colour: "#f9a8d4" },
+        { value: "selected-present", label: "Selected: present locally", colour: "#db2777" },
+        { value: "other", label: "Other downloaded tiles", colour: "#be185d" },
+        { value: "mosaic", label: "Prepared aerial raster", colour: "#a78bfa" },
+        { value: "reference", label: "Prepared reference raster", colour: "#38bdf8" },
+      ] },
+      data: { type: "FeatureCollection", features },
+    }];
   }
-  const api = { renderAssetList, mapLayers, imageryMapLayers, sourceLayerOrder };
+  function catalogueLayers(catalogue, assets) {
+    return [
+      ...catalogue.layers.filter(layer =>
+        !["source-native-imagery", "source-imagery", "source-reference-imagery"].includes(layer.id))
+        .map(layer => layer.id === "source-council-areas" ? {
+          ...layer, label: "Cached build-region bounding boxes",
+          description: layer.representation === "metadata"
+            ? "No cached build-region bounding boxes are available in this catalogue. Area status shows locality boundaries separately."
+            : layer.description + " Area status shows locality boundaries separately.",
+        } : layer.id !== "source-lidar" || layer.representation === "metadata" ? layer : {
+          ...layer, categories: { property: "status", values: [
+            { value: "cached", label: "Full cached tile", colour: "#7c3aed" },
+            { value: "cached_subset", label: "Packed subset", colour: "#c4b5fd" },
+          ] },
+        }),
+      ...imageryMapLayers(assets, catalogue),
+    ];
+  }
+  const api = { renderAssetList, mapLayers, imageryMapLayers, catalogueLayers, sourceLayerOrder };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipelineRasterPreview = api;
 })(globalThis);

@@ -127,9 +127,17 @@
     for (const layer of catalogue.layers) {
       const endpointCount = ["data", "url", "urls", "tiles"].filter(key => layer[key] != null).length;
       const metadata = layer.representation === "metadata";
+      const categories = layer.categories;
+      const validCategories = categories == null ||
+        (typeof categories.property === "string" && categories.property.length > 0 &&
+          Array.isArray(categories.values) && categories.values.length > 0 &&
+          categories.values.every(item => item && typeof item.value === "string" &&
+            typeof item.label === "string" && typeof item.colour === "string") &&
+          new Set(categories.values.map(item => item.value)).size === categories.values.length);
       if (!layer.id || ids.has(layer.id) || typeof layer.label !== "string" ||
           !["analysis", "source", "derived"].includes(layer.group) ||
           !["metadata", "footprint", "vector", "vector-tiles", "raster-tiles"].includes(layer.representation) ||
+          !validCategories ||
           endpointCount !== (metadata ? 0 : 1) ||
           (metadata && layer.group !== "source") ||
           (layer.urls && (!Array.isArray(layer.urls) || !layer.urls.length ||
@@ -328,6 +336,21 @@
             info.append(title, text);
             section.append(info);
           }
+          if (entry.categories) {
+            const key = document.createElement("div");
+            key.className = "map-layer-categories";
+            key.setAttribute("aria-label", `${entry.label} colour key`);
+            for (const category of entry.categories.values) {
+              const item = document.createElement("div");
+              const swatch = document.createElement("span");
+              swatch.className = "map-layer-swatch";
+              swatch.style.setProperty("--layer-colour", category.colour);
+              swatch.setAttribute("aria-hidden", "true");
+              item.append(swatch, document.createTextNode(category.label));
+              key.append(item);
+            }
+            section.append(key);
+          }
           if (entry.content) section.append(entry.content);
         }
         if (members.some(entry => entry.kind === "facet")) {
@@ -513,14 +536,18 @@
       if (spec.maxzoom != null) common.maxzoom = spec.maxzoom;
       if (spec.kind && spec.kind !== "building") common.filter = ["==", ["get", "kind"], spec.kind];
       const facet = spec.kind === "facet";
+      const categoryColour = spec.categories
+        ? ["match", ["get", spec.categories.property],
+          ...spec.categories.values.flatMap(category => [category.value, category.colour]), colour]
+        : colour;
       const layers = source.type === "raster" ? [
         { id: dataset.source + "-raster", type: "raster", paint: { "raster-opacity": 0.78 } },
       ] : [
         { id: dataset.source + "-fill", type: "fill",
-          paint: { "fill-color": facet ? facetColorExpression() : colour,
+          paint: { "fill-color": facet ? facetColorExpression() : categoryColour,
             "fill-opacity": facet ? FACET_FILL_OPACITY : spec.kind === "panel" ? 0.8 : 0.08 } },
         { id: dataset.source + "-line", type: "line",
-          paint: { "line-color": facet ? facetOutlineExpression() : colour,
+          paint: { "line-color": facet ? facetOutlineExpression() : categoryColour,
             "line-width": facet ? 1 : 1.5,
             ...(spec.representation === "footprint" ? { "line-dasharray": [3, 2] } : {}) } },
       ];

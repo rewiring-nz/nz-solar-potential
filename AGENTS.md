@@ -612,11 +612,13 @@ figure for the same thing. Code enforces this:
   area's `previous_rasters/` (`previous_imagery/` before 1 Dec 2026; the
   local catalogue hides both); corrupt provenance blocks replacement.
 - `src/map_layer_catalog.py` separates downloaded public LINZ RGB imagery
-  tiles into a default-visible dark-pink overlay and excludes preserved photos
-  from current regional imagery. `pipeline_raster_preview.js` shows the latest
-  page estimate's selected imagery in light/bright pink for awaiting/downloaded
-  tiles. The panel refreshes local headers on queue transitions and about every
-  15 seconds while a local job runs; header presence is not integrity validation.
+  tiles and excludes preserved photos from current regional imagery. Build data's
+  `pipeline_raster_preview.js` combines those tiles, latest-estimate selections,
+  and prepared imagery/reference raster extents into one legend entry with a
+  colour key; selected tiles are deduplicated against the header catalogue.
+  The national DSM viewport and full/packed LiDAR also use colour keys. The
+  panel refreshes local headers on queue transitions and about every 15 seconds
+  while a local job runs; header presence is not integrity validation.
 - `src/raster_execution.py` executes an explicit plan inside a cooperative
   reservation held by its caller, with exports delegated to a callback.
   The live fetcher uses its mapped-input preparation under the queue reservation.
