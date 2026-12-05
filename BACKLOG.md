@@ -652,17 +652,40 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     more. The reported roofs keep 74, 40, 32, 19; #2101366 is back at 46,
     #2132565 at 69 (v99 71). Of the 336 losers under two rules 307 still
     lose: the third rule moves few roofs.
-  - *Blind review sent, not yet answered (5 Dec).* 20 homes (60 to 350 m2
-    of roof faces: Cashmere has no zones file), seed 512: 8 that lost 5 or
-    more panels, 8 that gained 5 or more, 4 with a smaller change. The
-    agent's calls, made first: candidate 7, v99 2, same 11
-    (`data/blind_check/cash_lean_5dec_calls.json`, key
-    `answer_key_cash_lean_5dec.json`). Case sheets of all 86 reported
-    roofs drawn v99 against the candidate; the search for a kept copy's
-    regions looked one folder down and found none of Cashmere's
-    (`tools/cases_sheet.py`, `tests/test_cases_sheet.py`).
-  - *Next.* The owner's verdict decides. Open: why the control differs
-    from v99 on 798 roofs with no rule on.
+  - *Owner's blind review, 5 Dec: v99 over the candidate, and the pictures
+    were not what the map draws.* 20 homes (60 to 350 m2 of roof faces:
+    Cashmere has no zones file), seed 512: 8 that lost 5 or more panels, 8
+    that gained 5 or more, 4 with a smaller change. Outline v99 10,
+    candidate 3, same 4, unsure 3; lines 11, 3, 3, 3; obstructions 10, 3,
+    4, 3; panels 9, 4, 4, 3. Among the 8 gainers lines went to v99 4 to 1.
+    The agent's calls (candidate 7, v99 2, same 11) agreed on 6 to 8 of 17
+    an aspect. Notes: "outline misaligned", "both quite bad" on two.
+    The pictures (`tools/render_built.py`) draw the survey photo with no
+    shift. A reading made with the roof's lean is stored moved back by it,
+    0.3 to 1.2 m on 17 of the 20, so the candidate was drawn that far from
+    where it was traced; the 3 roofs the owner gave to the candidate are
+    3 of the 4 whose reading moved 0.36 m or less.
+  - *The map would have drawn them off too: fixed (5 Dec).* The drawing
+    shift skipped the slide of any reader roof that also has point faces
+    (`register_imagery._point_faces_lead`), though the build takes the
+    reader's reading first under `SOLAR_STUDENT_LEADS=1`: 2,514 of 3,234
+    Cashmere roofs. It now follows the switch
+    (`tests/test_reading_shift_frame.py`). The candidate's emitted data
+    carries the old shift and is not to be published; the layout stages
+    that sample the photo by the drawing shift (`src/demolished.py`,
+    heat map) ran with it too.
+  - *Second blind review sent, not yet answered (5 Dec).* The same 20
+    roofs on the map's tiles, each version moved by its own corrected
+    drawing shift (the way `tools/cases_sheet.py` draws). Agent's calls
+    first: v99 2, candidate 3, same 15, at low confidence
+    (`data/blind_check/cash_lean2_5dec_calls.json`). On four viewed large,
+    the candidate still sits about half a metre off the roof where the
+    lean is large, which would mean the lean is wrong there, not only
+    drawn wrong: for the owner's verdict.
+  - *Open.* `tools/cases_sheet.py snap --layouts` reads `image_shift.json`
+    only, so the case sheets of the candidate sent on 5 Dec are drawn
+    without the reading's slide; why the control differs from v99 on 798
+    roofs with no rule on.
   - *37 Holliss Avenue's north face (#2132247): marginal, not the shift.*
     Read 4.25 m deep along the slope at its deepest; two upright rows need
     4.12 m (two panels of 1.961 m and the 0.1 m setbacks) across the whole
