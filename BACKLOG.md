@@ -593,16 +593,27 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     either way (0.13); without the switch the returns cut it in two, with
     it the cut returns one part and the face goes bare, so that loss is the
     cut being unstable, not the shift.
-  - *Being tried: keep, per roof, the reading the returns back better.*
-    Score = each face's area times the share of its returns on its plane,
-    over the faces' area (scratch `~/score.py` on the VM). On the six: 
-    #2132565 0.97 without, 0.84 with; #1976302 0.47 without, 0.68 with; the
-    rest within 0.03. Queued on the VM (`~/hy_chain.sh`, log
-    `~/hy_chain.log`): score every roof, then two builds, a control from
-    the readings made again without the switch (`cash_reread_off`: what a
-    plain re-read alone changes against v99) and the per-roof pick
-    (`cash_hybrid`); the VM ends at the v99 state. Nothing in the repo
-    implements the pick yet.
+  - *Two rules from the losers (5 Dec, both behind switches, off).*
+    (1) `SOLAR_FILL_MERGE_STEP=1` (`roof_partition._plane_step`): two fill
+    facets merge only where their planes meet within 0.3 m. The fill merged
+    two slabs of the same tilt a metre apart in height into one part that
+    fits no plane, and the read face over them stayed bare. Built alone
+    from the switch-on reading: #2104218 45 to 81 panels (71 in v99),
+    #2132565 41 to 54 (69 in v99; its east slab holds 13 against 18).
+    (2) The reader keeps a roof's lean only where it lays at least as many
+    returns inside the edge it read as the shift used before
+    (`tools/line_reader_faces.py` `lean_holds`; the doc records
+    `read_with`); otherwise the roof is read as before the switch. Returns
+    inside the edge, with the lean against without: the four reported roofs
+    +1.3 to +2.1%, #2104218 +4.9%, #2132565 +13%, #2006321 -2.5% (its lean
+    of 0.67 m at sharpness 2.0 is wrong: faces hang 0.6 m over the south
+    wall, an edge drop is kept clear, 58 panels to 28). The share of each
+    face's returns on its plane was tried as the measure first and picked
+    the wrong reading on #2006321 (0.84 with, 0.81 without).
+  - *Next.* When the re-read without the switch ends: sync the VM, build
+    Cashmere from the per-roof pick with both rules (`cash_hybrid`), then a
+    control from the plain re-read (`cash_reread_off`), and compare each
+    with v99 roof by roof.
   - *Open.* 37 Holliss Avenue's north face; the share of Cashmere roofs
     carrying the placement warning (36% in v98) before and after; the same
     read for Hillcrest, Somerfield and Island Bay; Wanaka and Hawea, where

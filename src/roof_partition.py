@@ -1526,6 +1526,31 @@ def _regularise_machine_face(poly, footprint):
     return None
 
 
+# Two fill facets with the same tilt are merged as one plane. Two slabs of a
+# stepped roof have the same tilt and stand at different heights: merged,
+# their union fits no plane. 2104218 (Cashmere): one read face over two
+# slabs 10 degrees toward 69, about a metre apart in height, came back from
+# the fill as one 121 m2 part with 13% of its returns on its plane, so the
+# read face stayed bare and the roof lost 26 panels; the same face read 1 m
+# to the side was cut in two (72 and 49 m2, 85% and 99% on plane). With this
+# on, two facets merge only where their planes meet within FILL_MERGE_STEP_M
+# along the boundary they share. Off until judged (SOLAR_FILL_MERGE_STEP=1).
+FILL_MERGE_STEP = os.environ.get("SOLAR_FILL_MERGE_STEP", "0") == "1"
+FILL_MERGE_STEP_M = 0.30
+
+
+def _plane_step(pi, pli, pj, plj):
+    """Height between two facets' planes where the facets meet (m)."""
+    try:
+        c = pi.buffer(0.3).intersection(pj.buffer(0.3)).centroid
+        if c.is_empty:
+            c = pi.union(pj).centroid
+    except Exception:
+        return 0.0
+    z = lambda pl: pl[0] * c.x + pl[1] * c.y + pl[2]
+    return abs(z(pli) - z(plj))
+
+
 def residual_fill(building_id, footprint, pts, faces):
     """Facets for whatever of the footprint `faces` does not cover.
 
@@ -1575,6 +1600,8 @@ def residual_fill(building_id, footprint, pts, faces):
                         if not alike:
                             continue
                         if not pi.buffer(0.1).intersects(pj):
+                            continue
+                        if FILL_MERGE_STEP and _plane_step(pi, pli, pj, plj) > FILL_MERGE_STEP_M:
                             continue
                         u = pi.union(pj).buffer(0.05).buffer(-0.05)
                         if u.geom_type != "Polygon":
