@@ -1134,10 +1134,19 @@
     $("act-build").disabled = true;
     let queued = 0;
     const skipped = [], errors = [];
+    const selectionId = (window.crypto && crypto.randomUUID)
+      ? crypto.randomUUID().replaceAll("-", "")
+      : `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`;
+    const candidateRegions = leaves.map((leaf) => leaf.id);
     for (let i = 0; i < leaves.length; i += 100) {
       try {
         const result = await api("jobs/defaults", {method: "POST",
-          body: {regions: leaves.slice(i, i + 100).map((leaf) => leaf.id)}});
+          body: {
+            regions: leaves.slice(i, i + 100).map((leaf) => leaf.id),
+            candidate_selection_id: selectionId,
+            candidate_regions: i + 100 >= leaves.length ? candidateRegions : undefined,
+            candidate_finalizer: i + 100 >= leaves.length,
+          }});
         queued += result.job_ids.length;
         skipped.push(...result.skipped);
         leaves.slice(i, i + 100).forEach((leaf) => selected.delete(leaf.id));
@@ -1216,7 +1225,16 @@
 
   function openBuild(ids, { combine, plan = false, autoQueue = false } = {}) {
     if (!writable || !ids.length) return;
-    build = { ids, combine: !!combine, imageryChoices: {}, target, autoQueue: !!autoQueue, queueing: false };
+    build = {
+      ids,
+      combine: !!combine,
+      imageryChoices: {},
+      target,
+      autoQueue: !!autoQueue,
+      queueing: false,
+      selectionId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID().replaceAll("-", "") :
+        `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`,
+    };
     $("imagery-options").hidden = target !== "local";
     $("opt-workers").disabled = target !== "local";
     $("opt-workers").value = "1";
@@ -1307,6 +1325,8 @@
     const errors = [];
     try {
       const batches = await planBatches(build.ids, build.combine ? "off" : $("opt-grid").value);
+      build.candidateRegions = batches.every((batch) => batch.regions)
+        ? batches.flatMap((batch) => batch.regions) : null;
       for (const [i, batch] of batches.entries()) {
         if (!current()) return;
         progress(`Estimating batch ${i + 1} of ${batches.length}… (reusing council outlines, then checking raster tiles, imagery metadata and cache state; a first council export may take longer)`);
@@ -1455,12 +1475,31 @@
     const accepted = (($("cost-yes") || {}).value || "").trim().toLowerCase() === "yes";
     if (!ok.length || (target !== "local" && !accepted)) return;
     const combine = build.combine;
+    const candidateEligible = target !== "published" && build.candidateRegions &&
+      ok.length === build.estimates.length && !ok.some((est) => (est.blockers || []).length);
     build.queueing = true;
     $("start-btn").disabled = true;
     const errors = [];
     const failed = [];
     let queued = 0;
-    for (const est of ok) {
+    if (target === "developer" && candidateEligible) {
+      try {
+        const res = await api("jobs/selection", { method: "POST", body: {
+          estimate_ids: ok.map((est) => est.estimate_id),
+          include_imagery: ok[0].options.include_imagery,
+          paid_referee: ok[0].options.paid_referee,
+          cloud_cost_acknowledged: accepted,
+          candidate_selection_id: candidateEligible ? build.selectionId : null,
+          cost_nzd: Math.round(ok.reduce(
+            (total, est) => total + Number((est.cloud || {}).cost_nzd || 0), 0) * 100) / 100,
+        } });
+        queued += (res.job_ids || []).length;
+      } catch (e) {
+        errors.push(e.message);
+        failed.push(...ok);
+      }
+    }
+    for (const [index, est] of (target === "developer" && candidateEligible ? [] : ok.entries())) {
       try {
         const res = await api("jobs", { method: "POST", body: {
           estimate_id: est.estimate_id,
@@ -1469,6 +1508,10 @@
           workers: target === "local" ? Number($("opt-workers").value) : 1,
           cloud_cost_acknowledged: est.target === "local" || accepted,
           target: est.target,
+          candidate_selection_id: candidateEligible ? build.selectionId : undefined,
+          candidate_regions: candidateEligible && index === ok.length - 1
+            ? build.candidateRegions : undefined,
+          candidate_finalizer: candidateEligible && index === ok.length - 1,
           cost_nzd: est.cloud ? est.cloud.cost_nzd : undefined } });
         queued += (res.job_ids || []).length;
       } catch (e) {
@@ -1700,6 +1743,7 @@
         <td>${report ? `<a href="${esc(report)}" target="_blank" rel="noopener">report</a>` : ""}</td></tr>`;
     }).join("");
     const fc = job.final_combine || {};
+    const candidate = job.candidate || {};
     el.innerHTML = `
       <h3 class="job-area-titles">${PipelineProgress.renderAreaTitles(job)}
         <span class="pill ${esc(job.target || "local")}">${esc(job.target || "local")}</span>
@@ -1713,11 +1757,16 @@
       ${job.paid_referee ? '<div class="muted">Paid referee on</div>' : ""}
       <table>${runs}</table>
       ${fc.status && fc.status !== "not needed" ? `<div class="muted">Map combine: ${esc(fc.status)}</div>` : ""}
+      ${candidate.status ? `<div>Candidate: <span class="pill ${esc(candidate.status)}">${esc(candidate.status)}</span>
+        ${candidate.selection_id ? ` · selection ${esc(candidate.selection_id)}` : ""}
+        ${candidate.candidate_id ? ` · ${esc(candidate.candidate_id)}` : ""}
+        ${candidate.error ? `<div class="block">${esc(candidate.error)}</div>` : ""}</div>` : ""}
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
       ${(job.planning_warnings || []).map((warning) => `<div class="warn">${esc(warning)}</div>`).join("")}
       ${running && writable ? `<button class="small" id="cancel-btn">${job.status === "queued" ? "Remove from queue" : "Cancel"}</button>` : ""}
-      ${job.preview_url ? `<p><a href="${esc(job.preview_url)}" target="_blank" rel="noopener">Open the developer preview</a></p>` : ""}
-      ${job.status === "succeeded" && (job.target || "local") === "local" ? `<p><a href="/preview.html" target="_blank" rel="noopener">Open the map preview</a></p>` : ""}`;
+      ${job.candidate_preview_url ? `<p><a href="${esc(job.candidate_preview_url)}" target="_blank" rel="noopener">Open the pinned candidate map</a></p>` : ""}
+      ${!job.candidate_preview_url && job.preview_url ? `<p><a href="${esc(job.preview_url)}" target="_blank" rel="noopener">Open the developer preview</a></p>` : ""}
+      ${job.status === "succeeded" && (job.target || "local") === "local" && !job.candidate_preview_url ? `<p><a href="/preview.html" target="_blank" rel="noopener">Open the working map preview</a></p>` : ""}`;
     const cancel = $("cancel-btn");
     if (cancel) cancel.addEventListener("click", () => cancelJob(job.job_id, job.status === "running", cancel));
     el.querySelectorAll("[data-map-region]").forEach((button) =>

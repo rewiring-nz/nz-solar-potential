@@ -74,7 +74,7 @@ if ! command -v gcloud >/dev/null 2>&1; then
   exit 1
 fi
 
-REGIONS=""; FETCH=0; PUBLISH=0; REVIEWED=""; KEEP=0; MODE=""; REF=main; PREVIEW_USER=""; REFEREE=""; INTERACTIVE=0; INCLUDE_IMAGERY=1; SURVEY_OVERRIDES_B64=""; DISABLE_POINTCLOUD=0
+REGIONS=""; FETCH=0; PUBLISH=0; REVIEWED=""; KEEP=0; MODE=""; REF=main; PREVIEW_USER=""; REFEREE=""; INTERACTIVE=0; INCLUDE_IMAGERY=1; SURVEY_OVERRIDES_B64=""; DISABLE_POINTCLOUD=0; CANDIDATE_SELECTION_ID=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --regions)      REGIONS="$2"; shift 2 ;;
@@ -87,6 +87,7 @@ while [ $# -gt 0 ]; do
     --keep-running) KEEP=1; shift ;;
     --ref)          REF="$2"; shift 2 ;;
     --preview-user) PREVIEW_USER="$2"; shift 2 ;;
+    --candidate-selection-id) CANDIDATE_SELECTION_ID="$2"; shift 2 ;;
     --paid-referee)    REFEREE=1; shift ;;
     --no-paid-referee) REFEREE=0; shift ;;
     --no-imagery)      INCLUDE_IMAGERY=0; shift ;;
@@ -98,6 +99,11 @@ done
 [ $FETCH -eq 1 ] && [ -z "$REGIONS" ] && { echo "--fetch needs --regions"; exit 2; }
 [ $PUBLISH -eq 1 ] && [ "$REF" != main ] && { echo "only main is published; drop --publish to test a branch"; exit 2; }
 [ $PUBLISH -eq 1 ] && [ -n "$PREVIEW_USER" ] && { echo "developer preview and production publish are separate actions"; exit 2; }
+[ -n "$CANDIDATE_SELECTION_ID" ] && [ -z "$PREVIEW_USER" ] && { echo "--candidate-selection-id needs --preview-user"; exit 2; }
+[ -n "$CANDIDATE_SELECTION_ID" ] && [ -z "$REGIONS" ] && { echo "--candidate-selection-id needs --regions"; exit 2; }
+[ -n "$CANDIDATE_SELECTION_ID" ] && ! printf '%s' "$CANDIDATE_SELECTION_ID" | grep -Eq '^[A-Za-z0-9-]{1,128}$' && {
+  echo "--candidate-selection-id must use letters, digits and hyphens"; exit 2;
+}
 [ -n "$PREVIEW_USER" ] && ! printf '%s' "$PREVIEW_USER" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$' && {
   echo "--preview-user must be a 1-39 character alphanumeric/hyphen alias"; exit 2;
 }
@@ -223,7 +229,20 @@ echo "GATE_RESULT=$GATE_RESULT"
 
 if [ -n "$PREVIEW_USER" ]; then
   echo "=== publish temporary developer preview ==="
-  preview_out=$(SSH "cd ~/solar-map && .venv/bin/python tools/publish_preview.py --user '$PREVIEW_USER' --regions '$REGIONS'") || {
+  SITE_ARGS=""
+  if [ -n "$CANDIDATE_SELECTION_ID" ]; then
+    candidate_out=$(SSH "cd ~/solar-map && .venv/bin/python tools/council_candidates.py create $REGIONS --target developer --selection-id '$CANDIDATE_SELECTION_ID'") || {
+      echo "CANDIDATE FAILED -- the build completed, but the selected-set candidate was not created"
+      exit 1
+    }
+    CANDIDATE_ID=$(printf '%s\n' "$candidate_out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["candidate_id"])') || {
+      echo "CANDIDATE FAILED -- the candidate publisher returned invalid JSON"
+      exit 1
+    }
+    printf 'CANDIDATE_ID=%s\n' "$CANDIDATE_ID"
+    SITE_ARGS="--site-dir data/council_candidates/candidates/$CANDIDATE_ID/site"
+  fi
+  preview_out=$(SSH "cd ~/solar-map && .venv/bin/python tools/publish_preview.py --user '$PREVIEW_USER' --regions '$REGIONS' $SITE_ARGS") || {
     echo "PREVIEW FAILED -- the build completed, but the public preview was not updated"
     exit 1
   }

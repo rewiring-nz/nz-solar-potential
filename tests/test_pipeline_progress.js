@@ -56,6 +56,15 @@ assert.match(html, /value="100"/);
 assert.match(html, /Duration 18 min/);
 assert.doesNotMatch(html, /remaining|Last activity/);
 assert.match(P.renderQueueCard({ ...job, status: "succeeded" }, false, true), /Open preview/);
+html = P.renderQueueCard({
+  ...job,
+  status: "succeeded",
+  candidate_preview_url: "/council-candidates/candidate/rooftop-solar.html",
+  candidate: { status: "succeeded", candidate_id: "candidate" },
+}, false, true);
+assert.match(html, /Selected-set candidate:/);
+assert.match(html, /Open candidate map/);
+assert.match(html, /\/council-candidates\/candidate\/rooftop-solar\.html/);
 assert.match(P.renderQueueCard(job, true, true), /data-map-region="christchurch-city\/christchurch\/christchurch-central"/);
 assert.match(P.renderQueueCard(job, true, true), /aria-label="Show Christchurch Central, Christchurch on map"/);
 assert.doesNotMatch(P.renderQueueCard(job, true, true), />Map:/);

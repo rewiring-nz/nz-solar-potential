@@ -1346,6 +1346,8 @@ def _run_shared_cloud_build(
         command.append("--no-imagery")
     if config.get("interactive"):
         command.append("--interactive")
+    if config.get("candidate_selection_id"):
+        command.extend(["--candidate-selection-id", config["candidate_selection_id"]])
     from src import region_ids
     if any(region_ids.is_locality_id(r) for r in region.split()):
         # A locality's inputs are fetched on the VM (src/fetch_regions.py,
@@ -1857,6 +1859,8 @@ def _argument_parser(default_area: str) -> argparse.ArgumentParser:
                         help="start the local preview server but do not open a browser tab")
     parser.add_argument("--no-preview-server", action="store_true",
                         help="do not start a preview server at the end (tools/pipeline_web.py serves the map)")
+    parser.add_argument("--candidate-selection-id",
+                        help="selected-set candidate ID passed through a shared developer build")
     parser.add_argument("--regional-only", action="store_true",
                         help="emit only this region; a batch coordinator owns combine, terrain and validation")
     parser.add_argument("--no-imagery", dest="include_imagery", action="store_false",
@@ -1890,6 +1894,8 @@ def main() -> int:
     import config
     parser = _argument_parser(_default_region(config))
     args = parser.parse_args()
+    if args.candidate_selection_id and args.mode != "cloud":
+        parser.error("--candidate-selection-id is a shared cloud Build data hand-off")
     selected_profile_name = (
         args.profile or os.environ.get("SOLAR_CLOUD_PROFILE")
         if args.mode == "cloud" else args.profile
@@ -1923,6 +1929,8 @@ def main() -> int:
         action = args.cloud or ("build" if not selected_profile_name else "run")
         if selected_profile_name and action == "build":
             parser.error("--cloud build uses the shared VM and cannot be combined with --profile")
+        if args.candidate_selection_id and selected_profile_name:
+            parser.error("--candidate-selection-id uses the shared Developer VM")
         try:
             log = CloudQuickstartLog()
         except OSError as exc:
@@ -1961,6 +1969,7 @@ def main() -> int:
                         _safe_area(selected_region)
                     values = dict(values)
                     values["regions"] = regions
+                    values["candidate_selection_id"] = args.candidate_selection_id
                     if action == "build":
                         values["preview_user"] = _github_alias()
                     description = (

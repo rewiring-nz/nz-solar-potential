@@ -10,11 +10,19 @@ applies:
 | Target | Shows | A build runs | Costs |
 | --- | --- | --- | --- |
 | **Local** | Prepared and built areas in this checkout, plus its cached datasets | `tools/pipeline.py <region>` on this computer, as the [quickstart](quickstart.md) does | Nothing in the cloud |
-| **Developer** | Built areas in developer previews on the shared VM | `tools/pipeline.py "<regions>" --mode cloud --cloud build` on the shared build VM, publishing to your own `devel/<alias>/` preview, as the [cloud quickstart](quickstart-cloud.md) does | Google Cloud, shown before you start |
+| **Developer** | The selected locality set in one immutable developer candidate | `tools/pipeline.py "<regions>" --mode cloud --cloud build` on the shared build VM, assembling and publishing only that selection under your `devel/<alias>/` preview, as the [cloud quickstart](quickstart-cloud.md) does | Google Cloud, shown before you start |
 | **Published** | Built areas in the live map data version | `tools/remote_build.sh --regions "<regions>" --publish` on the shared build VM; it publishes only if the [deploy gate](../../tools/predeploy_check.py) passes | Google Cloud, shown before you start |
 
 The panel never publishes past a failed gate: `--reviewed` is left to the
 command line, after someone has rendered and judged the gate's list.
+
+The current council/town/locality selection in this page is the input to the
+workflow. There is no separate candidate area picker: tick localities in the
+tree, select them on the map or use the filters and **Select all matching**.
+A successful Local or Developer submission automatically creates an immutable
+**selected-set candidate** after every selected locality succeeds. The
+candidate is complete for that selection; it does not imply that every other
+locality in the council was included.
 
 ## Start it
 
@@ -141,11 +149,50 @@ stays open until you close it.
   datasets…** to review or change options before queueing. Grid cells retain
   the build planner. Cloud targets still require explicit acknowledgement of
   the displayed cost.
+- Every whole-locality selection automatically finishes as one immutable
+  selected-set candidate when all selected locality tasks succeed. Grid cells
+  are build pieces and must be combined into a whole locality first.
 - **Push to cloud staging** uploads selected local builds after an explicit
   confirmation; see [Cloud staging and local recovery](#cloud-staging-and-local-recovery).
   Every selected region must be eligible. Developer-VM output is not yet supported.
 - **Cancel queued** removes the selection's waiting jobs.
 - **Clear** unticks everything.
+
+### Selected-set candidates
+
+The council/town/locality tick-box selection remains the only input to candidate
+creation. A successful Local or Developer submission creates a self-contained
+candidate for exactly those selected localities; it does not infer that the
+selection covers an entire council.
+
+Local candidates are stored under ignored
+`data/council_candidates/candidates/<candidate-id>/`. Developer candidates use
+the same format on the shared VM. Each candidate contains frozen regional
+inputs, the selected-region manifest and staging IDs, combined PMTiles/detail/
+address/cell data, selected building markup and both 3D terrain layers, and a
+copied frontend with a relative data URL.
+
+Candidate cleanup is not automatic. Candidates include a full preview, so
+review its local disk use before retaining many versions.
+
+`complete_selection: true` means every named locality succeeded and verified.
+It does not mean every locality belonging to the council was selected. A
+failed, cancelled or blocked locality prevents candidate creation.
+
+Tasks tracks the whole selection through locality work, frozen capture, combine,
+terrain, verification and preview. The 25-region estimate limit is an internal
+planning chunk; it does not create unrelated candidates. A Developer selection
+is one shared-VM district operation and one candidate.
+
+Local candidates open through an immutable loopback URL:
+
+```text
+/council-candidates/<candidate-id>/rooftop-solar.html
+```
+
+Developer candidates publish as an immutable run behind the alias's stable
+`devel/<alias>/rooftop-solar.html` pointer. Building a candidate does not move
+it to private cloud staging, assemble a production release or activate one.
 
 ### Dataset plan and build
 

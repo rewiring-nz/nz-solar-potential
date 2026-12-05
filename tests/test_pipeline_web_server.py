@@ -606,9 +606,18 @@ def test_default_local_jobs_queue_before_planning_and_require_no_cloud_approval(
             assert c.request("POST", "/api/jobs/defaults", {"regions": ["pilot"]}, token=None)[0] == 403
             assert c.request("POST", "/api/jobs/defaults",
                              {"regions": ["pilot"], "target": "developer"})[0] == 400
-            code, result = c.request("POST", "/api/jobs/defaults", {"regions": ["pilot", "other"]})
+            code, result = c.request("POST", "/api/jobs/defaults", {
+                "regions": ["pilot", "other"],
+                "candidate_selection_id": "selection-default",
+                "candidate_regions": ["pilot", "other"],
+                "candidate_finalizer": True,
+            })
             assert code == 202 and len(result["job_ids"]) == 2, result
             assert planning.wait(10)
+            first, last = [server.app.jobs.load(identifier)
+                           for identifier in result["job_ids"]]
+            assert first["candidate_selection_id"] == "selection-default"
+            assert not first["candidate_finalizer"] and last["candidate_finalizer"]
             code, duplicate = c.request("POST", "/api/jobs/defaults", {"regions": ["pilot", "other"]})
             assert code == 202 and duplicate["job_ids"] == []
             assert duplicate["skipped"] == ["pilot", "other"]

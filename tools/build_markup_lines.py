@@ -13,6 +13,7 @@ to every visitor.
 
 Usage: python tools/build_markup_lines.py
 """
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -43,13 +44,14 @@ def _image_shifts():
     return out
 
 
-def main():
+def build(lines: dict, output: Path, building_ids: set[str] | None = None) -> int:
     import pyproj
-    B = json.loads((ROOT / "data/roof_labels.json").read_text())["buildings"]
     shifts = _image_shifts()
     to_wgs = pyproj.Transformer.from_crs(2193, 4326, always_xy=True).transform
     feats = []
-    for k, v in B.items():
+    for k, v in lines.items():
+        if building_ids is not None and str(k) not in building_ids:
+            continue
         if v.get("problem") in VOID:
             continue
         for l in v.get("lines") or []:
@@ -66,10 +68,30 @@ def main():
                                "kind": l.get("kind") or "line"},
                 "geometry": {"type": "LineString", "coordinates": coords},
             })
-    OUT.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
-                              separators=(",", ":")))
-    print(f"{len(feats)} drawn lines -> {OUT} "
-          f"({OUT.stat().st_size/1e3:.0f} kB)")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps({"type": "FeatureCollection", "features": feats},
+                                 separators=(",", ":")))
+    return len(feats)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument(
+        "--building-ids", type=Path,
+        help="JSON list of building IDs to retain; omitted keeps every labelled building",
+    )
+    args = parser.parse_args()
+    lines = json.loads((ROOT / "data/roof_labels.json").read_text())["buildings"]
+    building_ids = None
+    if args.building_ids:
+        value = json.loads(args.building_ids.read_text())
+        if not isinstance(value, list) or any(not isinstance(item, (str, int)) for item in value):
+            parser.error("--building-ids must contain a JSON list of strings or integers")
+        building_ids = {str(item) for item in value}
+    count = build(lines, args.out, building_ids)
+    print(f"{count} drawn lines -> {args.out} "
+          f"({args.out.stat().st_size/1e3:.0f} kB)")
 
 
 if __name__ == "__main__":

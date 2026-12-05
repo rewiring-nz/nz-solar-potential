@@ -7,6 +7,7 @@ Run: .venv/bin/python tests/test_pipeline_web_cloud.py
 """
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -53,6 +54,9 @@ def test_commands_never_publish_past_the_gate():
     assert pub[:5] == ["bash", "tools/remote_build.sh", "--regions", f"a {LOCALITY}", "--publish"]
     assert "--fetch" in pub and pub[-1] == "--no-paid-referee"
     assert "--fetch" not in C.cloud_command("published", "py", ["a"], False)
+    candidate = C.cloud_command(
+        "developer", "py", ["a", LOCALITY], True, "selection-123")
+    assert candidate[-2:] == ["--candidate-selection-id", "selection-123"]
     for cmd in (dev, pub):
         assert "--reviewed" not in cmd and "--keep-running" not in cmd
     for bad in (("local", ["a"]), ("developer", []), ("developer", ["../x"])):
@@ -74,6 +78,11 @@ def test_output_parsing():
     rec = {}
     C.parse_cloud_line("GATE FAILED -- the gate flagged items; not publishing", rec)
     assert rec["gate_result"] == "failed"
+    rec = {"candidate_selection_id": "selection-123"}
+    C.parse_cloud_line("CANDIDATE_ID=" + "a" * 32, rec)
+    C.parse_cloud_line("PREVIEW_URL=https://x/candidate.html", rec)
+    assert rec["candidate"]["candidate_id"] == "a" * 32
+    assert rec["candidate_preview_url"] == "https://x/candidate.html"
 
 
 def test_cost_hours_and_wording():
@@ -363,6 +372,71 @@ def test_pipeline_cli_checks_every_cloud_region_before_any_cloud_call():
     assert result.returncode == 2, "local mode still takes one region"
 
 
+def test_developer_selection_is_one_cloud_job_with_candidate_metadata():
+    import threading
+    from test_pipeline_web_data import KEY, FakeLinz
+    from test_pipeline_web_jobs import _cloud_manager
+    from test_pipeline_web_server import TOKEN, Client
+    from tools.pipeline_webui.server import App, make_server
+
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        jobs = _cloud_manager(Path(tmp))
+        cloud = fake_cloud()
+        estimates = E.EstimateStore(
+            jobs.data,
+            lambda region: {"buildings": 1, "bbox": [168.6, -45.05, 168.61, -45.04],
+                            "bbox_km2": 0.5},
+            disk_free=10**12, cloud=cloud,
+            survey_fn=lambda b, r: {"name": "t", "elevation": "lidar"})
+        app = App(
+            TOKEN, data=jobs.data, root=ROOT, api_key_fn=lambda: KEY,
+            http_get=FakeLinz(), estimates=estimates, jobs=jobs, cloud=cloud)
+        server = make_server(app, 0, quiet=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        client = Client(server.server_address[1])
+        old = os.environ.get("FAKE_CANDIDATE_ID")
+        os.environ["FAKE_CANDIDATE_ID"] = "4" * 32
+        try:
+            identifiers = []
+            for region in ("a", "b"):
+                status, started = client.request(
+                    "POST", "/api/estimate", {"regions": [region], "target": "developer"})
+                assert status == 202
+                for _ in range(100):
+                    estimate = client.request(
+                        "GET", f"/api/estimate/{started['estimate_id']}")[1]
+                    if estimate["status"] != "pending":
+                        break
+                    time.sleep(0.05)
+                assert estimate["status"] == "ready", estimate
+                identifiers.append(estimate["estimate_id"])
+            cost = f"{sum(float(estimate.get('cloud', {}).get('cost_nzd', 0)) for estimate in [estimates.get(item) for item in identifiers]):.2f}"
+            status, result = client.request("POST", "/api/jobs/selection", {
+                "estimate_ids": identifiers,
+                "candidate_selection_id": "selection-aggregate",
+                "candidate_regions": ["a", "b"],
+                "cloud_cost_acknowledged": True,
+                "cost_nzd": cost,
+            })
+            assert status == 202 and len(result["job_ids"]) == 1, result
+            for _ in range(200):
+                job = client.request("GET", f"/api/jobs/{result['job_id']}")[1]
+                if job["status"] in ("succeeded", "failed"):
+                    break
+                time.sleep(0.05)
+            assert job["status"] == "succeeded"
+            assert job["regions"] == ["a", "b"]
+            assert job["candidate"]["candidate_id"] == "4" * 32
+            assert job["candidate_preview_url"] == job["preview_url"]
+        finally:
+            if old is None:
+                os.environ.pop("FAKE_CANDIDATE_ID", None)
+            else:
+                os.environ["FAKE_CANDIDATE_ID"] = old
+            server.shutdown()
+            server.server_close()
+
+
 if __name__ == "__main__":
     for test in (test_commands_never_publish_past_the_gate, test_output_parsing,
                  test_cost_hours_and_wording, test_vm_status_is_cached_and_reports_errors,
@@ -370,6 +444,7 @@ if __name__ == "__main__":
                  test_publish_blockers, test_cloud_estimates, test_remote_catalog,
                  test_live_release_baseline_uses_deployed_configuration_and_detects_changes,
                  test_server_cloud_approval_and_queue,
+                 test_developer_selection_is_one_cloud_job_with_candidate_metadata,
                  test_pipeline_cli_checks_every_cloud_region_before_any_cloud_call):
         test()
     print("pipeline web cloud tests passed")

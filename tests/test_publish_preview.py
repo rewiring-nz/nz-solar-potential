@@ -125,6 +125,40 @@ class PublishPreviewTests(unittest.TestCase):
         self.assertEqual(commands[-1][-1], "gs://rewiring-solar-previews/devel/alice/site-config.js")
         self.assertIn(f"/runs/{run_id}/", uploaded_config[0])
 
+    def test_publishes_frozen_candidate_site_instead_of_working_data(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            candidate = root / "data/council_candidates/candidates/candidate/site"
+            data = candidate / "data"
+            data.mkdir(parents=True)
+            for name in publish_preview.CORE_DATA_FILES:
+                (data / name).write_bytes(b"candidate data")
+            (data / "map_layers.json").write_text('{"candidate":true}', encoding="utf-8")
+            for name in publish_preview.FRONTEND_FILES:
+                (candidate / name).parent.mkdir(parents=True, exist_ok=True)
+                (candidate / name).write_text("<html></html>", encoding="utf-8")
+            (candidate / "site-config.js").write_text(
+                'window.SITE = {\n  dataVersion: "candidate",\n'
+                '  dataBase: "./",\n'
+                '  defaultView: { center: [168.6620, -45.0320], zoom: 15.5 },\n};\n',
+                encoding="utf-8",
+            )
+            commands = []
+
+            def runner(command: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+                commands.append(command)
+                return subprocess.CompletedProcess(command, 0, "", "")
+
+            publish_preview.publish(
+                "alice", "frankton_arm_lake", root=root, site_dir=candidate,
+                run_id="20261017T120000Z-deadbeef", runner=runner)
+
+        sources = [str(item) for command in commands for item in command]
+        self.assertTrue(any(path.endswith("/site/data/buildings.pmtiles")
+                            for path in sources))
+        self.assertTrue(any(path.endswith("/site/rooftop-solar.html")
+                            for path in sources))
+
     def test_configures_public_read_vm_upload_and_expiry(self) -> None:
         commands: list[list[str]] = []
         lifecycle_path: Path | None = None

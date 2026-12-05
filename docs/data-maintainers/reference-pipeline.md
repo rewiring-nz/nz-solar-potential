@@ -58,6 +58,7 @@ warning.
 | `--paid-referee` / `--no-paid-referee` | All | Answer the paid demolition referee question in advance |
 | `--yes`, `-y` | Cloud | Accept the printed cost estimate without a prompt. Does not approve the referee |
 | `--interactive` | Cloud | Stop and ask at a failed review gate; cannot be combined with `--yes` |
+| `--candidate-selection-id ID` | Shared cloud | Internal Build data hand-off: the VM freezes and publishes one selected-set candidate using `tools/council_candidates.py` |
 | `--profile NAME` | Cloud | Use your own VM profile instead of the shared VM |
 | `--profiles-file PATH` | Cloud | Profile file; default `~/.config/nz-solar-potential/cloud-profiles.json` |
 | `--cloud ACTION` | Cloud | Shared VM: `preflight` or `build` (default). Profile: `preflight`, `create`, `bootstrap`, `ssh`, `run` (default), `collect`, `preview`, `status` or `delete` |
@@ -79,6 +80,7 @@ It does not publish and shows no VM cost estimate.
 | `--force` | Rebuild every building |
 | `--yield-only` | Recompute energy from stored geometry, after a solar-model change |
 | `--preview-user ALIAS` | Publish a developer preview under `devel/ALIAS/` |
+| `--candidate-selection-id ID` | With `--preview-user`, assemble and publish the explicit selected regions as one candidate |
 | `--publish` | Publish a production release if the gate passes; `main` only |
 | `--reviewed "why"` | Publish to production although the gate failed |
 | `--interactive` | Stop and ask at a failed gate |

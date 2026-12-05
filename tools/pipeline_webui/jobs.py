@@ -45,6 +45,7 @@ from typing import Callable
 
 from src.region_ids import file_slug, is_grid_selection_id, list_regions, validate
 from src.raster_plan_handoff import plan_digest, plan_for_regions
+from tools.artifact_common import ArtifactError
 from tools.pipeline_webui.cloud import parse_cloud_line
 from tools.pipeline_webui.estimate import referee_note
 from tools.pipeline_webui.common import DATA, ROOT, read_json, web_dir, write_json_atomic
@@ -64,7 +65,7 @@ LANE_OF = {target: lane for lane, targets in LANES.items() for target in targets
 
 CommandBuilder = Callable[[str, str, bool], list]
 CombineBuilder = Callable[[str, list], list]
-CloudBuilder = Callable[[str, str, list, bool], list]
+CloudBuilder = Callable[..., list]
 
 
 class JobError(Exception):
@@ -199,6 +200,8 @@ def progress_summary(job: dict, statuses: list[dict | None], weights: dict[str, 
     cloud = job.get("target", "local") != "local"
     if job.get("waiting"):
         stage = "Waiting for workspace"
+    elif (job.get("candidate") or {}).get("status") == "running":
+        stage = "Creating selected-set candidate"
     elif (job.get("final_combine") or {}).get("status") == "running":
         stage = "Combining map outputs"
     elif cloud:
@@ -263,6 +266,7 @@ class JobManager:
                  terrain_builder: Callable[[str, list, Path], list] | None = None,
                  cloud_builder: CloudBuilder | None = None,
                  cloud_env: Callable[[], dict] | None = None,
+                 candidate_store=None,
                  lock_poll_s: float = LOCK_POLL_S):
         self.data = Path(data)
         self.root = Path(root)
@@ -273,6 +277,7 @@ class JobManager:
         self.terrain_builder = terrain_builder or terrain_command
         self.cloud_builder = cloud_builder
         self.cloud_env = cloud_env
+        self.candidate_store = candidate_store
         self.cancel_grace_s = cancel_grace_s
         self.lock_poll_s = lock_poll_s
         self.dir = web_dir(self.data) / "jobs"
@@ -375,7 +380,8 @@ class JobManager:
                 "estimated_total_s", "current_index", "waiting", "approved", "queue_position",
                 "progress", "progress_known", "current_stage", "current_region", "area_number",
                 "elapsed_s", "eta_s", "eta_overdue", "last_activity_at", "preview_url",
-                "gate_result", "published_version", "error", "reports")}
+                "candidate", "candidate_preview_url", "gate_result", "published_version",
+                "error", "reports")}
 
         out = {}
         for name, (active, queued) in snapshot.items():
@@ -441,6 +447,14 @@ class JobManager:
             raise JobError("operator-bounded local jobs must be submitted one area at a time", 409)
         if any(row.get("selection_count", 1) != 1 for row in rows):
             raise JobError("this estimate groups grid cells; estimate again for separate jobs", 409)
+        if (estimate.get("target") == "developer"
+                and estimate.get("candidate_selection_id")
+                and len(rows) > 1):
+            job = self._prepare_job(estimate, paid_referee, cloud_cost_acknowledged)
+            job["workers"] = 1
+            job["approved"]["workers"] = 1
+            self._enqueue([job])
+            return [job["job_id"]]
         jobs = []
         for row in rows:
             child = {
@@ -469,6 +483,8 @@ class JobManager:
         for job in jobs:
             job["workers"] = workers
             job["approved"]["workers"] = workers
+            job["candidate_finalizer"] = bool(
+                estimate.get("candidate_finalizer") and job is jobs[-1])
         if len(jobs) > 1 and jobs[-1]["lane"] == "local":
             jobs[-1]["combine_existing"] = True
             jobs[-1]["combine_regions"] = [job["regions"][0] for job in jobs]
@@ -482,11 +498,12 @@ class JobManager:
             parallel["estimated_total_s"] = estimate.get("totals", {}).get("total_s")
             parallel["approved"]["workers"] = workers
             parallel["combine_existing"] = True
+            parallel["candidate_finalizer"] = bool(estimate.get("candidate_finalizer"))
             jobs = [parallel]
         self._enqueue(jobs)
         return [job["job_id"] for job in jobs]
 
-    def start_defaults(self, regions: list[str]) -> dict:
+    def start_defaults(self, regions: list[str], selection: dict | None = None) -> dict:
         """Queue local whole-area jobs now; plan each one when it starts."""
         if self.default_planner is None:
             raise JobError("default local planning is not configured", 503)
@@ -516,6 +533,8 @@ class JobManager:
                     continue
                 estimate = {"regions": [{"region": region}], "target": "local",
                             "options": {"include_imagery": True, "paid_referee": False}}
+                if selection:
+                    estimate.update(selection)
                 job = self._prepare_job(estimate, False, False)
                 while job["job_id"] in used_ids or self._job_dir(job["job_id"]).exists():
                     job = self._prepare_job(estimate, False, False)
@@ -525,6 +544,19 @@ class JobManager:
                 lane.queue.append(job["job_id"])
                 created.append(job["job_id"])
                 occupied.append(region)
+            if created and selection and selection.get("candidate_finalizer"):
+                final = self.load(created[-1])
+                for identifier in created[:-1]:
+                    item = self.load(identifier)
+                    item["candidate_finalizer"] = False
+                    self._save(item)
+                final["candidate_finalizer"] = True
+                self._save(final)
+            elif created and selection:
+                for identifier in created:
+                    item = self.load(identifier)
+                    item["candidate_finalizer"] = False
+                    self._save(item)
             if created and (lane.thread is None or not lane.thread.is_alive()):
                 lane.thread = threading.Thread(target=self._worker, args=(lane,), daemon=True,
                                                name="lane-local")
@@ -643,6 +675,20 @@ class JobManager:
             "created": _now(), "started_clock": None, "finished": None,
             "status": "queued", "current_index": -1, "waiting": None,
         }
+        candidate_id = estimate.get("candidate_selection_id")
+        if candidate_id is not None:
+            if not isinstance(candidate_id, str) or not candidate_id.strip():
+                raise JobError("candidate selection ID is invalid")
+            job["candidate_selection_id"] = candidate_id
+            candidate_regions = estimate.get("candidate_regions") or regions
+            if (not isinstance(candidate_regions, list) or not candidate_regions
+                    or any(not isinstance(region, str) for region in candidate_regions)):
+                raise JobError("candidate selection regions are invalid")
+            try:
+                job["candidate_regions"] = [validate(region) for region in candidate_regions]
+            except ValueError as exc:
+                raise JobError(f"candidate selection regions are invalid: {exc}") from exc
+            job["candidate_finalizer"] = bool(estimate.get("candidate_finalizer"))
         if lane_name == "local":
             job["runs"] = [{"region": r, "run_dir": None, "exit_code": None, "status": "queued"}
                            for r in regions]
@@ -656,7 +702,97 @@ class JobManager:
             job["preview_url"] = None
             job["gate_result"] = None
             job["published_version"] = None
+            if job.get("candidate_selection_id"):
+                job["candidate"] = {
+                    "status": "queued",
+                    "selection_id": job["candidate_selection_id"],
+                    "regions": job.get("candidate_regions") or regions,
+                }
         return job
+
+    def _candidate_store(self):
+        if self.candidate_store is None:
+            from tools.council_candidates import CouncilCandidateStore
+            self.candidate_store = CouncilCandidateStore(
+                self.data, frontend=self.root, python=self.python)
+        return self.candidate_store
+
+    def _selection_jobs(self, selection_id: str) -> list[dict]:
+        jobs = []
+        directory = self.dir
+        if not directory.is_dir():
+            return jobs
+        for path in directory.glob("*/job.json"):
+            record = read_json(path)
+            if isinstance(record, dict) and record.get("candidate_selection_id") == selection_id:
+                jobs.append(record)
+        return jobs
+
+    def _finalize_candidate(self, lane: Lane, job: dict, log) -> None:
+        if not job.get("candidate_finalizer"):
+            return
+        selection_id = job.get("candidate_selection_id")
+        regions = job.get("candidate_regions") or job.get("regions") or []
+        failed_runs = [run for run in job.get("runs") or []
+                       if run.get("status") != "succeeded"]
+        if failed_runs or (job.get("final_combine") or {}).get("status") == "failed":
+            job["candidate"] = {
+                "status": "blocked", "selection_id": selection_id,
+                "error": "the selected locality build or final map combine did not succeed",
+            }
+            self._save(job)
+            return
+        related = self._selection_jobs(selection_id)
+        submitted = {region for item in related for region in (item.get("regions") or [])}
+        missing = set(regions) - submitted
+        failures = [item for item in related
+                    if item.get("status") in {"failed", "cancelled", "interrupted"}]
+        pending = [item for item in related
+                   if item.get("status") in {"queued", "running"}
+                   and item.get("job_id") != job.get("job_id")]
+        if missing or failures:
+            reason = (f"selection is missing job records for: {', '.join(sorted(missing))}"
+                      if missing else
+                      f"{len(failures)} selected locality job(s) did not succeed")
+            job["candidate"] = {
+                "status": "blocked", "selection_id": selection_id,
+                "error": reason,
+            }
+            self._save(job)
+            return
+        if pending:
+            job["candidate"] = {
+                "status": "waiting", "selection_id": selection_id,
+                "waiting_jobs": [item["job_id"] for item in pending],
+            }
+            self._save(job)
+            return
+        job["candidate"] = {"status": "running", "selection_id": selection_id}
+        self._save(job)
+        log.write(
+            f"\n=== create council candidate for {len(regions)} selected region(s) ===\n")
+        log.flush()
+        try:
+            manifest = self._candidate_store().create(
+                list(regions), target="local",
+                selection_id=selection_id, job_id=job["job_id"])
+            preview = f"/council-candidates/{manifest['candidate_id']}/rooftop-solar.html"
+            job["candidate"] = {
+                "status": "succeeded",
+                "selection_id": selection_id,
+                "candidate_id": manifest["candidate_id"],
+                "regions": manifest["regions"],
+                "preview_url": preview,
+            }
+            job["candidate_preview_url"] = preview
+        except Exception as exc:  # noqa: BLE001 - persisted as a candidate failure
+            job["candidate"] = {
+                "status": "failed", "selection_id": selection_id,
+                "error": str(exc) if isinstance(exc, ArtifactError) else type(exc).__name__,
+            }
+        self._save(job)
+        if job["candidate"]["status"] == "failed":
+            raise JobError(f"candidate creation failed: {job['candidate']['error']}")
 
     def _enqueue(self, jobs: list[dict]) -> None:
         with self.lock:
@@ -943,6 +1079,9 @@ class JobManager:
                     lane.process = None
                 job["final_combine"].update(
                     exit_code=code, status="succeeded" if code == 0 else "failed")
+            if job.get("candidate_finalizer"):
+                with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
+                    self._finalize_candidate(lane, job, log)
             statuses = [run["status"] for run in job["runs"]]
             if lane.cancel_requested:
                 job["status"] = "cancelled"
@@ -1037,6 +1176,8 @@ class JobManager:
                         lane.process = None
                     job["final_combine"].update(exit_code=code,
                                                 status="succeeded" if code == 0 else "failed")
+                    if job.get("candidate_finalizer"):
+                        self._finalize_candidate(lane, job, log)
             statuses = [r["status"] for r in job["runs"]]
             if lane.cancel_requested:
                 job["status"] = "cancelled"
@@ -1061,6 +1202,8 @@ class JobManager:
                 else:
                     job["current_index"] = 0
                     run["status"] = "running"
+                    if job.get("candidate"):
+                        job["candidate"]["status"] = "building"
                     run["started"] = _now()
                     self._save(job)
                     log.write(f"\n=== {job['target']} build on the shared VM: "
@@ -1069,14 +1212,19 @@ class JobManager:
 
                     def on_line(line):
                         before = (job.get("preview_url"), job.get("gate_result"),
-                                  job.get("published_version"))
+                                  job.get("published_version"), job.get("candidate"))
                         parse_cloud_line(line, job)
                         if before != (job.get("preview_url"), job.get("gate_result"),
-                                      job.get("published_version")):
+                                      job.get("published_version"), job.get("candidate")):
                             self._save(job)
 
-                    cmd = self.cloud_builder(job["target"], self.python, job["regions"],
-                                             job["paid_referee"])
+                    if job.get("candidate_selection_id"):
+                        cmd = self.cloud_builder(
+                            job["target"], self.python, job["regions"],
+                            job["paid_referee"], job["candidate_selection_id"])
+                    else:
+                        cmd = self.cloud_builder(
+                            job["target"], self.python, job["regions"], job["paid_referee"])
                     if not job.get("include_imagery", True):
                         cmd.append("--no-imagery")
                     overrides = job.get("survey_overrides") or {}
@@ -1097,6 +1245,11 @@ class JobManager:
                     run["status"] = ("cancelled" if lane.cancel_requested
                                      else "succeeded" if code == 0 else "failed")
             job["status"] = run["status"] if run["status"] != "queued" else "cancelled"
+            if job.get("candidate") and job["candidate"].get("status") != "succeeded":
+                job["candidate"]["status"] = (
+                    "succeeded" if job["status"] == "succeeded"
+                    and job["candidate"].get("candidate_id")
+                    else "cancelled" if job["status"] == "cancelled" else "failed")
         except Exception as exc:
             job["status"] = "failed"
             job["error"] = f"job runner failed ({type(exc).__name__})"

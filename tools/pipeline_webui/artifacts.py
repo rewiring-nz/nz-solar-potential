@@ -12,6 +12,7 @@ from pathlib import Path
 from tools.artifact_common import ArtifactError, artifact_id, now
 from tools.regional_staging import StagingStore
 from tools.local_releases import AssemblyError, LocalReleases
+from tools.council_candidates import CouncilCandidateStore
 from tools.cloud_staging import CloudStaging, inventory_hash
 from tools.pipeline_webui.common import read_json, write_json_atomic, web_dir
 
@@ -28,6 +29,8 @@ class Artifacts:
         if python is not None:
             options["python"] = python
         self.releases = LocalReleases(self.staging, release_root, **options)
+        self.candidates = CouncilCandidateStore(
+            self.staging.data, staging=self.staging, root=None, **options)
         self.operations = web_dir(data) / "artifact_operations"
         self.lock = threading.Lock()
         self.busy = False

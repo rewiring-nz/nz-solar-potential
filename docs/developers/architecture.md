@@ -61,7 +61,11 @@ The direct layout-to-derive edge represents paths without demolition screening.
 
 Local publication is separate from build execution. `tools/regional_staging.py`
 copies a built region's emitted output into an independently verified, frozen
-staged copy; `tools/local_releases.py` assembles an isolated site
+staged copy. `tools/council_candidates.py` consumes an explicit Build data
+locality selection and freezes, combines and verifies a self-contained
+selected-set candidate, including terrain and candidate-scoped markup. The same
+candidate contract runs locally and on the shared Developer VM. A candidate is
+selection-complete, not council-complete. `tools/local_releases.py` assembles an isolated site
 using the frozen-input combine mode, records comparisons/approvals and atomically
 switches local state. The authenticated web panel exposes the same operations.
 Complete-region replacements carry forward unrelated active regions. Staging and

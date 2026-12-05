@@ -120,6 +120,16 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   (`/api/catalog*`, `tests/test_pipeline_web_catalog.py`). The former
   `data-explorer.html` URL redirects to this page. See
   [docs/data-maintainers/web-pipeline.md](docs/data-maintainers/web-pipeline.md).
+- A successful whole-locality Build data selection automatically creates one
+  immutable selected-set candidate (`tools/council_candidates.py`) after every
+  selected locality succeeds. The existing council/town/locality tree is the
+  workflow input; candidates are selection-complete, not council-complete.
+  Local candidates freeze into ignored `data/council_candidates/`, combine a
+  standalone map with selected markup and both terrain layers, and open through
+  `/council-candidates/<id>/rooftop-solar.html`. Developer selections run one
+  shared-VM operation and use the same candidate contract before updating the
+  alias preview pointer. Candidate creation does not itself push to private
+  cloud staging or publish production; there is no automatic candidate cleanup.
 - **Push to cloud staging** submits selected completed local build outputs through
   `tools/cloud_staging.py` to the private bucket in
   `config.CLOUD_SHARED_BUILD["artifact_staging_bucket"]`, under the immutable
@@ -129,8 +139,9 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   locks, uploads create-only, verifies remote size/SHA metadata and server MD5,
   and writes manifests last. A retry creates new objects; incomplete cloud
   objects can incur charges. No cloud cleanup is implemented. Task history is
-  not a bucket inventory. Developer-VM staging, cloud candidate assembly and
-  promotion are not implemented. See the web-pipeline guide for recovery.
+  not a bucket inventory. Uploading a developer-VM candidate and promoting a
+  cloud candidate remain separate lifecycle work. See the web-pipeline guide
+  for recovery.
 - The retired local staging and release interfaces remain available through
   `tools/regional_staging.py` and `tools/local_releases.py`, preserving existing
   files. Local releases assemble verified complete staged regions into ignored

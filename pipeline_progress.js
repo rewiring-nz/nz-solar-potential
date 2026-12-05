@@ -127,7 +127,8 @@
     const summary = done ? (job.elapsed_s != null ? fmtDur(job.elapsed_s) : "") : queueSummary(job);
     const cost = job.approved && job.approved.cloud_cost_nzd && job.approved.cloud_cost_nzd !== "0" ?
       "Approved estimate: up to NZD " + esc(job.approved.cloud_cost_nzd) : "";
-    const preview = safeLink(job.preview_url) ||
+    const candidate = safeLink(job.candidate_preview_url);
+    const preview = candidate || safeLink(job.preview_url) ||
       (job.status === "succeeded" && (job.target || "local") === "local" ? "/rooftop-solar.html" : null);
     const targetName = job.target || "local";
     const batchNote = job.batch_size > 1
@@ -148,10 +149,12 @@
       ${renderProgress(job, now)}
       ${estimate ? `<div class="muted">${esc(estimate)}</div>` : ""}
       ${cost ? `<div class="muted">${cost}</div>` : ""}
+      ${job.candidate && job.candidate.status ? `<div class="muted">Selected-set candidate:
+        ${esc(job.candidate.status)}${job.candidate.candidate_id ? ` · ${esc(job.candidate.candidate_id)}` : ""}</div>` : ""}
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
       <div class="links">
         <button class="job-title small" data-job="${esc(job.job_id)}">${done && job.status !== "succeeded" ? "View error / log" : "Details / log"}</button>
-        ${preview ? `<a href="${preview}" target="_blank" rel="noopener">Open preview</a>` : ""}
+        ${preview ? `<a href="${preview}" target="_blank" rel="noopener">${candidate ? "Open candidate map" : "Open preview"}</a>` : ""}
         ${(job.reports || []).filter(r => safeLink(r.url)).map(r =>
           `<a href="${safeLink(r.url)}" target="_blank" rel="noopener">${esc(regionTitle(r.region))} report</a>`).join("")}
       </div></div></details>`;

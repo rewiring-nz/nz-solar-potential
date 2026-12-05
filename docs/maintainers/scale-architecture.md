@@ -15,6 +15,13 @@ joins them (`src/combine_regions.py`). Nothing holds more than one region in
 memory, so the combine treats 1,384 regions the same as 35. There is no
 merged district file; `src/merge_regions.py` is retired.
 
+Build data adds a frozen selected-set boundary around the same regional
+outputs. `tools/council_candidates.py` copies the selected locality emissions,
+then combines only that selection into an isolated preview with terrain. It is
+the unit for local/developer UX review, not a claim that a council or the
+country is complete. Production release assembly can later carry forward
+unchanged active regions and replace the selected frozen set.
+
 | output | each region emits | combine does | why it is safe |
 | --- | --- | --- | --- |
 | `panel_layouts.pmtiles` | its own pmtiles | `tile-join` | regions do not overlap; a border tile holds both |

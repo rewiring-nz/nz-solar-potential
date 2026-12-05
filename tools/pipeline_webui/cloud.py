@@ -191,7 +191,8 @@ class Cloud:
                 "CLOUD_ZONE": cfg["zone"], "VM_USER": cfg["ssh_user"]}
 
 
-def cloud_command(target: str, python: str, regions: list[str], paid: bool) -> list[str]:
+def cloud_command(target: str, python: str, regions: list[str], paid: bool,
+                  candidate_selection_id: str | None = None) -> list[str]:
     """The command a cloud job runs. Never adds --reviewed (that stays on the CLI)."""
     if target not in CLOUD_TARGETS:
         raise ValueError(f"not a cloud target: {target}")
@@ -202,8 +203,11 @@ def cloud_command(target: str, python: str, regions: list[str], paid: bool) -> l
     referee = "--paid-referee" if paid else "--no-paid-referee"
     joined = " ".join(regions)
     if target == "developer":
-        return [python, "tools/pipeline.py", joined, "--mode", "cloud", "--cloud", "build",
-                "--yes", "--no-open-browser", referee]
+        command = [python, "tools/pipeline.py", joined, "--mode", "cloud", "--cloud", "build",
+                   "--yes", "--no-open-browser", referee]
+        if candidate_selection_id:
+            command.extend(["--candidate-selection-id", candidate_selection_id])
+        return command
     cmd = ["bash", "tools/remote_build.sh", "--regions", joined, "--publish"]
     if any(is_locality_id(r) for r in regions):
         cmd.append("--fetch")
@@ -222,14 +226,25 @@ def parse_cloud_line(line: str, record: dict) -> None:
     text = line.strip()
     if text.startswith("PREVIEW_URL="):
         record["preview_url"] = text.split("=", 1)[1].strip()
+        if record.get("candidate_selection_id"):
+            record["candidate_preview_url"] = record["preview_url"]
     elif text.startswith("Developer preview: "):
         record.setdefault("preview_url", text.split(": ", 1)[1].strip())
+        if record.get("candidate_selection_id"):
+            record.setdefault("candidate_preview_url", record["preview_url"])
     elif text.startswith("GATE_RESULT="):
         record["gate_result"] = text.split("=", 1)[1].strip()
     elif "GATE FAILED" in text:
         record["gate_result"] = "failed"
     elif text.startswith("PUSHED (data v"):
         record["published_version"] = text.removeprefix("PUSHED (data v").rstrip(")").strip()
+    elif text.startswith("CANDIDATE_ID="):
+        record["candidate"] = {
+            **(record.get("candidate") or {}),
+            "status": "succeeded",
+            "candidate_id": text.split("=", 1)[1].strip(),
+            "selection_id": record.get("candidate_selection_id"),
+        }
 
 
 __all__ = ["CLOUD_TARGETS", "Cloud", "CloudError", "cloud_command", "cloud_env",

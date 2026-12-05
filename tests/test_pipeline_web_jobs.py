@@ -120,6 +120,88 @@ def test_regions_run_in_order_failures_continue_and_combine_runs():
         assert later["status"] == "succeeded" and later["started"] >= job["finished"]
 
 
+def test_successful_local_selection_creates_one_pinned_candidate():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        calls = []
+
+        class Candidates:
+            def create(self, regions, target, selection_id, job_id):
+                calls.append((regions, target, selection_id, job_id))
+                return {
+                    "candidate_id": "1" * 32,
+                    "regions": regions,
+                }
+
+        m.candidate_store = Candidates()
+        estimate = {
+            **_estimate("a", "b"),
+            "candidate_selection_id": "selection-1",
+            "candidate_regions": ["a", "b"],
+            "candidate_finalizer": True,
+        }
+        job = _wait(m, m.start(estimate))
+        assert job["status"] == "succeeded"
+        assert calls == [(["a", "b"], "local", "selection-1", job["job_id"])]
+        assert job["candidate"]["status"] == "succeeded"
+        assert job["candidate_preview_url"] == \
+            "/council-candidates/" + "1" * 32 + "/rooftop-solar.html"
+
+
+def test_failed_local_selection_does_not_create_candidate():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+
+        class Candidates:
+            def create(self, *_args, **_kwargs):
+                raise AssertionError("candidate must not be created")
+
+        m.candidate_store = Candidates()
+        estimate = {
+            **_estimate("a", "bad"),
+            "candidate_selection_id": "selection-2",
+            "candidate_regions": ["a", "bad"],
+            "candidate_finalizer": True,
+        }
+        job = _wait(m, m.start(estimate))
+        assert job["status"] == "failed"
+        assert job["candidate"]["status"] == "blocked"
+
+
+def test_multi_chunk_selection_finalizes_candidate_once_after_last_job():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        calls = []
+
+        class Candidates:
+            def create(self, regions, **_kwargs):
+                calls.append(regions)
+                return {"candidate_id": "2" * 32, "regions": regions}
+
+        m.candidate_store = Candidates()
+        first = {
+            **_estimate("a", "b"),
+            "candidate_selection_id": "selection-many",
+            "candidate_regions": ["a", "b", "c"],
+            "candidate_finalizer": False,
+        }
+        last = {
+            **_estimate("c"),
+            "candidate_selection_id": "selection-many",
+            "candidate_regions": ["a", "b", "c"],
+            "candidate_finalizer": True,
+        }
+        first_jobs = m.start_batch(first)
+        last_jobs = m.start_batch(last)
+        assert [m.load(identifier)["runs"][0]["region"] for identifier in first_jobs + last_jobs] == [
+            "a", "b", "c"]
+        views = [_wait(m, identifier) for identifier in first_jobs + last_jobs]
+        assert all(view["status"] == "succeeded" for view in views)
+        assert calls == [["a", "b", "c"]]
+        assert not any(view.get("candidate") for view in views[:-1])
+        assert views[-1]["candidate"]["status"] == "succeeded"
+
+
 def test_default_jobs_plan_at_launch_skip_duplicates_and_remove_waiting():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _manager(Path(tmp))
@@ -392,12 +474,14 @@ def test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner():
 
 
 CLOUD_FAKE = r'''
-import sys, time
+import os, sys, time
 target, regions = sys.argv[1], sys.argv[2]
 print("building " + target + " " + regions, flush=True)
 if "slow" in regions:
     time.sleep(30)
 print("GATE_RESULT=pass", flush=True)
+if os.environ.get("FAKE_CANDIDATE_ID"):
+    print("CANDIDATE_ID=" + os.environ["FAKE_CANDIDATE_ID"], flush=True)
 print("PREVIEW_URL=https://example.test/devel/me/preview.html", flush=True)
 if target == "published":
     print("PUSHED (data v68)", flush=True)
@@ -407,9 +491,10 @@ if target == "published":
 def _cloud_manager(tmp: Path) -> JobManager:
     m = _manager(tmp)
     (tmp / "cloud.py").write_text(CLOUD_FAKE)
-    m.cloud_builder = lambda target, py, regions, paid: [py, str(tmp / "cloud.py"), target,
-                                                         " ".join(regions)]
-    m.cloud_env = lambda: dict(os.environ, CLOUD_VM="fake")
+    m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+        py, str(tmp / "cloud.py"), target, " ".join(regions)]
+    m.cloud_env = lambda: dict(os.environ, CLOUD_VM="fake",
+                               FAKE_CANDIDATE_ID=os.environ.get("FAKE_CANDIDATE_ID", ""))
     return m
 
 
@@ -443,6 +528,31 @@ def test_cloud_lane_runs_beside_local_and_records_outputs():
         assert published["published_version"] == "68"
         m.cancel(local)
         assert _wait(m, local)["status"] == "cancelled"
+
+
+def test_developer_selection_runs_once_and_records_candidate_preview():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        old = os.environ.get("FAKE_CANDIDATE_ID")
+        os.environ["FAKE_CANDIDATE_ID"] = "3" * 32
+        try:
+            m = _cloud_manager(Path(tmp))
+            estimate = {
+                **_cloud_estimate("developer", "a", "b"),
+                "candidate_selection_id": "selection-cloud",
+                "candidate_regions": ["a", "b"],
+                "candidate_finalizer": True,
+            }
+            identifiers = m.start_batch(estimate)
+            assert len(identifiers) == 1
+            job = _wait(m, identifiers[0])
+            assert job["regions"] == ["a", "b"]
+            assert job["candidate"]["candidate_id"] == "3" * 32
+            assert job["candidate_preview_url"] == job["preview_url"]
+        finally:
+            if old is None:
+                os.environ.pop("FAKE_CANDIDATE_ID", None)
+            else:
+                os.environ["FAKE_CANDIDATE_ID"] = old
 
 
 def test_queued_job_can_be_removed_and_cloud_needs_a_builder():
@@ -575,6 +685,9 @@ def test_queue_and_detail_share_progress_and_recent_outcomes():
 
 if __name__ == "__main__":
     for test in (test_regions_run_in_order_failures_continue_and_combine_runs,
+                 test_successful_local_selection_creates_one_pinned_candidate,
+                 test_failed_local_selection_does_not_create_candidate,
+                 test_multi_chunk_selection_finalizes_candidate_once_after_last_job,
                  test_default_jobs_plan_at_launch_skip_duplicates_and_remove_waiting,
                  test_cancel_during_default_planning_does_not_start_a_build,
                  test_parallel_batch_uses_selected_workers_and_combines_once,
@@ -588,6 +701,7 @@ if __name__ == "__main__":
                  test_workspace_lock_makes_local_jobs_wait_and_stale_jobs_recover,
                  test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner,
                  test_cloud_lane_runs_beside_local_and_records_outputs,
+                 test_developer_selection_runs_once_and_records_candidate_preview,
                  test_queued_job_can_be_removed_and_cloud_needs_a_builder,
                  test_progress_weights_finished_steps,
                  test_progress_does_not_count_abandoned_steps_or_finish_before_combine,

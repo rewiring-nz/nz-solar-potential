@@ -178,6 +178,7 @@ def publish(
     *,
     data_dir: Path = DATA,
     root: Path = ROOT,
+    site_dir: Path | None = None,
     run_id: str | None = None,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> str:
@@ -191,7 +192,12 @@ def publish(
     user_prefix = f"{bucket}/devel/{user.lower()}"
     run_prefix = f"{user_prefix}/runs/{selected_run_id}"
     run_data = f"{run_prefix}/data"
-    required = [data_dir / name for name in CORE_DATA_FILES]
+    selected_site = site_dir.resolve() if site_dir is not None else None
+    frontend_root = selected_site or root
+    candidate_data = (selected_site / "data") if selected_site else data_dir
+    if selected_site and not selected_site.is_dir():
+        raise FileNotFoundError(f"preview candidate site is missing: {selected_site}")
+    required = [candidate_data / name for name in CORE_DATA_FILES]
     missing = [str(path) for path in required if not path.is_file()]
     if missing:
         raise FileNotFoundError(
@@ -201,13 +207,18 @@ def publish(
 
     # Docs are rendered from the checked-out Markdown first, so the uploaded
     # HTML matches this commit; only the renderer's returned assets ship.
-    site_files = tuple(dict.fromkeys((*FRONTEND_FILES, *render_docs(root))))
-    missing_frontend = [str(root / name) for name in site_files if not _safe_file(root / name, root)]
+    site_files = tuple(dict.fromkeys(
+        FRONTEND_FILES if selected_site else (*FRONTEND_FILES, *render_docs(root))))
+    missing_frontend = [
+        str(frontend_root / name)
+        for name in site_files
+        if not _safe_file(frontend_root / name, frontend_root)
+    ]
     if missing_frontend:
         raise FileNotFoundError(
             "preview frontend is missing required files: " + ", ".join(missing_frontend)
         )
-    config_source = root / "site-config.js"
+    config_source = frontend_root / "site-config.js"
     if not config_source.is_file():
         raise FileNotFoundError(f"preview site configuration is missing: {config_source}")
     data_base = f"https://storage.googleapis.com/{bucket.removeprefix('gs://')}/devel/{user.lower()}/runs/{selected_run_id}/"
@@ -218,7 +229,7 @@ def publish(
     # Upload the immutable dataset first. Only move the stable preview pointer
     # after every data object and frontend asset has been written successfully.
     for name in SERVED_FILES:
-        source = data_dir / name
+        source = candidate_data / name
         if source.is_file():
             _gcloud_run([
                 "gcloud", "storage", "cp", "-q",
@@ -226,7 +237,7 @@ def publish(
                 str(source), f"{run_data}/{name}",
             ], runner=runner)
     for name in (*SERVED_DIRS, *STATIC_DIRS):
-        source = data_dir / name
+        source = candidate_data / name
         if source.is_dir():
             _gcloud_run([
                 "gcloud", "storage", "rsync", "-r", "-q",
@@ -235,7 +246,7 @@ def publish(
             ], runner=runner)
 
     for name in site_files:
-        source = root / name
+        source = frontend_root / name
         if not source.is_file():
             raise FileNotFoundError(f"preview frontend asset is missing: {source}")
         _gcloud_run([
@@ -270,6 +281,8 @@ def main() -> int:
         help="grant public read and set the configured preview-object expiry policy",
     )
     parser.add_argument("--regions", help="space-separated configured region names")
+    parser.add_argument("--site-dir", type=Path,
+                        help="immutable candidate site; data is read from SITE_DIR/data")
     args = parser.parse_args()
     if args.configure_bucket:
         if args.regions:
@@ -283,7 +296,7 @@ def main() -> int:
         return 0
     if not args.regions:
         parser.error("--regions is required when publishing a preview")
-    url = publish(args.user, args.regions)
+    url = publish(args.user, args.regions, site_dir=args.site_dir)
     print(f"PREVIEW_URL={url}")
     return 0
 

@@ -110,13 +110,10 @@ class App:
             grid_lookup=lambda region, linz_id, grid_size: GP.grid_cells(
                 region, linz_id, self.api_key(), self.http_get, grid_size),
             api_key_fn=self.api_key, cloud=self.cloud, web_native_default=True)
-        self.jobs = jobs or JobManager(self.data, self.root, python,
-                                       cloud_builder=C.cloud_command,
-                                       cloud_env=lambda: C.cloud_env(self.cloud))
+
         def plan_default(region: str) -> dict:
             identifier = self.estimates.start([region], "local", background=False)
             return self.estimates.get(identifier)
-        self.jobs.default_planner = plan_default
         self.git = git_short(self.root)
         cloud_config = self.cloud.config()
         cloud_staging = CS.CloudStaging(
@@ -124,6 +121,12 @@ class App:
             cloud_config["preview_cost_model"], gcloud=self.cloud.gcloud())
         self.artifacts = Artifacts(self.data, staging_root, release_root, self.root, python,
                                    cloud_staging=cloud_staging)
+        self.jobs = jobs or JobManager(
+            self.data, self.root, python,
+            cloud_builder=C.cloud_command,
+            cloud_env=lambda: C.cloud_env(self.cloud),
+            candidate_store=self.artifacts.candidates)
+        self.jobs.default_planner = plan_default
         # Held while checking and starting a staging copy or queueing a build,
         # so a region cannot be queued and staged at the same time.
         self.stage_gate = threading.Lock()
@@ -293,6 +296,17 @@ class WebHandler(RangeHandler):
             actions = {"create", "verify", "compare", "approve", "activate", "publish", "rollback", "policy", "cleanup"}
             if len(parts) == 2 and parts[1] in actions and method == "POST":
                 return 202, app.artifacts.start(f"release_{parts[1]}", body)
+        if head == "candidates":
+            if parts == ["candidates"] and method == "GET":
+                return 200, {"candidates": app.artifacts.candidates.list()}
+            if len(parts) == 2 and method == "GET":
+                identifier = artifact_id(parts[1])
+                return 200, {"candidate": app.artifacts.candidates.manifest(identifier),
+                             "preview_url":
+                                 f"/council-candidates/{identifier}/rooftop-solar.html"}
+            if (len(parts) == 4 and parts[1] == "incomplete"
+                    and parts[3] == "log" and method == "GET"):
+                return 200, app.artifacts.candidates.incomplete_log(parts[2])
         if head == "staging":
             if parts == ["staging"] and method == "GET":
                 return 200, {"staged": app.artifacts.current_staging(),
@@ -440,9 +454,15 @@ class WebHandler(RangeHandler):
                          "preview_bucket": cfg["preview_bucket"],
                          "busy_with": app.jobs.active_jobs().get("cloud")}
         if head == "jobs":
+            if parts == ["jobs", "selection"] and method == "POST":
+                return 202, self._start_selection_job(body)
             if parts == ["jobs", "defaults"] and method == "POST":
-                if set(body) != {"regions"}:
-                    raise HttpError(400, "default local jobs accept only regions")
+                allowed = {
+                    "regions", "candidate_selection_id",
+                    "candidate_regions", "candidate_finalizer",
+                }
+                if not set(body).issubset(allowed):
+                    raise HttpError(400, "default local jobs received an unsupported field")
                 regions = body.get("regions")
                 if not isinstance(regions, list) or not regions or len(regions) > 100:
                     raise HttpError(400, "select between one and 100 areas")
@@ -458,7 +478,25 @@ class WebHandler(RangeHandler):
                     eligible = [region for region in regions
                                 if not any(covers(area, region) for area in staging)]
                     skipped = [region for region in regions if region not in eligible]
-                    result = app.jobs.start_defaults(eligible) if eligible else {"job_ids": [], "skipped": []}
+                    selection = None
+                    if body.get("candidate_selection_id"):
+                        candidate_regions = body.get("candidate_regions")
+                        if not candidate_regions and not body.get("candidate_finalizer"):
+                            candidate_regions = list(regions)
+                        if type(body.get("candidate_finalizer", False)) is not bool:
+                            raise HttpError(400, "candidate finalizer must be true or false")
+                        selection = {
+                            "candidate_selection_id": body["candidate_selection_id"],
+                            "candidate_regions": candidate_regions,
+                            "candidate_finalizer": bool(body.get("candidate_finalizer")),
+                        }
+                        if (not isinstance(body["candidate_selection_id"], str)
+                                or not isinstance(candidate_regions, list)):
+                            raise HttpError(400, "candidate selection metadata is invalid")
+                    result = (
+                        app.jobs.start_defaults(eligible, selection)
+                        if eligible else {"job_ids": [], "skipped": []}
+                    )
                     result["skipped"].extend(skipped)
                 RS.invalidate()
                 return 202, result
@@ -484,7 +522,26 @@ class WebHandler(RangeHandler):
         raise HttpError(404, "no such API route")
 
     def _start_job(self, body: dict) -> dict:
-        record = self.app.estimates.usable(str(body.get("estimate_id") or ""))
+        supplied = body.get("estimate_record")
+        record = (dict(supplied) if isinstance(supplied, dict)
+                  else dict(self.app.estimates.usable(str(body.get("estimate_id") or ""))))
+        for key in ("candidate_selection_id", "candidate_regions", "candidate_finalizer"):
+            if key in body:
+                record[key] = body[key]
+        if record.get("candidate_selection_id"):
+            if record.get("target") not in {"local", "developer"}:
+                raise HttpError(400, "candidate generation is available for Local and Developer builds")
+            candidate_regions = record.get("candidate_regions")
+            if not candidate_regions and not record.get("candidate_finalizer"):
+                candidate_regions = [row.get("region") for row in record.get("regions") or []]
+                record["candidate_regions"] = candidate_regions
+            if not isinstance(candidate_regions, list) or not candidate_regions:
+                raise HttpError(400, "candidate selection regions are required")
+            if type(record.get("candidate_finalizer", False)) is not bool:
+                raise HttpError(400, "candidate finalizer must be true or false")
+            estimate_regions = {row.get("region") for row in record.get("regions") or []}
+            if not estimate_regions.issubset(set(candidate_regions)):
+                raise HttpError(409, "candidate selection does not contain this estimate")
         target = record.get("target", "local")
         if body.get("target", target) != target:
             raise HttpError(409, "the estimate was made for another target; estimate again")
@@ -527,6 +584,64 @@ class WebHandler(RangeHandler):
         RS.invalidate()
         return {"job_id": job_ids[0], "job_ids": job_ids, "status": "queued"}
 
+    def _start_selection_job(self, body: dict) -> dict:
+        identifiers = body.get("estimate_ids")
+        if (not isinstance(identifiers, list) or not identifiers
+                or any(not isinstance(item, str) for item in identifiers)):
+            raise HttpError(400, "provide estimate IDs for the selected set")
+        estimates = [self.app.estimates.usable(item) for item in identifiers]
+        targets = {item.get("target") for item in estimates}
+        if targets != {"developer"}:
+            raise HttpError(400, "aggregate selection jobs currently support Developer builds")
+        options = [item.get("options") or {} for item in estimates]
+        if any(option != options[0] for option in options):
+            raise HttpError(409, "the selected estimates use different build options; estimate again")
+        rows = [row for item in estimates for row in (item.get("regions") or [])]
+        if not rows:
+            raise HttpError(409, "the selected set has no startable regions")
+        regions = [validate(row["region"]) for row in rows]
+        if len(set(regions)) != len(regions):
+            raise HttpError(409, "the selected set contains a duplicate region")
+        candidate_selection_id = body.get("candidate_selection_id")
+        candidate_regions = body.get("candidate_regions") or regions
+        if not isinstance(candidate_selection_id, str) or not candidate_selection_id:
+            raise HttpError(400, "candidate selection ID is required")
+        if set(validate(region) for region in candidate_regions) != set(regions):
+            raise HttpError(409, "candidate regions no longer match the estimates; estimate again")
+        cost_nzd = sum(float((item.get("cloud") or {}).get("cost_nzd") or 0) for item in estimates)
+        cloud = dict(estimates[0].get("cloud") or {})
+        cloud["cost_nzd"] = f"{cost_nzd:.2f}"
+        cloud["cost_text"] = (
+            f"Estimated Google Cloud cost: up to NZD {cost_nzd:.2f} for the selected "
+            f"Developer candidate across {len(estimates)} estimate batch(es). "
+            "This is an estimate, not a spending cap; actual charges can be higher.")
+        cloud["cost_basis"] = (
+            "Conservative sum of the displayed per-batch Developer estimates; "
+            "the selected locality set runs as one shared-VM operation.")
+        aggregate = {
+            **dict(estimates[0]),
+            "regions": rows,
+            "options": options[0],
+            "totals": {
+                key: sum(float((item.get("totals") or {}).get(key) or 0) for item in estimates)
+                for key in ("buildings", "download_gb", "download_s",
+                            "compute_s", "total_s", "disk_gb")
+            },
+            "cloud": cloud,
+            "candidate_selection_id": candidate_selection_id,
+            "candidate_regions": list(candidate_regions),
+            "candidate_finalizer": True,
+        }
+        return self._start_job({
+            **body,
+            "estimate_record": aggregate,
+            "target": "developer",
+            "workers": 1,
+            "include_imagery": options[0].get("include_imagery", True),
+            "paid_referee": options[0].get("paid_referee", False),
+            "cost_nzd": cloud["cost_nzd"],
+        })
+
     def _stream(self, job_id: str) -> None:
         """Server-sent events: `log` chunks, then `status` when anything changes."""
         jobs = self.app.jobs
@@ -556,7 +671,8 @@ class WebHandler(RangeHandler):
                                        "elapsed_s", "last_activity_at", "current_stage",
                                        "current_region", "area_number", "current_index", "runs",
                                        "final_combine", "waiting", "queue_position",
-                                       "preview_url", "gate_result", "published_version", "error",
+                                       "preview_url", "candidate", "candidate_preview_url",
+                                       "gate_result", "published_version", "error",
                                        "reports")},
                                      default=str)
                 if summary != last_status:
@@ -618,12 +734,45 @@ class WebHandler(RangeHandler):
             self.send_error(getattr(exc, "status", 404), str(exc))
         return True
 
+    def _local_candidate(self, head_only: bool = False) -> bool:
+        path = urllib.parse.urlsplit(self.path).path
+        if not path.startswith("/council-candidates/"):
+            return False
+        if self._refused():
+            return True
+        try:
+            parts = urllib.parse.unquote(path).split("/")
+            identifier = artifact_id(parts[2])
+            manifest = self.app.artifacts.candidates.manifest(identifier)
+            relative = "/".join(parts[3:]) or "rooftop-solar.html"
+            if relative not in {item["path"] for item in manifest["site_inventory"]}:
+                raise HttpError(404, "File is not part of this candidate")
+            site = self.app.artifacts.candidates.path(identifier) / "site"
+            target = site / relative
+            if any(item.is_symlink() for item in (target, *target.parents)):
+                raise HttpError(404, "Invalid candidate file")
+            if not target.resolve().is_relative_to(site.resolve()):
+                raise HttpError(404, "Invalid candidate file")
+            previous_directory, previous_path = self.directory, self.path
+            try:
+                self.directory = str(site)
+                self.path = "/" + relative
+                if head_only:
+                    super().do_HEAD()
+                else:
+                    super().do_GET()
+            finally:
+                self.directory, self.path = previous_directory, previous_path
+        except (ArtifactError, HttpError, OSError, ValueError) as exc:
+            self.send_error(getattr(exc, "status", 404), str(exc))
+        return True
+
     def do_HEAD(self) -> None:
-        if not self._local_release(head_only=True):
+        if not self._local_candidate(head_only=True) and not self._local_release(head_only=True):
             super().do_HEAD()
 
     def do_GET(self) -> None:
-        if self._local_release():
+        if self._local_candidate() or self._local_release():
             return
         if urllib.parse.urlsplit(self.path).path.startswith("/api/"):
             if not self._refused():

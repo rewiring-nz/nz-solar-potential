@@ -146,6 +146,7 @@ run "quickstart map preview" $PY tests/test_quickstart_map.py
 run "shared build plan"     $PY tests/test_build_plan.py
 run "pipeline web panel data" $PY tests/test_pipeline_web_data.py
 run "pipeline web panel jobs" $PY tests/test_pipeline_web_jobs.py
+run "council candidates"      $PY tests/test_council_candidates.py
 run "pipeline per-area queue" $PY tests/test_pipeline_web_batch.py
 run "pipeline web panel server" $PY tests/test_pipeline_web_server.py
 run "pipeline area catalogue, status" $PY tests/test_pipeline_web_catalog.py

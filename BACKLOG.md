@@ -28,6 +28,14 @@ footprints rather than the area bbox, addressing the Waltham first-run mismatch;
 fetch-time footprint validation remains in place. Offline queue and planning
 regressions cover these paths; a fresh real Waltham build has not been run.
 
+Build data now turns each successful Local or Developer whole-locality
+selection into one immutable selected-set candidate. Candidates freeze the
+emitted regions, combine that exact selection with terrain and selected markup,
+and publish a pinned local or developer preview from the same manifest.
+Developer estimate chunks run as one VM operation. Candidate upload to private
+cloud staging and production promotion remain separate work; no real cloud
+candidate build or browser review has run yet.
+
 Build data now has a read-only production baseline readiness check against the
 deployed site's region list and local artifacts; it reports checkout drift and
 refuses a configuration change while reading the baseline. It flags
