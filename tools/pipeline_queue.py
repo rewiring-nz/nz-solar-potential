@@ -126,8 +126,8 @@ def process_group_stopped(group: int) -> bool:
     return False
 
 
-def recover_stale_raster_workspace(ownership: Path) -> bool:
-    """Recover a queue-owned raster lock only when its recorded processes have stopped."""
+def recover_stale_workspace(ownership: Path) -> bool:
+    """Recover a queue-owned lock only when its recorded processes have stopped."""
     if os.name != "posix" or not ownership.is_dir():
         return False
     import fcntl
@@ -139,12 +139,12 @@ def recover_stale_raster_workspace(ownership: Path) -> bool:
             owner = json.loads((ownership / "owner.json").read_text())
         except (OSError, ValueError) as exc:
             raise QueueError(f"Workspace conflict: cannot inspect lock {ownership}: {exc}") from exc
-        if not isinstance(owner, dict) or not owner.get("reservation_id"):
-            return False
+        if not isinstance(owner, dict):
+            raise QueueError(f"Cannot safely inspect workspace owner at {ownership}")
+        reservation_id = owner.get("reservation_id")
         pid, group = owner.get("pid"), owner.get("process_group")
-        registry, reservation_id = owner.get("reservation_registry"), owner["reservation_id"]
         if type(pid) is not int or pid <= 0:
-            raise QueueError(f"Cannot safely recover incomplete raster workspace owner at {ownership}")
+            return False
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
@@ -153,13 +153,23 @@ def recover_stale_raster_workspace(ownership: Path) -> bool:
             return False
         else:
             return False
-        if (type(group) is not int or group <= 0
-                or not isinstance(registry, str) or not Path(registry).is_absolute()
+        if type(group) is not int or group <= 0:
+            # A successfully launched queue task always records its process group.
+            # Without one, descendants cannot be ruled out safely.
+            if reservation_id is not None:
+                raise QueueError(f"Cannot safely recover incomplete raster workspace owner at {ownership}")
+            return False
+        if not process_group_stopped(group):
+            raise QueueError(f"Cannot recover {ownership}: process group {group} is still running")
+        if reservation_id is None:
+            (ownership / "owner.json").unlink()
+            ownership.rmdir()
+            return True
+        registry = owner.get("reservation_registry")
+        if (not isinstance(registry, str) or not Path(registry).is_absolute()
                 or not isinstance(reservation_id, str)
                 or not re.fullmatch(r"[a-f0-9]{32}", reservation_id)):
             raise QueueError(f"Cannot safely recover incomplete raster workspace owner at {ownership}")
-        if not process_group_stopped(group):
-            raise QueueError(f"Cannot recover {ownership}: process group {group} is still running")
         from src.raster_reservations import DiskReservationError, DiskReservations
 
         registry_path = Path(registry)
@@ -174,6 +184,11 @@ def recover_stale_raster_workspace(ownership: Path) -> bool:
         (ownership / "owner.json").unlink()
         ownership.rmdir()
         return True
+
+
+def recover_stale_raster_workspace(ownership: Path) -> bool:
+    """Compatibility wrapper for callers that used the old recovery name."""
+    return recover_stale_workspace(ownership)
 
 
 def upcoming_raster_plans(client: QueueClient, cache_dir: Path, limit: int) -> list[dict]:
@@ -238,8 +253,8 @@ def execute(task: dict[str, Any], attempt: str, log_path: Path, client: QueueCli
     if legacy_ownership.is_dir():
         raise QueueError(
             f"Workspace conflict: {legacy_ownership}. A legacy checkout-wide build is active; wait for it to finish.")
-    if recover_stale_raster_workspace(ownership):
-        print("[queue] Recovered a stopped raster job's reservation and workspace lock.", flush=True)
+    if recover_stale_workspace(ownership):
+        print("[queue] Recovered a stopped job's workspace lock.", flush=True)
     try:
         ownership.mkdir()
     except FileExistsError as exc:

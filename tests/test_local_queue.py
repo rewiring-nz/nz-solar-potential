@@ -27,7 +27,7 @@ sys.path.insert(0, str(ROOT))
 from src.local_queue import Coordinator, QueueClient, QueueError, QueueState
 from tools.pipeline_queue import (
     PROVENANCE_FILES, execute, make_task, report_raster_cleanup, run_local, stop_process,
-    upcoming_raster_plans, recover_stale_raster_workspace,
+    upcoming_raster_plans, recover_stale_raster_workspace, recover_stale_workspace,
 )
 
 
@@ -376,6 +376,25 @@ class LocalQueueTests(unittest.TestCase):
                                      "SOLAR_RASTER_PLAN_SHA256": digest}):
             task = make_task(workspace, "pilot", sys.executable, no_preview_server=True)
         return task, bounds, policy
+
+    @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
+    def test_stale_plain_region_lock_recovers_after_worker_and_group_stop(self):
+        lock = self.directory / "data/pipeline-region-locks/pilot"
+        lock.mkdir(parents=True)
+        (lock / "owner.json").write_text(json.dumps({
+            "pid": 99999999, "process_group": 99999998,
+            "task": "stopped", "attempt": "old"}))
+        self.assertTrue(recover_stale_workspace(lock))
+        self.assertFalse(lock.exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
+    def test_plain_region_lock_with_live_owner_is_not_recovered(self):
+        lock = self.directory / "data/pipeline-region-locks/pilot"
+        lock.mkdir(parents=True)
+        (lock / "owner.json").write_text(json.dumps({
+            "pid": os.getpid(), "process_group": os.getpgrp()}))
+        self.assertFalse(recover_stale_workspace(lock))
+        self.assertTrue(lock.exists())
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_stale_raster_recovery_checks_owner_group_and_record(self):

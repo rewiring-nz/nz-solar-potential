@@ -754,8 +754,15 @@ Local builds:
 - Duplicate work for one region is locked; a different region may run at the
   same time. Shared combine and validation remain serial. The panel also waits
   for legacy command-line checkout locks at `data/pipeline-workspace.lock`.
-- If the panel is stopped mid-build, that job shows as `interrupted` next
-  time.
+- Stopped queue-owned region locks are checked against both their worker PID
+  and process group. The Build data health check and the next conflicting job
+  remove the lock only after all recorded consumers have stopped; live,
+  incomplete or reservation-backed owners that cannot be verified remain
+  blocked for inspection.
+- If the panel is stopped mid-build, that job shows as `interrupted` next time.
+  A locality or grid cell is treated as incomplete until it is resubmitted and
+  finishes successfully; a killed attempt is never accepted as partial
+  completion.
 
 ## Cloud builds
 

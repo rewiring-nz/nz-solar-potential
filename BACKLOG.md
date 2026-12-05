@@ -1,5 +1,12 @@
 # Backlog
 
+Build data now removes orphaned queue-owned region locks when both the recorded
+worker PID and process group have stopped. The health check performs the same
+serialized recovery as a conflicting queued build; live, incomplete and
+reservation conflicts remain blocked. Each interrupted locality or grid cell
+still requires a deliberate successful resubmission, so failed partial work is
+never counted as complete.
+
 The Build data and rooftop-solar page links now retain the geographic map
 extent in both directions. Root loopback rooftop maps read the latest combined
 local outputs rather than the published bucket; `?data=published` remains

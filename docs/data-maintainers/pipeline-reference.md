@@ -248,9 +248,10 @@ It does not automatically
 clean the cache to make room. The reservation is bound to the frozen bounds
 and rechecked during mapped acquisition. When the pipeline process and its
 recorded process group have stopped, the worker releases the reservation and
-workspace lock and reports the pipeline's result. A later local submission
-automatically recovers a stale raster lock when its recorded worker and process
-group have stopped and the reservation is unlocked. Recovery is serialized.
+workspace lock and reports the pipeline's result. A later local submission or
+Build data health check automatically recovers a stale region lock when its
+recorded worker and process group have stopped. For a mapped job, recovery also
+requires and recovers the unlocked disk reservation. Recovery is serialized.
 Process-group checks cannot detect detached descendants, so builds must keep
 all consumers in the supervised group. Incomplete ownership records, active
 groups, an active reservation or recovery errors prevent automatic recovery.
@@ -643,10 +644,15 @@ Inspect status while the coordinator runs:
   checked. The lock's `owner.json` records the process group when launch
   succeeds. This check cannot detect descendants that leave that group;
   inspect and stop all consumers before manually recovering the lock.
+  Stopped plain or reservation-backed region locks are recovered automatically
+  before queue work and by the Build data health check; active or incomplete
+  ownership remains blocked.
 - Ctrl+C stops the foreground coordinator/worker. The pipeline-managed pool
   stops its workers on interruption. Attempt ownership rejects stale
   acknowledgements; there is no automatic lease takeover, retry or failover.
   Failed tasks stay failed and require deliberate resubmission with a new id.
+  A region is the completion boundary: a stopped or failed attempt does not
+  publish a partial region as complete.
 - Clean coordinator shutdown marks pending/running tasks interrupted.
   After a crash, pending tasks remain pending on restart; running tasks
   become interrupted. A hard-killed worker can leave a task running until

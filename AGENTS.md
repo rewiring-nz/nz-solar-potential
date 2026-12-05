@@ -40,7 +40,8 @@ and an active, bound local queue reservation. Local web jobs default to the
 national DSM mapping and use automatic disk estimates, not guaranteed bounds;
 the CLI retains its operator-bounded opt-in. Queue jobs release reservations
 and workspace locks after their recorded process group stops; a subsequent
-submission recovers stopped raster-job locks automatically. Detached
+submission or Build data health check recovers stopped plain and reservation-backed
+region locks automatically. Detached
 descendants are not detectable. Automatically estimated mapped web jobs can be
 queued in batches and run sequentially, with per-job admission at launch;
 operator-supplied bounds remain specific to one area per submission. Local web estimates
@@ -432,8 +433,11 @@ figure for the same thing. Code enforces this:
   `src/fetch_regions.py`, `src/raster_plan_handoff.py`).
 - The local queue retains its workspace lock and fails the task if its POSIX
   pipeline process group survives its leader or cannot be checked
-  (`tools/pipeline_queue.py`). Descendants that leave the group are not detected;
-  stop all consumers before manually recovering a retained lock.
+  (`tools/pipeline_queue.py`). Queue-owned plain and reservation-backed locks
+  are recovered after both the worker PID and process group stop; the Build
+  data health check uses the same recovery. Descendants that leave the group
+  are not detected; stop all consumers before manually recovering a retained
+  lock.
 - Layout workers close their DSM and imagery datasets through a multiprocessing
   finalizer before interpreter teardown, avoiding Rasterio callback errors
   during spawned-worker shutdown (`src/build_layout_geojson.py`).

@@ -322,6 +322,22 @@ def test_workspace_lock_makes_local_jobs_wait_and_stale_jobs_recover():
                 raise AssertionError(bad)
 
 
+def test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        lock = m.data / "pipeline-region-locks" / "a"
+        lock.mkdir(parents=True)
+        write_json_atomic(lock / "owner.json", {
+            "pid": 99999999, "process_group": 99999998, "task": "dead"})
+        assert m.workspace_owner("a") is None
+        assert not lock.exists()
+
+        write_json_atomic(lock / "owner.json", {
+            "pid": os.getpid(), "process_group": os.getpgrp(), "task": "live"})
+        assert m.workspace_owner("a")["task"] == "live"
+        assert lock.exists()
+
+
 CLOUD_FAKE = r'''
 import sys, time
 target, regions = sys.argv[1], sys.argv[2]
@@ -515,6 +531,7 @@ if __name__ == "__main__":
                  test_job_environment_overrides_preserve_parent_environment,
                  test_cancel_sends_sigint_and_skips_the_rest,
                  test_workspace_lock_makes_local_jobs_wait_and_stale_jobs_recover,
+                 test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner,
                  test_cloud_lane_runs_beside_local_and_records_outputs,
                  test_queued_job_can_be_removed_and_cloud_needs_a_builder,
                  test_progress_weights_finished_steps,

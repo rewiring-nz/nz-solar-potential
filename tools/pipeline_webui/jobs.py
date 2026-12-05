@@ -325,19 +325,37 @@ class JobManager:
         jobs.sort(key=lambda j: j.get("created") or "", reverse=True)
         return jobs[:LIST_LIMIT]
 
-    def workspace_lock(self, region: str | None = None) -> Path | None:
+    def workspace_locks(self, region: str | None = None) -> list[Path]:
         legacy = self.data / "pipeline-workspace.lock"
-        if legacy.is_dir():
-            return legacy
         locks = self.data / "pipeline-region-locks"
-        if not locks.is_dir():
-            return None
-        candidates = [locks / file_slug(region)] if region else list(locks.iterdir())
-        return next((lock for lock in candidates if lock.is_dir()), None)
+        regional = ([locks / file_slug(region)] if region
+                    else list(locks.iterdir()) if locks.is_dir() else [])
+        return ([legacy] if legacy.is_dir() else []) + [
+            lock for lock in regional if lock.is_dir()]
 
-    def workspace_owner(self, region: str | None = None) -> dict | None:
-        lock = self.workspace_lock(region)
-        return (read_json(lock / "owner.json", {}) or {}) if lock else None
+    def recover_stale_workspace_locks(self, region: str | None = None) -> dict[str, str]:
+        from tools.pipeline_queue import recover_stale_workspace
+
+        errors = {}
+        for lock in self.workspace_locks(region):
+            try:
+                recover_stale_workspace(lock)
+            except Exception as exc:  # noqa: BLE001 - report the blocking owner to the UI
+                errors[str(lock.relative_to(self.data))] = str(exc)
+        return errors
+
+    def workspace_lock(self, region: str | None = None) -> Path | None:
+        return next(iter(self.workspace_locks(region)), None)
+
+    def workspace_owner(self, region: str | None = None, *, recover: bool = True) -> dict | None:
+        if recover:
+            self.recover_stale_workspace_locks(region)
+        for lock in self.workspace_locks(region):
+            owner = read_json(lock / "owner.json")
+            if isinstance(owner, dict):
+                return owner
+            return {}
+        return None
 
     def queue(self) -> dict:
         """Each lane's running job and its queued jobs, in run order."""
@@ -690,20 +708,25 @@ class JobManager:
         announced = False
         while not lane.cancel_requested:
             lock = self.workspace_lock(region)
+            if lock:
+                from tools.pipeline_queue import recover_stale_workspace
+                try:
+                    if recover_stale_workspace(lock):
+                        log.write("Recovered a stopped build's workspace lock.\n")
+                        log.flush()
+                        continue
+                except Exception as exc:  # noqa: BLE001 - retain the lock and show why
+                    log.write(f"Workspace lock recovery needs inspection: {exc}\n")
+                    log.flush()
             owner = (read_json(lock / "owner.json", {}) or {}) if lock else None
-            if owner is None:
+            if lock is None:
                 if announced:
                     job["waiting"] = None
                     self._save(job)
                 return True
-            if owner.get("reservation_id"):
-                from tools.pipeline_queue import recover_stale_raster_workspace
-                if recover_stale_raster_workspace(lock):
-                    log.write("Recovered a stopped raster job's reservation and workspace lock.\n")
-                    log.flush()
-                    continue
             if not announced:
-                job["waiting"] = ("a CLI build holds data/pipeline-workspace.lock "
+                lock_name = lock.relative_to(self.data)
+                job["waiting"] = (f"a build holds {lock_name} "
                                   f"(pid {owner.get('pid', '?')}); waiting for it to finish")
                 self._save(job)
                 log.write(job["waiting"] + "\n")

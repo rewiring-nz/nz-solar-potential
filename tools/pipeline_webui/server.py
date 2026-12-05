@@ -248,9 +248,12 @@ class WebHandler(RangeHandler):
     # ---- routes --------------------------------------------------------
     def _health(self) -> dict:
         jobs = self.app.jobs
+        lock_errors = jobs.recover_stale_workspace_locks()
         return {"ok": True, "git": self.app.git, "active_job": jobs.active,
                 "active_jobs": jobs.active_jobs(),
-                "workspace_lock": jobs.workspace_owner() is not None and jobs.active is None,
+                "workspace_lock": jobs.workspace_owner(recover=False) is not None
+                                  and jobs.active is None,
+                "workspace_lock_errors": lock_errors,
                 "linz_key": bool(self.app.api_key_fn()), "max_regions": E.MAX_REGIONS}
 
     def _route(self, method: str, parts: list[str], query: dict, body: dict):

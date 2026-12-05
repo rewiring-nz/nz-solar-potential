@@ -1917,7 +1917,9 @@
         await api("jobs");  // verifies the token
         writable = true;
         if (!health.linz_key) banner("No LINZ API key found (environment, .env or Secret Manager): estimates for new areas will fail.");
-        else if (health.workspace_lock) banner("A command-line build is running in this checkout; new builds wait until it ends.");
+        else if (Object.keys(health.workspace_lock_errors || {}).length) banner(
+          "A build lock could not be verified safely. Inspect the running processes and lock owner before restarting this area.");
+        else if (health.workspace_lock) banner("Another build owns a lock in this checkout; conflicting area builds wait until it ends.");
       }
       const lanes = health.active_jobs || {};
       $("server-info").textContent = `Local server · code ${health.git || "?"}` +
