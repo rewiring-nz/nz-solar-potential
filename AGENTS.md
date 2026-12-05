@@ -718,6 +718,13 @@ figure for the same thing. Code enforces this:
   (`Buildings3D.setDrape`) drapes the LINZ aerial photo over the 3D roofs,
   for checking the drawn shape against the photo; the panels stay on unless
   the page's overlay is switched off.
+  How 3D panels are drawn: `?SOLAR_PANEL_LOOK=real|flat`, `SITE.panelLook`
+  or `Buildings3D.setPanelLook` (`PANEL_LOOK` in `buildings3d.js`, default
+  `flat`). `real` draws cells, frame, busbars and glass in the fragment
+  shader from a per-vertex panel frame (no textures or extra geometry),
+  fading detail under about 3 px; the panel's colour (navy or its economics
+  band) is the cell colour. Measured on a Mac at zoom 18.6: both looks hold
+  the 60 fps cap (median 16.7 ms a frame).
 - Two prepare steps in `src/build_plan.py` (every engine), both on by default
   (`=0` turns either off). `SOLAR_OUTLINE_FIT`: `src/outline_fit.py` slides an outline that is
   clearly offset from the roof the LiDAR sees onto it (writes

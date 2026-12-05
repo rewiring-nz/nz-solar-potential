@@ -121,6 +121,18 @@
   // surface itself. "faces" draws every face as a plane whatever the survey
   // says (the view before this rule); "lidar" draws the survey everywhere.
   let ROOF_MODE = (/[?&]SOLAR_3D_ROOF=(faces|lidar|auto)\b/.exec(location.search) || [])[1] || "auto";
+  // HOW A PANEL IS DRAWN (switch: ?SOLAR_PANEL_LOOK=real|flat, SITE.panelLook,
+  // or Buildings3D.setPanelLook). "flat": one shaded colour per panel. "real":
+  // the panel surface is drawn by the fragment shader from each panel's own
+  // (u, v) frame: a 6 x 20 grid of half-cut cells split across the middle,
+  // faint busbars, a 35 mm aluminium frame, and the glass's sky reflection and
+  // sun glint. Cost: three floats per panel vertex and a few dozen shader
+  // operations per panel pixel; no textures, no extra geometry, the batches
+  // are unchanged. Detail finer than about 3 px fades to its average colour,
+  // so far views do not shimmer. The panel's own colour (navy, or its
+  // economics band) is the cell colour, so every colour mode still reads.
+  let PANEL_LOOK = (/[?&]SOLAR_PANEL_LOOK=(real|flat)\b/.exec(location.search) || [])[1]
+    || (window.SITE && window.SITE.panelLook) || "flat";
   // FIT_TOL_M is half the weld's step limit (WELD_STEP_M, 0.6 m): two faces
   // that each lie within it of one surveyed surface meet within the limit, so
   // faces that pass are welded into one skin where the survey shows no step.
@@ -151,6 +163,7 @@
     wallLine: [0.40, 0.42, 0.45],
     panel: hex("#0d2c5e"),
     panelLine: hex("#8fb4e3"),
+    panelFrame: [0.72, 0.74, 0.77],
     select: hex("#ffd166"),
     selectLine: hex("#f5a300"),
   };
@@ -1132,16 +1145,39 @@
       } else z = f ? (x, y) => surfZ(f, x, y) - ground + PANEL_UP : (x, y) => fillZ(x, y) + FILL_DROP + PANEL_UP;
       const tr = triangulate(rings);
       const P = tr.pts.map(p => [p[0], p[1], z(p[0], p[1])]);
-      const pos = [];
-      for (const t of tr.faces) for (const k of t) pos.push(P[k][0], P[k][1], P[k][2]);
+      let sh = 0.62 + 0.42 * LIGHT[2];
+      if (f) { const nl = Math.hypot(f.a, f.b, 1); sh = shade(-f.a / nl, -f.b / nl, 1 / nl, 0.62, 0.5); }
+      // the panel's own frame for the "real" look: axes along its longest
+      // plan edge and across it, lengths measured on the tilted surface so a
+      // portrait panel on a steep face still reads long side down the slope;
+      // u runs 0..1 across the short side, v along the long side
+      let ex = 1, ey = 0, best = -1;
+      for (let i = 0; i < r.length; i++) {
+        const a = r[i], b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+        if (L > best) { best = L; ex = (b[0] - a[0]) / L; ey = (b[1] - a[1]) / L; }
+      }
+      let s0 = Infinity, s1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+      for (const p of r) {
+        const s = p[0] * ex + p[1] * ey, t = -p[0] * ey + p[1] * ex;
+        if (s < s0) s0 = s; if (s > s1) s1 = s; if (t < t0) t0 = t; if (t > t1) t1 = t;
+      }
+      const zc = z(cx, cy);
+      const lenS = (s1 - s0) * Math.hypot(1, z(cx + ex, cy + ey) - zc);
+      const lenT = (t1 - t0) * Math.hypot(1, z(cx - ey, cy + ex) - zc);
+      const sLong = lenS >= lenT;
+      const pos = [], uv = [];
+      for (const t of tr.faces) for (const k of t) {
+        pos.push(P[k][0], P[k][1], P[k][2]);
+        const s = (P[k][0] * ex + P[k][1] * ey - s0) / Math.max(s1 - s0, 1e-6);
+        const w = (-P[k][0] * ey + P[k][1] * ex - t0) / Math.max(t1 - t0, 1e-6);
+        uv.push(sLong ? w : s, sLong ? s : w, sh);
+      }
       const edge = [];
       for (let i = 0; i < r.length; i++) {
         const p = r[i], qq = r[(i + 1) % r.length];
         edge.push(p[0], p[1], z(p[0], p[1]) + 0.012, qq[0], qq[1], z(qq[0], qq[1]) + 0.012);
       }
-      let sh = 0.62 + 0.42 * LIGHT[2];
-      if (f) { const nl = Math.hypot(f.a, f.b, 1); sh = shade(-f.a / nl, -f.b / nl, 1 / nl, 0.62, 0.5); }
-      return { q, pos, edge, sh };
+      return { q, pos, uv, edge, sh };
     }
     const panels = F.panels.map(p => liftPanel(p.q, p.rings));
 
@@ -1479,16 +1515,18 @@
       for (const r of b.recs) for (const p of panelList(r)) { lists.push([p, gOf(r), r]); nf += p.pos.length; ne += p.edge.length; np++; }
     }
     const pp = new Float32Array(nf), pc = new Float32Array(nf), pl = new Float32Array(ne), pn = new Float32Array(nf / 3 * 2);
+    const pu = new Float32Array(nf);
     let of = 0, oe = 0;
     for (const [p, lift, rec] of lists) {
       leanFill(pn, of / 3, p.pos.length / 3, rec);
       const col = panelColour(p.q), r = col[0] * p.sh, g = col[1] * p.sh, bl = col[2] * p.sh;
       liftInto(pp, of, p.pos, lift);
+      pu.set(p.uv, of);
       for (let i = 0; i < p.pos.length; i += 3) { pc[of + i] = r; pc[of + i + 1] = g; pc[of + i + 2] = bl; }
       of += p.pos.length;
       liftInto(pl, oe, p.edge, lift); oe += p.edge.length;
     }
-    setGeom(b.panels, pp, pc, pn);
+    setGeom(b.panels, pp, pc, pn, pu);
     setGeom(b.panelLines, pl, null);
     b.np = np;
   }
@@ -1522,11 +1560,12 @@
     setGeom(R.sel, new Float32Array(sp), null);
     S.map.triggerRepaint();
   }
-  function setGeom(obj, pos, col, lean) {
+  function setGeom(obj, pos, col, lean, pnl) {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     if (col) g.setAttribute("color", new THREE.BufferAttribute(col, 3));
     if (lean) g.setAttribute("sunLean", new THREE.BufferAttribute(lean, 2));
+    if (pnl) g.setAttribute("pnl", new THREE.BufferAttribute(pnl, 3));
     obj.geometry.dispose();
     obj.geometry = g;
     obj.visible = pos.length > 0;
@@ -1679,6 +1718,58 @@ float sunFactor() {
     mat.customProgramCacheKey = () => "sun-shaded";
     return mat;
   }
+  // The "real" panel look (see PANEL_LOOK). pnl = (u across the short side,
+  // v along the long side, the face's light factor). Measurements of a common
+  // 1134 x 1722 mm half-cut module: 6 x 20 cells, 35 mm frame (3.1% of the
+  // width, 2.0% of the length), a 5 mm split across the middle.
+  function realPanelMaterial() {
+    const U = Object.assign({ uLight: { value: new THREE.Vector3(...LIGHT) } }, sunUniforms());
+    return new THREE.ShaderMaterial({
+      uniforms: U, side: THREE.DoubleSide,
+      vertexShader: "attribute vec3 color; attribute vec2 sunLean; attribute vec3 pnl;" +
+        " varying vec3 vc; varying vec3 vp; varying vec3 vSunPos; varying vec2 vSunLean;" +
+        "void main() { vc = color; vp = pnl; vSunPos = position; vSunLean = sunLean;" +
+        " gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+      fragmentShader: SUN_GLSL + `
+uniform vec3 uLight; varying vec3 vc; varying vec3 vp;
+// coverage of lines of half-width w (in cells) at every integer of x,
+// antialiased, and faded to its mean coverage once a cell is under ~3 px
+float grid(float x, float w) {
+  float fw = max(fwidth(x), 1e-5);
+  float d = abs(fract(x + 0.5) - 0.5);
+  float a = 1.0 - smoothstep(w - fw, w + fw, d);
+  return mix(a, min(2.0 * w, 1.0), smoothstep(0.15, 0.35, fw));
+}
+void main() {
+  float u = vp.x, v = vp.y, sh = vp.z;
+  const float FU = 0.031, FV = 0.020;
+  // monocrystalline cells read darker than the flat colour
+  vec3 c = vc * 0.78;
+  // cells sit inside the frame
+  float cu = (u - FU) / (1.0 - 2.0 * FU) * 6.0, cv = (v - FV) / (1.0 - 2.0 * FV) * 20.0;
+  vec3 gapCol = vec3(0.62, 0.66, 0.72) * sh, busCol = vec3(0.45, 0.48, 0.53) * sh;
+  c = mix(c, busCol, 0.12 * grid(cu * 4.0 - 0.5, 0.05));
+  c = mix(c, gapCol, 0.40 * max(grid(cu, 0.018), grid(cv, 0.035)));
+  c = mix(c, gapCol, 0.70 * grid(v - 0.5, 0.004));
+  // glass: sky reflection rising toward grazing views, and a glint where
+  // the light (the sun when simulated) mirrors toward the eye
+  vec3 n = normalize(cross(dFdx(vSunPos), dFdy(vSunPos)));
+  vec3 V = normalize(uEye - vSunPos);
+  if (dot(n, V) < 0.0) n = -n;
+  vec3 L = uSunOn > 0.5 ? uSunDir : uLight;
+  float fr = pow(1.0 - clamp(dot(n, V), 0.0, 1.0), 4.0);
+  float sp = pow(max(dot(n, normalize(L + V)), 0.0), 90.0) * step(0.0, L.z);
+  c += vec3(0.55, 0.66, 0.82) * (0.02 + 0.16 * fr) + vec3(1.0, 0.97, 0.9) * 0.55 * sp;
+  // the aluminium frame, last, so the glass does not tint it
+  float au = fwidth(u), av = fwidth(v);
+  float edge = max(1.0 - smoothstep(FU - au, FU + au, min(u, 1.0 - u)),
+                   1.0 - smoothstep(FV - av, FV + av, min(v, 1.0 - v)));
+  edge = mix(edge, 2.0 * (FU + FV), smoothstep(0.5 * FV, 1.5 * FV, max(au, av)));
+  c = mix(c, vec3(0.72, 0.74, 0.77) * sh, edge);
+  gl_FragColor = vec4(c * sunFactor(), 1.0);
+}`,
+    });
+  }
   // Called by sun_shadows.js whenever the map's shadows change: null when the
   // simulation is off, { down } at night, else { az, alt, fields }.
   let sunNow = null, fieldSig = "";
@@ -1785,9 +1876,12 @@ float sunFactor() {
           " gl_FragColor = vec4(c * sunFactor(), 1.0); }",
         side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }),
       lines: new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.75 }),
-      panels: sunShaded(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })),
+      panelsFlat: sunShaded(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide })),
+      panelsReal: realPanelMaterial(),
       panelLines: new THREE.LineBasicMaterial({ color: new THREE.Color(...C.panelLine), transparent: true, opacity: 0.8 }),
     };
+    mat.panels = PANEL_LOOK === "real" ? mat.panelsReal : mat.panelsFlat;
+    if (PANEL_LOOK === "real") mat.panelLines.color.setRGB(...C.panelFrame);
     // same depths as the main mesh (same polygon offset), drawn after it with
     // the default less-or-equal test, so it paints over its own building only
     const selMesh = new THREE.Mesh(new THREE.BufferGeometry(), sunShaded(new THREE.MeshBasicMaterial({ vertexColors: true,
@@ -1832,11 +1926,12 @@ float sunFactor() {
         .scale(new THREE.Vector3(S.O.s, -S.O.s, S.O.s * S.k));
       R.camera.projectionMatrix = m.multiply(l);
       R.mvp = R.camera.projectionMatrix.clone();
-      if (SU && SU.uSunOn.value) {
-        // the eye in model space: clip (0, 0, 1, 0) is the point all view rays share
+      if (SU) {
+        // the eye in model space: clip (0, 0, 1, 0) is the point all view
+        // rays share (the sun's face test and the panels' glass both use it)
         const e = new THREE.Vector4(0, 0, 1, 0).applyMatrix4(R.mvp.clone().invert());
         if (Math.abs(e.w) > 1e-12) SU.uEye.value.set(e.x / e.w, e.y / e.w, e.z / e.w);
-        fieldBox();
+        if (SU.uSunOn.value) fieldBox();
       }
       const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
       const fb = gl.getParameter(gl.FRAMEBUFFER_BINDING);
@@ -2136,6 +2231,18 @@ float sunFactor() {
       return ROOF_MODE;
     },
     get roofMode() { return ROOF_MODE; },
+    // "flat" | "real": how panels are drawn (see PANEL_LOOK)
+    setPanelLook(m) {
+      if (!/^(flat|real)$/.test(m)) return PANEL_LOOK;
+      PANEL_LOOK = m;
+      if (!R) return PANEL_LOOK;
+      R.mat.panels = m === "real" ? R.mat.panelsReal : R.mat.panelsFlat;
+      R.mat.panelLines.color.setRGB(...(m === "real" ? C.panelFrame : C.panelLine));
+      for (const b of R.batches) b.panels.material = R.mat.panels;
+      S.map.triggerRepaint();
+      return PANEL_LOOK;
+    },
+    get panelLook() { return PANEL_LOOK; },
     // every built roof's distance from the survey, for before/after measures
     fitAll() { const o = []; S.cache.forEach(r => o.push({ bid: r.bid, n: r.fit.n, mean: r.fit.mean, within05: r.fit.within05, lidar: r.fit.lidarShare })); return o; },
   };
