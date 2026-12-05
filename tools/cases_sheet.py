@@ -15,9 +15,14 @@ the survey photo without the map's shift, which is not what the owner saw.
 
   snap  <label> [--layouts <dir>]   write data/case_snapshots/<label>.json
         from data/regions (the shift emit uses, register_imagery.drawing_shifts)
-        or from a kept copy <dir>/<region>/{panel_layouts.geojson,image_shift.json}
-        (the shift on file only: a roof led by a photo reading in that
-        build may be drawn up to its reading's slide from where the map had it)
+        or from a kept copy <dir>/<region>/{panel_layouts.geojson,image_shift.json}.
+        Either way the shift is drawing_shifts: the lean on file plus the
+        slide of each roof built from a reading. The slides come from the
+        readings folder and switches of this run, so a kept copy is snapped
+        with the ones its build had (SOLAR_STUDENT_FACES_DIR,
+        SOLAR_STUDENT_LEADS): Cashmere, 5 Dec 2026, a candidate snapped from
+        the lean on file alone was drawn 0.3 to 1.2 m from where the map
+        would draw it on 17 of 20 roofs
   sheet <out dir> <before label> <now label>   <id>.jpg a roof (before | now) and index.html;
         the same label twice draws that one version alone
 
@@ -28,6 +33,7 @@ business is drawn as a home). Outlined panels are the rest the slider can reach.
 Held-back roofs (data/roof_set.json holdout) are skipped.
 """
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -73,17 +79,15 @@ def snap(label, layouts=None):
                 by.setdefault(int(b), []).append(ft)
         if not by:
             continue
-        if layouts:
-            sf = base / reg / "image_shift.json"
-            sh = json.loads(sf.read_text()) if sf.exists() else {}
-        else:
-            sh = drawing_shifts(REGIONS / reg)
+        sh = drawing_shifts(base / reg)
         for b, feats in by.items():
             found[b] = dict(region=reg, shift=[float(v) for v in (sh.get(str(b)) or sh.get(b) or [0, 0, 0])[:2]],
                             features=feats)
     SNAPS.mkdir(parents=True, exist_ok=True)
     (SNAPS / f"{label}.json").write_text(json.dumps(
-        dict(label=label, shift_source="image_shift.json" if layouts else "drawing_shifts", buildings=found)))
+        dict(label=label, shift_source="drawing_shifts",
+             readings=os.environ.get("SOLAR_STUDENT_FACES_DIR", ""),
+             student_leads=os.environ.get("SOLAR_STUDENT_LEADS", "0"), buildings=found)))
     print(label, ":", len(found), "of", len(want), "reported roofs have a layout; missing",
           sorted(want - set(found)))
 

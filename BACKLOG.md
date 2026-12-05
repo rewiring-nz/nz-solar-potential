@@ -689,10 +689,12 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     readings, `~/student_faces_hybrid2`), so the stages that sample the
     photo and the emitted shift are right; then a fresh blind set of 30
     homes drawn the same way.
-  - *Open.* `tools/cases_sheet.py snap --layouts` reads `image_shift.json`
-    only, so the case sheets of the candidate sent on 5 Dec are drawn
-    without the reading's slide; why the control differs from v99 on 798
-    roofs with no rule on.
+  - *Fixed.* `tools/cases_sheet.py snap --layouts` read `image_shift.json`
+    only, so the case sheets of the candidate sent on 5 Dec were drawn
+    without the reading's slide. It now takes `drawing_shifts` of the kept
+    copy, run with the build's readings folder and `SOLAR_STUDENT_LEADS`
+    (`tests/test_cases_sheet.py`); the sheets are redone with `cash_hybrid3`.
+  - *Open.* Why the control differs from v99 on 798 roofs with no rule on.
   - *37 Holliss Avenue's north face (#2132247): marginal, not the shift.*
     Read 4.25 m deep along the slope at its deepest; two upright rows need
     4.12 m (two panels of 1.961 m and the 0.1 m setbacks) across the whole
