@@ -203,7 +203,7 @@ engine-specific:
 
 | Phase | Pipeline local / profile VM | District / shared VM | Region worker |
 | --- | --- | --- | --- |
-| Inputs | Fetch region and shared wide DEM | Prepared separately, or remote launcher's optional `--fetch` | Restore pack or fetch; outline dedupe; explicit point-cloud fetch on non-restore path |
+| Inputs | Fetch region and shared wide DEM | Prepared separately, or remote launcher's optional `--fetch` | Restore pack or fetch; regional fetch handles point clouds; outline dedupe |
 | Prediction | Optional; missing dependencies/checkpoints or prediction failure can degrade/skip | Separate precompute, not part of district script | Sharded prediction; shard failure stops build; separate prediction marker |
 | Stage selection | Every plan step, every run | Per-building incremental planner (clean/patch/full), `--force`, `--yield-only` | Stage markers |
 | Local-only steps | Verification report after derive; combine of this region only; optional terrain; contract validator; preview | none | none |

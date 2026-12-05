@@ -5,15 +5,15 @@
   "use strict";
 
   // Lifecycle order for map colours and the status sort; failed stands apart.
-  const STATES = ["none", "queued", "running", "built", "staged", "published", "failed"];
+  const STATES = ["none", "queued", "running", "built", "published", "failed"];
   const STATE_LABELS = {
     none: "Not built", queued: "Queued", running: "Running", built: "Built",
-    staged: "Staged", published: "Live", failed: "Failed",
+    published: "Live", failed: "Failed",
   };
   // Okabe-Ito based, colour-blind safe.
   const STATE_COLOURS = {
     none: "#c9ced4", queued: "#e6c229", running: "#56b4e9", built: "#009e73",
-    staged: "#0072b2", published: "#5b3f99", failed: "#d55e00",
+    published: "#5b3f99", failed: "#d55e00",
   };
   const ACTIVE = new Set(["queued", "running"]);
   const UNSUCCESSFUL = new Set(["failed", "cancelled", "interrupted"]);
@@ -36,7 +36,7 @@
       return {
         latest, history, built: !!status.built, built_at: status.built_at || null,
         stale: status.stale === true, options: status.options || null,
-        staged: status.staged || null, live: status.live || null,
+        staged: null, live: null,
         n: status.n, kwp: status.kwp, preview_url: status.preview_url || null,
       };
     }
@@ -54,7 +54,6 @@
     if (latest && ACTIVE.has(latest.status)) return latest.status;
     if (latest && UNSUCCESSFUL.has(latest.status) && latest.status !== "cancelled") return "failed";
     if (view.live) return "published";
-    if (view.staged && String(view.staged.built_at || "") >= String(view.built_at || "")) return "staged";
     if (view.built) return "built";
     if (latest && latest.status === "cancelled") return "none";
     return "none";
@@ -156,7 +155,7 @@
 
   // Fixed filters; each is a predicate on a row view and its state.
   const FILTERS = [
-    ["built", "Built OK", (v, s) => ["built", "staged", "published"].includes(s)],
+    ["built", "Built OK", (v, s) => ["built", "published"].includes(s)],
     ["failed", "Failed", (v, s) => s === "failed"],
     ["active", "Queued / running", (v, s) => s === "queued" || s === "running"],
     ["never", "Never built", (v) => !v.built && !v.history.length],
@@ -164,7 +163,6 @@
     ["no-imagery", "Built without imagery", (v) => v.built && !!v.options && v.options.include_imagery === false],
     ["with-imagery", "Built with imagery", (v) => v.built && !!v.options && v.options.include_imagery === true],
     ["referee", "Built with paid referee", (v) => v.built && !!v.options && v.options.paid_referee === true],
-    ["not-staged", "Built, not staged", (v, s) => s === "built"],
   ];
 
   function passesFilters(view, state, active) {

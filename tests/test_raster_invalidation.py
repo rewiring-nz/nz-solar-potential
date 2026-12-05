@@ -29,6 +29,7 @@ class RasterInvalidationTests(unittest.TestCase):
             patch.object(build_keys, "labels_hash", return_value="labels"),
             patch.object(build_keys, "outline_slide", return_value=None),
             patch.object(run_stage, "STATE_DIR", self.data / "state"),
+            patch.object(run_stage, "DATA_DIR", self.data),
             patch.object(run_stage, "_git_sha", return_value="test"),
             patch.object(run_stage, "_declared_inputs", return_value=[self.raster]),
             patch.object(run_stage, "stage_code_hash", return_value="code"),
@@ -140,6 +141,58 @@ class RasterInvalidationTests(unittest.TestCase):
         self.sidecar.unlink()
         self.assertEqual(build_keys.stale_buildings("area", [1], "code"), [1])
         self.assertFalse(run_stage.is_done("build_layout_geojson", "area")[0])
+
+    def test_elevation_source_transitions_invalidate_keys_and_markers(self):
+        source = self.region / "elevation_source.json"
+        build_keys.record_keys("area", [1], geometry_hash="code")
+        run_stage.write_marker("build_layout_geojson", "area", 1)
+        source.write_text(json.dumps({"source": "synthetic", "why": "unavailable"}))
+        os.utime(source, (1, 1))
+        self.assertEqual(build_keys.stale_buildings("area", [1], "code"), [1])
+        self.assertFalse(run_stage.is_done("build_layout_geojson", "area")[0])
+        build_keys.record_keys("area", [1], geometry_hash="code")
+        run_stage.write_marker("build_layout_geojson", "area", 1)
+        source.write_text(json.dumps({"source": "surveyed"}))
+        os.utime(source, (1, 1))
+        self.assertEqual(build_keys.stale_buildings("area", [1], "code"), [1])
+        self.assertFalse(run_stage.is_done("build_layout_geojson", "area")[0])
+        build_keys.record_keys("area", [1], geometry_hash="code")
+        run_stage.write_marker("build_layout_geojson", "area", 1)
+        source.unlink()
+        self.assertEqual(build_keys.stale_buildings("area", [1], "code"), [1])
+        self.assertFalse(run_stage.is_done("build_layout_geojson", "area")[0])
+
+    def test_invalid_or_changed_elevation_source_blocks_recording(self):
+        source = self.region / "elevation_source.json"
+        source.write_text(json.dumps({"source": "synthetic"}))
+        snapshot = build_keys.raster_inputs("area")
+        source.write_text(json.dumps({"source": "surveyed"}))
+        with self.assertRaisesRegex(RuntimeError, "changed during"):
+            build_keys.record_keys("area", [1], geometry_hash="code", raster_identity=snapshot)
+        with self.assertRaisesRegex(RuntimeError, "changed during"):
+            run_stage.write_marker("build_layout_geojson", "area", 1, raster_inputs=snapshot)
+        run_stage.write_marker("build_layout_geojson", "area", 1)
+        source.write_text("{bad")
+        with self.assertRaisesRegex(ValueError, "elevation source"):
+            build_keys.raster_inputs("area")
+        with self.assertRaisesRegex(ValueError, "elevation source"):
+            run_stage.is_done("build_layout_geojson", "area")
+
+    def test_synthetic_source_reader_fails_closed(self):
+        from src import synthesize_dsm
+        source = self.region / "elevation_source.json"
+        with patch.object(synthesize_dsm, "area_paths", return_value={"dir": self.region}):
+            self.assertFalse(synthesize_dsm.is_synthetic("area"))
+            source.write_text(json.dumps({"source": "synthetic"}))
+            self.assertTrue(synthesize_dsm.is_synthetic("area"))
+            source.write_text(json.dumps({"source": "surveyed"}))
+            self.assertFalse(synthesize_dsm.is_synthetic("area"))
+            source.write_text('{"source": "unexpected"}')
+            with self.assertRaisesRegex(ValueError, "Invalid elevation source"):
+                synthesize_dsm.is_synthetic("area")
+            source.write_text("{bad")
+            with self.assertRaisesRegex(ValueError, "Cannot read elevation source"):
+                synthesize_dsm.is_synthetic("area")
 
     def test_bad_source_schema_does_not_count_as_verified(self):
         self.content["sources"][0].pop("item_id")

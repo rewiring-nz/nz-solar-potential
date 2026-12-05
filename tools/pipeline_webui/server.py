@@ -297,6 +297,25 @@ class WebHandler(RangeHandler):
             if parts == ["staging"] and method == "GET":
                 return 200, {"staged": app.artifacts.current_staging(),
                              "generation": app.artifacts.staging.current()["generation"]}
+            if parts in (["staging", "build-summary"], ["staging", "build-submit"]) and method == "POST":
+                regions = body.get("regions")
+                try:
+                    summary = app.artifacts.cloud_staging.build_upload_summary(regions)
+                    with app.stage_gate:
+                        for region in regions:
+                            refusal = stage_refusal(app, region)
+                            if refusal:
+                                raise ArtifactError(refusal, 409)
+                        if parts[-1] == "build-summary":
+                            return 200, summary
+                        if body.get("upload_confirmed") is not True:
+                            raise ArtifactError("Confirm the upload in the batch summary", 400)
+                        if body.get("upload_summary") != summary:
+                            raise ArtifactError("Build outputs changed after confirmation; review the upload again", 409)
+                        return 202, app.artifacts.start("cloud_submit_builds", {
+                            "regions": regions, "upload_confirmed": True, "upload_summary": summary})
+                except ArtifactError as exc:
+                    raise HttpError(exc.status, str(exc)) from exc
             if parts == ["staging", "cloud-summary"] and method == "POST":
                 try:
                     return 200, app.artifacts.cloud_staging.upload_summary(body.get("staging_ids"))

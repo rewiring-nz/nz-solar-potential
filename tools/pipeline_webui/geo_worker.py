@@ -393,8 +393,8 @@ def _raster_plan(request: dict) -> dict:
     imagery_selections = []
     if request.get("native_imagery") is True and request["include_imagery"]:
         imagery_selections = _select_native_imagery(request, rows, mappings, get_json)
-    try:
-        result = plan_regions(
+    def make_plan():
+        return plan_regions(
             list(rows), mappings=mappings, include_imagery=request["include_imagery"],
             bbox_for=lambda region: rows[region]["bbox"],
             footprints_for=lambda region, bbox: (
@@ -404,6 +404,26 @@ def _raster_plan(request: dict) -> dict:
                 "name": rows[region]["survey"], "elevation": rows[region]["elevation"],
                 **rows[region]["source_layers"],
             }, get_json=get_json, get_assets=get_assets)
+
+    try:
+        result = make_plan()
+        coverage = (result["batch"] or {}).get("footprint_bbox_coverage", [])
+        selections = {item["region"]: item for item in imagery_selections}
+        gaps = {}
+        for item in coverage:
+            if (item["role"] == "reference_imagery"
+                    and item["bbox_coverage"] != "fully_bounded"
+                    and item["region"] in selections):
+                gaps[item["region"]] = gaps.get(item["region"], 0) + 1
+        if gaps:
+            for region, count in gaps.items():
+                layers = rows[region]["source_layers"]
+                layer = layers["reference_imagery_layer"]
+                layers["reference_imagery_layer"] = None
+                selections[region]["reference_imagery_skipped"] = {
+                    "layer_id": layer, "uncovered_footprints": count,
+                }
+            result = make_plan()
     except OSError as exc:
         raise LookupError("Raster metadata could not be fetched; check network access and "
                           "the configured collection.") from exc

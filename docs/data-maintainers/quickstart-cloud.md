@@ -92,8 +92,10 @@ and the demolished stage remove panels).
 Pass `--interactive` to stop at a failed gate and answer `yes` to continue;
 anything else, or no terminal, stops before the preview is published.
 `--interactive` and `--yes` cannot be combined. Production publishing
-(`tools/remote_build.sh --publish`) is unchanged: it still needs a passing
-gate or `--reviewed "why"`.
+(`tools/remote_build.sh --publish`) needs a passing gate or `--reviewed "why"`
+for reviewable roof flags. A missing published region or an unavailable
+coverage check blocks production even with `--reviewed`. Rebuild or restore
+the missing areas and rerun the gate.
 
 ### Developer preview
 

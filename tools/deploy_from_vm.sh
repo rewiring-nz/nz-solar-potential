@@ -3,8 +3,8 @@
 #
 #   tools/deploy_from_vm.sh            # pull + compare + gate, then stop and show
 #   tools/deploy_from_vm.sh --push     # ...and commit + push if the gate passes
-#   tools/deploy_from_vm.sh --push-reviewed "why"   # push although the gate
-#       failed, after rendering what it listed; the reason goes in the commit
+#   tools/deploy_from_vm.sh --push-reviewed "why"   # override reviewable flags
+#       after rendering what the gate listed; missing coverage cannot be overridden
 #
 # Relays files the VM built: nothing here is computed on the laptop. The VM
 # can now publish by itself (tools/remote_build.sh, the build-and-publish
@@ -64,7 +64,13 @@ echo "=== what the VM built ==="
 $PY -c "import json; s=json.load(open('data/build_summary.json')); t=s['totals']; print(len(s['regions']), 'regions,', int(t['n']), 'buildings,', int(t['panel_count']), 'panels,', round(t['kwh']/1e6,1), 'GWh; by type:', {k:int(v['n']) for k,v in s['by_type'].items()})"
 
 echo "=== gate against live ==="
-if ! $PY tools/predeploy_check.py; then
+if $PY tools/predeploy_check.py; then
+  gate=0
+else
+  gate=$?
+fi
+if [ "$gate" -ne 0 ]; then
+  [ "$gate" -eq 1 ] || { echo "GATE FAILED -- check unavailable or published regions missing; not pushing"; exit 1; }
   if [ -z "$REVIEWED" ]; then echo "GATE FAILED -- not pushing"; exit 1; fi
   echo "GATE FAILED -- pushing anyway, reviewed: $REVIEWED"
 fi

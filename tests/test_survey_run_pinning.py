@@ -37,9 +37,11 @@ class SurveyRunPinningTests(unittest.TestCase):
 
     def test_synthetic_and_unavailable_imagery_are_pinned(self):
         env = {}
-        _pin_survey_for_run(env, "area", {"name": "no survey", "dsm_layer": None,
+        _pin_survey_for_run(env, "area", {"name": "no survey", "elevation": "synthetic",
+                                          "dsm_layer": None,
                                           "imagery_layer": None,
                                           "reference_imagery_layer": None})
+        self.assertEqual(environment_overrides(env)["area"]["elevation"], "synthetic")
         get_json, calls = _client()
         with tempfile.TemporaryDirectory() as directory, patch.dict("os.environ", env, clear=True):
             selected = survey_for(CHRISTCHURCH_CENTRAL, "area", data_dir=Path(directory),

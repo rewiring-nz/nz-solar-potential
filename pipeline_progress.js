@@ -157,8 +157,9 @@
       </div></div></details>`;
   }
   function renderStagingCard(operation, open) {
-    const cloud = operation.action === "cloud_submit";
-    const title = cloud ? "Push to remote staging" : "Push to local staging";
+    const direct = operation.action === "cloud_submit_builds";
+    const cloud = direct || operation.action === "cloud_submit";
+    const title = cloud ? "Push to cloud staging" : "Local staging (legacy)";
     const value = operation.value || {};
     const staged = (value.upload_summary && value.upload_summary.staging) || [];
     const regions = cloud
@@ -170,11 +171,11 @@
     let count = null;
     let total = null;
     if (operation.phase === "staging") {
-      detail = "Copying and verifying local areas";
+      detail = "Copying and verifying local builds";
       count = operation.completed_regions;
       total = operation.region_count;
     } else if (operation.phase === "verifying_local") {
-      detail = "Verifying local staged copy";
+      detail = "Verifying upload copy";
     } else if (operation.phase === "uploading") {
       detail = "Uploading artifacts for this area";
       count = operation.uploaded_artifacts;
@@ -189,7 +190,7 @@
     const running = operation.status === "running";
     const bar = running ? `<progress max="${measurable ? total : 100}"${measurable ? ` value="${count}"` : ""}
       aria-label="${esc(detail)}"></progress>` : "";
-    const phaseCount = measurable ? ` · ${count} of ${total} ${cloud ? "artifacts" : "areas"}` : "";
+    const phaseCount = measurable ? ` · ${count} of ${total} ${operation.phase === "staging" ? "areas" : "artifacts"}` : "";
     const currentRegion = current ? current.region_id : operation.region_id;
     const size = cloud && value.upload_summary && fmtGb(value.upload_summary.bytes / 1e9);
     const done = operation.status === "succeeded"
@@ -202,12 +203,12 @@
         <span class="pill ${esc(operation.status)}">${esc(operation.status)}</span></summary>
       <div class="qbody">
         ${regions.length ? `<div>${esc(regions.join(", "))}</div>` : ""}
-        ${size ? `<div class="muted">Selected staged files: ${esc(size)}</div>` : ""}
+        ${size ? `<div class="muted">Selected files: ${esc(size)}</div>` : ""}
         ${running ? `<div class="job-progress"><div>${esc(detail + phaseCount)}</div>
           ${currentRegion ? `<div class="muted">Current area${currentIndex >= 0 ? ` ${currentIndex + 1} of ${staged.length}` : ""}: ${esc(currentRegion)}</div>` : ""}
           ${bar}<div class="muted">${measurable ? "Progress for this phase, not the whole task." : "Progress not yet measurable."}</div></div>` : ""}
         ${done ? `<div class="${operation.status === "succeeded" ? "muted" : "block"}">${esc(done)}</div>` : ""}
-        ${cloud && !running && operation.status !== "succeeded" ? '<div class="muted">Resolve the error and retry the same staged version; matching uploaded objects are reused.</div>' : ""}
+        ${cloud && !running && operation.status !== "succeeded" ? `<div class="muted">${direct ? "Partial cloud objects may remain and incur charges; a retry creates new objects." : "Resolve the error and retry the same staged version; matching uploaded objects are reused."}</div>` : ""}
         <div class="muted">Last update: ${esc(operation.finished_at || operation.progress_at || operation.started_at || "unknown")}</div>
       </div></details>`;
   }

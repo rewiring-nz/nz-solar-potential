@@ -455,10 +455,15 @@ def synthesize(region, dem_path=None):
 def is_synthetic(region):
     """True when the region's surface was built here rather than surveyed."""
     f = area_paths(region)["dir"] / "elevation_source.json"
-    try:
-        return json.loads(f.read_text()).get("source") == "synthetic"
-    except Exception:
+    if not f.exists() and not f.is_symlink():
         return False
+    try:
+        record = json.loads(f.read_text())
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise ValueError(f"Cannot read elevation source: {f}") from exc
+    if not isinstance(record, dict) or record.get("source") not in ("synthetic", "surveyed"):
+        raise ValueError(f"Invalid elevation source: {f}")
+    return record["source"] == "synthetic"
 
 
 def main():

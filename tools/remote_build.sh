@@ -4,7 +4,7 @@
 #   tools/remote_build.sh --regions "glenorchy kinloch"            # build + gate, no publish
 #   tools/remote_build.sh --regions "glenorchy kinloch" --publish  # ...and publish if the gate passes
 #   tools/remote_build.sh --fetch --regions "newtown" --publish    # fetch LiDAR/photos first
-#   tools/remote_build.sh --publish --reviewed "why"               # publish although the gate failed
+#   tools/remote_build.sh --publish --reviewed "why"               # override reviewable gate flags
 #   tools/remote_build.sh --yield-only --publish                   # the sun changed, not the roofs
 #   tools/remote_build.sh --regions queenstown-lakes-district/queenstown/sunshine-bay --fetch --preview-user alice
 #   tools/remote_build.sh --regions newtown --paid-referee       # approve the paid referee
@@ -13,7 +13,9 @@
 # GATE: a failed gate never blocks a build-only run or a developer preview; it
 # prints "GATE WARNING" and continues so unattended runs scale. --interactive
 # stops and asks instead (and stops when there is no terminal). Production
-# --publish always needs a passing gate or --reviewed "why". The script prints
+# --publish needs a passing gate or --reviewed "why" for reviewable flags.
+# Missing published regions or a gate that could not run block production.
+# The script prints
 # GATE_RESULT=pass|flagged|not-run for callers (tools/pipeline.py).
 #
 # PAID STEP: the build's demolished stage can ask a paid vision referee
@@ -190,15 +192,17 @@ rc=$(SSH "grep '^REMOTE_BUILD_RC=' ~/remote_build.log | tail -1 | cut -d= -f2" |
 echo "=== gate against live ==="
 SSH "cd ~/solar-map && .venv/bin/python tools/predeploy_check.py; echo GATE_RC=\$?" | tee /tmp/remote_gate.$$
 gate=$(grep '^GATE_RC=' /tmp/remote_gate.$$ | cut -d= -f2 | tr -dc 0-9); rm -f /tmp/remote_gate.$$
-# predeploy_check.py: 0 nothing flagged, 1 items to look at, 2 the check could
-# not run; no GATE_RC at all means the SSH call itself failed.
+# 0 pass, 1 reviewable flags, 2 check unavailable, 3 missing live regions.
+# No GATE_RC means the SSH call itself failed.
 case "$gate" in
   0) GATE_RESULT=pass ;;
   1) GATE_RESULT=flagged; gate_why="the gate flagged items listed above" ;;
+  3) GATE_RESULT=flagged; gate_why="the build omits published regions" ;;
   *) GATE_RESULT=not-run; gate_why="the gate did not run (rc=${gate:-none}); nothing was compared" ;;
 esac
 if [ "$GATE_RESULT" != pass ]; then
   if [ $PUBLISH -eq 1 ]; then
+    [ "$gate" = 1 ] || { echo "GATE FAILED -- $gate_why; production publication is blocked"; exit 1; }
     # Production stays gated: the live site changes only after a person has
     # judged the list and said why (--reviewed), whatever the mode.
     [ -n "$REVIEWED" ] || { echo "GATE FAILED -- $gate_why; not publishing to production without --reviewed \"why\""; exit 1; }

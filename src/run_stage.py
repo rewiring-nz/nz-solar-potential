@@ -49,7 +49,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src.build_keys import stage_code_hash
+from src.build_keys import elevation_source_identity, stage_code_hash
 from src import region_ids
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -102,7 +102,11 @@ def _tracked_rasters(stage, region):
         if role and not (role in ("imagery", "reference_imagery")
                          and os.environ.get("SOLAR_INCLUDE_IMAGERY") == "0"):
             paths[role] = path
-    return tracked_raster_inputs(paths, region=region)
+    tracked = tracked_raster_inputs(paths, region=region)
+    elevation = elevation_source_identity(region, DATA_DIR) if region else None
+    if elevation is not None:
+        tracked["elevation_source"] = elevation
+    return tracked
 
 
 def is_done(stage, region):

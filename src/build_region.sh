@@ -9,9 +9,8 @@
 # recorded per region, build stages use run_stage markers, and the emit is
 # atomic. Re-running after a preemption continues from where it stopped.
 #
-# STOPS ON A FAILED FETCH, on purpose. The first expansion script made every
-# stage non-fatal, so a 400 on the Wanaka DSM and 165 missing point-cloud
-# tiles scrolled past and the build started on nothing.
+# Required input fetch failures stop the build. fetch_regions reports missing
+# optional point-cloud tiles and continues with the DSM.
 set -u
 cd "$(dirname "$0")/.."
 PY=.venv/bin/python
@@ -55,7 +54,6 @@ if $PY src/pack_region.py "$REGION" --restore >>"$LOGDIR/$RSLUG.log" 2>&1; then
 else
   log "fetch"
   $PY src/fetch_regions.py "$REGION" || { log "FATAL: fetch_regions rc=$?"; exit 1; }
-  $PY src/fetch_pointcloud_regions.py "$REGION" || { log "FATAL: pointcloud rc=$?"; exit 1; }
 fi
 
 # Ownership. A region from the national planner is a grid cell that overlaps

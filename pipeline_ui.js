@@ -101,11 +101,10 @@
   function showView() {
     const config = location.hash === "#config";
     document.body.classList.toggle("config", config);
-    if (config) { loadCatalogInfo(); loadStaging(); loadStagingTasks(); }
+    if (config) { loadCatalogInfo(); loadStagingTasks(); }
     else setTimeout(() => map.resize(), 0);
   }
 
-  // Staging copies local emitted outputs (data/out), independently of target.
   let artifactBusy = false;
   let cloudRunning = false;
   let stagingTasksLoading = false;
@@ -117,21 +116,19 @@
   const openHistoryTasks = new Set();
   let historyJobs = [];
   let stagingRenderSignature = null;
-  let currentStaged = [];
   let cloudUploadSummary = null;
-  let releaseState = null;
-  let releaseRecords = [];
   let defaultsQueueing = false;
   let readiness = null;
   $("readiness-refresh").addEventListener("click", async () => {
     $("readiness-refresh").disabled = true;
     $("readiness-select-all").disabled = true;
-    $("readiness-status").textContent = "Checking configured production and local artifacts…";
+    $("readiness-status").textContent = "Checking deployed production and local artifacts…";
     try {
       readiness = await api("releases/readiness");
       const rows = readiness.regions;
-      $("readiness-status").textContent = `Configured production ${readiness.data_version || "(version unknown)"}: ` +
-        `${rows.length} regions. Local artifacts are not proven to match production.`;
+      $("readiness-status").textContent = `Deployed production ${readiness.data_version || "(version unknown)"}: ` +
+        `${rows.length} regions. Local artifacts are not proven to match production.` +
+        (readiness.checkout_matches_live ? "" : " This checkout's configuration differs from the live site.");
       $("readiness-list").innerHTML = rows.map((row) => {
         const detail = row.candidates.map((candidate) => candidate.source).join(", ");
         const busy = row.building.length ? ` · queued or running: ${row.building.join(", ")}` : "";
@@ -179,7 +176,7 @@
       const {operations} = await api("operations?view=tasks");
       if (revision !== stagingTasksRevision) return;
       stagingTasks = operations;
-      const cloud = operations.filter((operation) => operation.action === "cloud_submit");
+      const cloud = operations.filter((operation) => ["cloud_submit", "cloud_submit_builds"].includes(operation.action));
       cloudRunning = cloud.some((operation) => operation.status === "running");
       stagingUpdatedAt = new Date().toLocaleTimeString();
       $("task-updates").textContent = "";
@@ -192,7 +189,7 @@
       $("task-list").dataset.stale = "true";
     } finally {
       stagingTasksLoading = false;
-      releaseButtons();
+      cloudPushButtons();
       if (revision !== stagingTasksRevision) loadStagingTasks();
     }
   }
@@ -238,314 +235,58 @@
     loadStagingTasks();
   }
 
-  function cloudProgress(operation) {
-    if (!operation) return "Remote staging upload in progress.";
-    if (operation.phase === "verifying_local") return `Verifying local staged copy ${operation.staging_id || ""}…`;
-    if (operation.phase === "uploading") return `Uploading ${operation.staging_id || ""}: ${operation.uploaded_artifacts || 0} of ${operation.artifact_count || 0} artifacts.`;
-    if (operation.phase === "verifying_remote") return `Verifying remote copy ${operation.staging_id || ""} (${operation.verification_step === "before_manifest" ? "before manifest" : "final check"}): ${operation.verified_artifacts || 0} of ${operation.artifact_count || 0} artifacts.`;
-    return "Remote staging upload in progress.";
-  }
-  async function loadStaging() {
-    if (!writable) return;
-    try {
-      const staging = await api("staging");
-      currentStaged = staging.staged;
-      const councils = new Map();
-      for (const item of currentStaged) {
-        const council = (item.region_id || "Unknown council").split("/")[0];
-        if (!councils.has(council)) councils.set(council, []);
-        councils.get(council).push(item);
-      }
-      $("staging-list").innerHTML = currentStaged.length ? [...councils].map(([council, items]) => {
-        const bytes = items.reduce((total, item) => total + (item.bytes || 0), 0);
-        return `<details class="stage-council"><summary>${esc(council)} · ${items.length} area(s) · ${fmtGb(bytes / 1_000_000_000)}</summary>
-          <div class="stage-council-areas">${items.map((item) => {
-            const parts = (item.region_id || "").split("/");
-            const area = parts.slice(1).join(" / ") || item.region_id || "Unknown area";
-            const status = item.error ? "unreadable" : item.verification || "not checked";
-            return `<details class="qrow"><summary><span class="qname">${esc(area)}</span>
-              <span class="qsum">${fmtGb((item.bytes || 0) / 1_000_000_000)} · ${esc(status)}</span></summary>
-              <div class="qbody"><div class="muted">Current staging ID: <span class="job-id">${esc(item.staging_id)}</span><br>
-                Staged: ${esc(item.staged_at || "unknown")} · Built: ${esc(item.built_at || "unknown")}<br>
-                ${fmtInt(item.bytes || 0)} bytes · ${fmtInt(item.artifact_count || 0)} artifacts</div>
-                ${item.error ? `<p class="block">${esc(item.error)}</p>` : `<button class="small" data-verify-staged="${esc(item.staging_id)}" ${artifactBusy ? "disabled" : ""}>Verify current copy</button>`}</div>
-            </details>`;
-          }).join("")}</div></details>`;
-      }).join("") : '<p class="muted">No areas in current local staging.</p>';
-      $("staging-list").querySelectorAll("[data-verify-staged]").forEach((button) =>
-        button.addEventListener("click", () => runOperation(
-          `staging/${encodeURIComponent(button.dataset.verifyStaged)}/verify`, {})));
-      await loadReleases();
-    } catch (error) {
-      $("staging-status").textContent = `Cannot load staged copies: ${error.message}`;
-    }
-  }
-
-  async function followOperation(identifier) {
-    artifactBusy = true;
-    releaseButtons();
-    $("staging-list").querySelectorAll("button").forEach((button) => { button.disabled = true; });
-    try {
-      let operation;
-      do {
-        operation = await api(`operations/${encodeURIComponent(identifier)}`);
-        const labels = {
-          stage: ["Copying and verifying local staging", "Staged and verified"],
-          verify_staged: ["Verifying staged copy", "Verified staged copy"],
-          cloud_submit: ["Pushing and verifying cloud Staging", "Cloud submission verified"],
-          release_create: ["Assembling isolated local candidate", "Candidate ready"],
-          release_compare: ["Comparing with active local release", "Comparison ready"],
-          release_verify: ["Verifying candidate files", "Candidate verified"],
-          release_approve: ["Recording local review", "Review recorded"],
-          release_activate: ["Switching local deployment", "Local deployment switched"],
-          release_publish: ["Reviewing and switching local deployment", "Local deployment switched"],
-          release_rollback: ["Rolling back local deployment", "Local rollback completed"],
-          release_policy: ["Saving retention policy", "Policy saved"],
-          release_cleanup: ["Checking retention and cleanup", "Cleanup completed"],
-        };
-        const label = labels[operation.action] || ["Running operation", "Completed"];
-        const statusElement = operation.action.startsWith("release_") ? $("release-status") : $("staging-status");
-        const batchProgress = operation.action === "stage_batch"
-          ? `${operation.completed_regions || 0} of ${operation.region_count || 0} areas staged${operation.region_id ? ` · ${operation.region_id}` : ""}.`
-          : null;
-        statusElement.textContent = operation.status === "running"
-          ? operation.action === "cloud_submit"
-            ? cloudProgress(operation)
-            : operation.action === "stage_batch" ? `Updating current local staging set: ${batchProgress}` : `${label[0]}...`
-          : operation.status === "succeeded"
-            ? operation.action.startsWith("release_")
-              ? `${operation.action.replace("release_", "")}: completed locally.`
-              : operation.action === "cloud_submit"
-                ? `Cloud Staging verified: ${(operation.result.submissions || []).map((s) => `${s.region_id} (${s.submission_id})`).join(", ")}. Not approved or deployed.`
-                : operation.action === "stage_batch"
-                  ? `Current local staging set updated with ${(operation.result.regions || []).length} area(s).`
-                : `${label[1]} ${operation.region_id || ""} ${operation.staging_id}: ${fmtInt(operation.artifact_count)} artifacts, ${fmtInt(operation.bytes)} bytes.`
-            : `${operation.status}: ${operation.error || "Operation did not complete."}`;
-        if (operation.result && operation.action.startsWith("release_")) renderReleaseResult(operation);
-        if (operation.failed_release_id) {
-          $("release-result").innerHTML = '<button class="small" id="release-failure-log">Read assembly log</button><pre id="release-log" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';
-          $("release-failure-log").addEventListener("click", async () => {
-            try {
-              const log = await api(`releases/incomplete/${encodeURIComponent(operation.failed_release_id)}/log`);
-              $("release-log").textContent = (log.truncated ? "Last 64 KiB:\n" : "") + log.text;
-            } catch (error) {
-              $("release-log").textContent = `Log unavailable: ${error.message}`;
-            }
-          });
-        }
-        if (operation.status === "succeeded" && operation.action === "release_create") {
-          await loadReleases();
-          $("release-select").value = operation.result.release_id;
-          $("release-reason").value = "";
-          releasePreview();
-        }
-        if (operation.status === "running") await new Promise((resolve) => setTimeout(resolve, 750));
-      } while (operation.status === "running");
-    } catch (error) {
-      $("staging-status").textContent = `Status unavailable: ${error.message}. Refresh to reconnect.`;
-    } finally {
-      artifactBusy = false;
-      await loadStaging();
-    }
-  }
-
-  function selectedCurrentStaging() {
-    return selectedLeaves().map((leaf) => ({leaf, staged: views.get(leaf.id).view.staged}))
-      .filter(({staged}) => staged && !staged.error && staged.staging_id);
-  }
-
   function cloudPushButtons() {
-    const count = selectedCurrentStaging().length;
-    $("act-cloud-stage").disabled = !writable || artifactBusy || cloudRunning || !count || count > 100 || target !== "local";
-    $("act-cloud-stage").title = count > 100 ? "Remote staging uploads are limited to 100 areas per confirmation." :
-      target !== "local" ? "Remote staging uses the current local staging set; switch the target to Local." :
-        "Upload selected areas' current local staged versions to private remote staging.";
+    const leaves = selectedLeaves();
+    const refused = leaves.map((leaf) => [leaf, stageRefusal(leaf)]).find(([, reason]) => reason);
+    $("act-cloud-stage").disabled = !writable || artifactBusy || cloudRunning ||
+      target !== "local" || !leaves.length || leaves.length > 100 || !!refused;
+    $("act-cloud-stage").title = target !== "local"
+      ? "Cloud staging from the developer VM is not yet available; switch to Local for local builds."
+      : leaves.length > 100 ? "Select at most 100 areas."
+      : refused ? `${refused[0].name}: ${refused[1]}.`
+      : "Upload selected completed local builds to private cloud staging.";
   }
 
   $("act-cloud-stage").addEventListener("click", async () => {
-    if (!writable || artifactBusy || cloudRunning) return;
-    const selectedVersions = selectedCurrentStaging();
-    if (!selectedVersions.length || selectedVersions.length > 100) return;
-    const ids = selectedVersions.map(({staged}) => staged.staging_id);
-    $("act-cloud-status").textContent = "Verifying selected current staged versions…";
+    if ($("act-cloud-stage").disabled) return;
+    artifactBusy = true;
+    cloudPushButtons();
     try {
-      cloudUploadSummary = await api("staging/cloud-summary", {method: "POST", body: {staging_ids: ids}});
-      const summary = cloudUploadSummary;
-      $("cloud-confirm-summary").innerHTML = `<p><b>Confirm upload of ${(summary.bytes / 1_000_000_000).toFixed(2)} GB</b>
-        across ${summary.staging.length} area(s) to private GCS staging?</p>
-        <p>Destination: <code>${esc(summary.destination)}</code><br>
-        ${summary.staging.map((item) => `${esc(item.region_id)} · ${(item.bytes / 1_000_000_000).toFixed(2)} GB`).join("<br>")}</p>`;
-      $("act-cloud-status").textContent = "";
+      const regions = selectedLeaves().map((leaf) => leaf.id);
+      cloudUploadSummary = await api("staging/build-summary", {method: "POST", body: {regions}});
+      $("cloud-confirm-summary").innerHTML =
+        `<p>${esc(fmtInt(cloudUploadSummary.staging.length))} areas · ${esc(fmtInt(cloudUploadSummary.artifact_count))} files · ${esc(fmtInt(cloudUploadSummary.bytes))} bytes</p>` +
+        `<p>Destination: <code>${esc(cloudUploadSummary.destination)}</code></p>` +
+        cloudUploadSummary.staging.map((row) => `<div>${esc(row.region_id)} · ${esc(fmtInt(row.bytes))} bytes</div>`).join("");
       $("cloud-confirm-dialog").showModal();
     } catch (error) {
-      cloudUploadSummary = null;
-      $("act-cloud-status").textContent = `Remote staging upload not started: ${error.message}`;
+      $("act-cloud-status").textContent = `Cannot prepare upload: ${error.message}`;
+    } finally {
+      artifactBusy = false;
+      cloudPushButtons();
     }
   });
-
-  $("cloud-confirm-cancel").addEventListener("click", () => {
-    cloudUploadSummary = null;
-    $("cloud-confirm-dialog").close();
-    $("act-cloud-status").textContent = "";
-  });
-
+  $("cloud-confirm-cancel").addEventListener("click", () => $("cloud-confirm-dialog").close());
   $("cloud-confirm-upload").addEventListener("click", async () => {
     if (!cloudUploadSummary || artifactBusy || cloudRunning) return;
-    const ids = cloudUploadSummary.staging.map((item) => item.staging_id);
-    $("cloud-confirm-dialog").close();
     artifactBusy = true;
-    releaseButtons();
-    $("act-cloud-status").textContent = "Starting remote staging upload…";
+    $("cloud-confirm-upload").disabled = true;
     try {
-      const operation = await api("staging/cloud-submit", {method: "POST", body: {
-        staging_ids: ids, upload_confirmed: true,
-      } });
+      const operation = await api("staging/build-submit", {method: "POST", body: {
+        regions: cloudUploadSummary.staging.map((row) => row.region_id),
+        upload_summary: cloudUploadSummary, upload_confirmed: true,
+      }});
       cloudRunning = true;
-      cloudUploadSummary = null;
-      $("act-cloud-status").textContent = "";
+      $("cloud-confirm-dialog").close();
+      $("act-cloud-status").textContent = "Cloud staging started; follow progress in Queue.";
       showStartedStagingTask(operation);
     } catch (error) {
-      $("act-cloud-status").textContent = `Remote staging upload not started: ${error.message}`;
+      $("cloud-confirm-summary").textContent = `Upload not started: ${error.message}`;
     } finally {
       artifactBusy = false;
-      releaseButtons();
+      $("cloud-confirm-upload").disabled = false;
+      cloudPushButtons();
     }
-  });
-
-  async function runOperation(path, body) {
-    if (!writable || artifactBusy || cloudRunning) return;
-    artifactBusy = true;
-    releaseButtons();
-    const status = path.startsWith("releases/") ? $("release-status") : $("staging-status");
-    status.textContent = "Starting local operation...";
-    try {
-      const operation = await api(path, { method: "POST", body });
-      sessionStorage.setItem("artifactOperation", operation.operation_id);
-      await followOperation(operation.operation_id);
-    } catch (error) {
-      status.textContent = `Operation refused: ${error.message}`;
-    } finally {
-      artifactBusy = false;
-      await loadStaging();
-    }
-  }
-
-  $("staging-refresh").addEventListener("click", async () => {
-    if (artifactBusy) return;
-    const operation = sessionStorage.getItem("artifactOperation");
-    if (operation) await followOperation(operation);
-    else await loadStaging();
-  });
-
-  function releaseButtons() {
-    const disabled = !writable || artifactBusy || cloudRunning || !releaseState;
-    const stageable = selectedLeaves().filter((leaf) => !stageRefusal(leaf));
-    $("act-stage").disabled = !writable || target !== "local" || artifactBusy || cloudRunning || pushing ||
-      !stageable.length || stageable.length > 100;
-    if (stageable.length > 100) $("act-stage").title = "Push no more than 100 areas per local staging batch.";
-    $("act-build").disabled = !writable || !selectedLeaves().length || artifactBusy || cloudRunning || defaultsQueueing;
-    $("staging-list").querySelectorAll("[data-verify-staged]").forEach((button) => {
-      button.disabled = !writable || artifactBusy || cloudRunning;
-    });
-    $("release-create").disabled = disabled || !currentStaged.some((item) => !item.error);
-    $("release-select").disabled = disabled || !releaseRecords.length;
-    document.querySelectorAll("[data-release-action]").forEach((button) => {
-      button.disabled = disabled || !$("release-select").value;
-    });
-    $("release-policy").disabled = disabled;
-    $("release-cleanup-preview").disabled = disabled || !releaseState.policy;
-    $("release-cleanup-apply").disabled = disabled || !releaseState.policy || !$("release-cleanup-confirm").checked;
-    $("release-rollback").disabled = disabled || !releaseState.previous ||
-      !releaseState.rollback_until || Date.parse(releaseState.rollback_until) <= Date.now();
-    cloudPushButtons();
-  }
-
-  function releasePreview() {
-    const id = $("release-select").value;
-    $("release-preview").innerHTML = id
-      ? `<a href="/local-releases/${encodeURIComponent(id)}/rooftop-solar.html" target="_blank" rel="noopener">Preview exact release</a>` : "";
-  }
-
-  async function loadReleases() {
-    if (!writable) return;
-    try {
-      const result = await api("releases");
-      releaseState = result.state;
-      releaseRecords = result.releases;
-      const previous = $("release-select").value;
-      $("release-select").innerHTML = releaseRecords.map((item) =>
-        `<option value="${esc(item.release_id)}">${esc(item.created_at)} · ${Object.keys(item.region_builds).length} regions · ${esc(item.release_id.slice(0, 8))}</option>`).join("");
-      if (releaseRecords.some((r) => r.release_id === previous)) $("release-select").value = previous;
-      else if (releaseRecords.length) $("release-select").value = releaseRecords[releaseRecords.length - 1].release_id;
-      $("release-active").innerHTML = releaseState.active
-        ? `Active: ${esc(releaseState.active)} · generation ${releaseState.generation}<br>
-           <a href="/local-deploy/" target="_blank" rel="noopener">Open local deployed map</a><br>
-           Rollback expires: ${esc(releaseState.rollback_until || "none")}`
-        : "No local deployment. The first candidate contains the current complete staged regions.";
-      document.querySelectorAll("[data-retention]").forEach((input) => {
-        if (!input.value && releaseState.policy) input.value = releaseState.policy[input.dataset.retention];
-      });
-      releasePreview();
-    } catch (error) {
-      releaseState = null;
-      $("release-status").textContent = `Releases unavailable: ${error.message}`;
-    }
-    releaseButtons();
-  }
-
-  function renderReleaseResult(operation) {
-    const data = operation.result;
-    if (operation.action === "release_compare") {
-      $("release-result").innerHTML = `<p>${data.stale ? "STALE: create a new candidate against the current deployment." :
-        data.automatic_eligible ? "Eligible for automatic approval." : "Manual review reason required; unknown values are not passes."}</p>
-        ${data.warnings.map((w) => `<p class="warn">${esc(w)}</p>`).join("")}
-        <table><thead><tr><th>Region / metric</th><th>Active</th><th>Candidate</th><th>Status / reason</th></tr></thead><tbody>
-        ${data.metrics.map((m) => `<tr><td>${esc(m.region)}<br>${esc(m.field)}</td>
-          <td>${esc(m.previous == null ? "unknown / new" : JSON.stringify(m.previous))}</td>
-          <td>${esc(m.proposed == null ? "unknown" : JSON.stringify(m.proposed))}</td>
-          <td><span class="${m.status === "fail" ? "block" : m.status === "warning" ? "warn" : m.status === "pass" ? "pill PASS" : "muted"}">${esc(m.status)}</span> ${esc(m.reason)}</td></tr>`).join("")}
-        </tbody></table>`;
-    } else {
-      $("release-result").innerHTML = `<pre style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(JSON.stringify(data, null, 2))}</pre>`;
-    }
-  }
-
-  $("release-select").addEventListener("change", () => {
-    $("release-result").textContent = "";
-    $("release-reason").value = "";
-    releasePreview();
-  });
-  $("release-refresh").addEventListener("click", async () => {
-    if (artifactBusy) return;
-    const operation = sessionStorage.getItem("artifactOperation");
-    if (operation) await followOperation(operation);
-    else await loadReleases();
-  });
-  $("release-create").addEventListener("click", () => {
-    if (releaseState) runOperation("releases/create", {
-      staging_ids: currentStaged.filter((item) => !item.error).map((item) => item.staging_id),
-      generation: releaseState.generation,
-    });
-  });
-  document.querySelectorAll("[data-release-action]").forEach((button) =>
-    button.addEventListener("click", () => {
-      if (releaseState) runOperation(`releases/${button.dataset.releaseAction}`, {
-        release_id: $("release-select").value, generation: releaseState.generation,
-        reason: $("release-reason").value,
-      });
-    }));
-  $("release-rollback").addEventListener("click", () => {
-    if (releaseState) runOperation("releases/rollback", {generation: releaseState.generation});
-  });
-  $("release-policy").addEventListener("click", () => {
-    const policy = {};
-    document.querySelectorAll("[data-retention]").forEach((input) => { policy[input.dataset.retention] = Number(input.value); });
-    runOperation("releases/policy", {policy});
-  });
-  $("release-cleanup-confirm").addEventListener("change", releaseButtons);
-  $("release-cleanup-preview").addEventListener("click", () => runOperation("releases/cleanup", {apply:false}));
-  $("release-cleanup-apply").addEventListener("click", () => {
-    if ($("release-cleanup-confirm").checked) runOperation("releases/cleanup", {apply:true});
   });
 
   // ---- national catalogue (Config) -------------------------------------
@@ -1065,7 +806,7 @@
     const bar = T.STATES.filter((s) => counts[s]).map((s) =>
       `<span style="flex:${counts[s]};background:${T.STATE_COLOURS[s]}"></span>`).join("");
     const title = T.STATES.filter((s) => counts[s]).map((s) => `${T.STATE_LABELS[s]}: ${counts[s]}`).join(", ");
-    const built = (counts.built || 0) + (counts.staged || 0) + (counts.published || 0);
+    const built = (counts.built || 0) + (counts.published || 0);
     return `<span class="meta"><span class="rollup" title="${esc(title)}">${bar}</span> ${fmtInt(leaves.length)} · ${fmtInt(built)} built</span>`;
   }
 
@@ -1127,8 +868,7 @@
     if (view.built_at) facts.push(["Last built", esc(fmtDate(view.built_at)) + (view.options ? ` · ${esc(optionsText(view.options))}` : "")]);
     if (view.n != null) facts.push(["Result", `${fmtInt(view.n)} buildings${view.kwp != null ? ` · ${fmtInt(Math.round(view.kwp))} kWp` : ""}`]);
     if (view.stale) facts.push(["Model", '<span class="warn">Built with an older solar model; rebuild with Yield only to refresh.</span>']);
-    if (view.staged) facts.push(["Staged", esc(fmtDate(view.staged.staged_at)) + (state === "built" ? ' <span class="warn">(older than the latest build)</span>' : "")]);
-    if (view.live) facts.push(["Live", "In the active local release " + esc(view.live)]);
+    if (view.live) facts.push(["Live", esc(view.live)]);
     if (leaf.grid) {
       const g = leaf.grid;
       const n = Object.keys(g.cells).length;
@@ -1330,7 +1070,7 @@
   // queued or running local job includes.
   function stageRefusal(leaf) {
     if (leaf.kind === "cell") return "grid cell";
-    const view = views.get(leaf.id).view;
+    const view = status.regions[leaf.id] || {};
     if (view.staging_now) return "being staged";
     if (!view.built) return "not built";
     if (view.latest_local_status && view.latest_local_status !== "succeeded") return "last build " + view.latest_local_status;
@@ -1344,8 +1084,6 @@
     const rough = leaves.reduce((n, l) => n + (T.roughSeconds(l.buildings, status.calibration) || 0), 0);
     const counts = {};
     leaves.forEach((l) => { const s = views.get(l.id).state; counts[s] = (counts[s] || 0) + 1; });
-    const stageable = leaves.filter((l) => !stageRefusal(l));
-    const stageBatchTooLarge = stageable.length > 100;
     const active = leaves.filter((l) => activeJobsFor(l.id).length);
     const cancellable = active;
     const html = leaves.length
@@ -1372,10 +1110,6 @@
       : defaultLocal ? "Queue selected areas with defaults; existing work is skipped."
         : "Build the selected areas.";
     $("act-data-plan").disabled = !writable || !leaves.length;
-    $("act-stage").disabled = !writable || !stageable.length || stageBatchTooLarge || target !== "local" || pushing || artifactBusy || cloudRunning;
-    $("act-stage").title = stageBatchTooLarge ? "Push no more than 100 areas per local staging batch."
-      : target !== "local" ? "Staging is local; switch the target to Local."
-        : "Add each eligible area to the current local staging set; newer copies replace that area's current version.";
     $("act-cancel").disabled = !writable || !cancellable.length;
     $("act-clear").disabled = !leaves.length;
     cloudPushButtons();
@@ -1432,55 +1166,6 @@
     $("act-notes").textContent = failed ? `${failed} job(s) could not be cancelled.` : `Cancelled ${jobs.size} job(s).`;
     loadQueue();
     loadStatus();
-  });
-
-  // Add each eligible area to the current local staging set.
-  let pushing = false;
-  async function waitForOperation(id) {
-    for (;;) {
-      const op = await api(`operations/${encodeURIComponent(id)}`);
-      if (op.status !== "running") return op;
-      await sleep(750);
-    }
-  }
-  $("act-stage").addEventListener("click", async () => {
-    if (!writable || artifactBusy || cloudRunning || pushing) return;
-    const leaves = selectedLeaves();
-    const skipped = {};
-    const regions = leaves.filter((l) => {
-      const why = stageRefusal(l);
-      if (why) skipped[why] = (skipped[why] || 0) + 1;
-      return !why;
-    });
-    const skippedText = Object.entries(skipped).map(([why, n]) => `${n} ${why}`).join(", ");
-    if (!confirm(`Push ${regions.length} built area(s) to local staging?` +
-      (skippedText ? ` Skipping: ${skippedText}.` : "") +
-      " This adds or updates each area's current frozen copy; other staged areas remain.")) return;
-    if (!regions.length) return;
-    pushing = true;
-    artifactBusy = true;
-    $("act-notes").textContent = skippedText ? `Skipped: ${skippedText}.` : "";
-    renderActions();
-    let started = false;
-    try {
-      const operation = await api("staging", {method: "POST", body: {regions: regions.map((leaf) => leaf.id)}});
-      started = true;
-      sessionStorage.setItem("artifactOperation", operation.operation_id);
-      showStartedStagingTask(operation);
-      await waitForOperation(operation.operation_id);
-    } catch (error) {
-      $("act-notes").textContent = started
-        ? `Could not follow local staging; it may still be running. Check Tasks and History: ${error.message}`
-        : `Local staging was not started: ${error.message}`;
-    } finally {
-      pushing = false;
-      artifactBusy = false;
-      renderActions();
-      statusSignature = "";
-      loadStatus();
-      loadStagingTasks();
-      if (location.hash === "#config") loadStaging();
-    }
   });
 
   // ---- build card in the queue -----------------------------------------
@@ -2069,8 +1754,6 @@
       await loadStatus();
       await loadCatalog();
       loadGeometry();
-      const artifactOperation = sessionStorage.getItem("artifactOperation");
-      if (artifactOperation) followOperation(artifactOperation);
       loadStagingTasks();
       setInterval(loadStagingTasks, QUEUE_POLL_MS);
       loadJobs();

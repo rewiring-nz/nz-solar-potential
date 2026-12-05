@@ -25,6 +25,7 @@ from tools.pipeline_webui.common import ROOT
 
 CACHE_SECONDS = 10 * 60
 LIVE_SITE = "https://rewiring-nz.github.io/nz-solar-potential/rooftop-solar.html"
+LIVE_CONFIG = "https://rewiring-nz.github.io/nz-solar-potential/site-config.js"
 GCS = "https://storage.googleapis.com"
 LISTING = GCS + "/storage/v1/b/{bucket}/o?{query}"
 _DATA_BASE = re.compile(r"""dataBase\s*:\s*["']([^"']+)["']""")
@@ -36,9 +37,10 @@ HttpGet = Callable[[str], bytes]
 
 
 def _default_get(url: str) -> bytes:
-    if not url.startswith(GCS + "/"):
-        raise ValueError("remote catalog reads only storage.googleapis.com")
-    req = urllib.request.Request(url, headers={"User-Agent": "nz-solar-pipeline-web"})
+    if not url.startswith(GCS + "/") and url != LIVE_CONFIG:
+        raise ValueError("remote catalog reads only Google Storage and the live site configuration")
+    req = urllib.request.Request(url, headers={"User-Agent": "nz-solar-pipeline-web",
+                                                "Cache-Control": "no-cache"})
     with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310 - fixed https host
         return resp.read(4 * 1024 * 1024)
 
@@ -89,6 +91,9 @@ class RemoteCatalog:
     def published_regions(self) -> dict:
         """Read the complete region list from the configured production dataset."""
         cfg = parse_site_config(self._site_config_text())
+        return self._regions_for_config(cfg)
+
+    def _regions_for_config(self, cfg: dict) -> dict:
         base = cfg["data_base"]
         if not base or not _bucket(base):
             raise ValueError("configured production dataBase is not a Google Storage URL")
@@ -100,6 +105,17 @@ class RemoteCatalog:
         if len(set(validated)) != len(validated):
             raise ValueError("production build summary has duplicate regions")
         return {**cfg, "regions": validated}
+
+    def live_published_regions(self) -> dict:
+        """Read the deployed baseline, refusing a configuration change during the read."""
+        cfg = parse_site_config(self._get(LIVE_CONFIG).decode("utf-8"))
+        if not cfg["data_version"]:
+            raise ValueError("live site configuration has no dataVersion")
+        baseline = self._regions_for_config(cfg)
+        if parse_site_config(self._get(LIVE_CONFIG).decode("utf-8")) != cfg:
+            raise ValueError("live site configuration changed while reading the baseline")
+        checkout = parse_site_config(self._site_config_text())
+        return {**baseline, "checkout_matches_live": checkout == cfg}
 
     def _prefixes(self, bucket: str, prefix: str = "") -> list[str]:
         query = urllib.parse.urlencode({"delimiter": "/", "prefix": prefix,

@@ -158,6 +158,22 @@ def reading_hash(building_id):
     return hashlib.md5(p.read_bytes()).hexdigest()[:12] if p.exists() else "none"
 
 
+def elevation_source_identity(region, data_dir=None):
+    """Fingerprint persisted elevation state, including legacy synthetic records."""
+    directory = DATA if data_dir is None else Path(data_dir)
+    path = directory / "regions" / region / "elevation_source.json"
+    if not path.exists() and not path.is_symlink():
+        return None
+    try:
+        value = json.loads(path.read_text())
+    except (OSError, UnicodeError, ValueError) as exc:
+        raise ValueError(f"Cannot read elevation source: {path}") from exc
+    if not isinstance(value, dict) or value.get("source") not in ("synthetic", "surveyed"):
+        raise ValueError(f"Invalid elevation source: {path}")
+    from src.raster_provenance import fingerprint
+    return fingerprint(value)
+
+
 def raster_inputs(region):
     """Verified raster inputs used by layout; legacy rasters remain untracked."""
     from src.raster_provenance import tracked_raster_inputs
@@ -167,7 +183,11 @@ def raster_inputs(region):
     if os.environ.get("SOLAR_INCLUDE_IMAGERY", "1") != "0":
         paths.update({"imagery": directory / "imagery_mosaic.tif",
                       "reference_imagery": directory / "reference_imagery_mosaic.tif"})
-    return tracked_raster_inputs(paths, region=region)
+    tracked = tracked_raster_inputs(paths, region=region)
+    elevation = elevation_source_identity(region)
+    if elevation is not None:
+        tracked["elevation_source"] = elevation
+    return tracked
 
 
 def building_key(building_id, geometry_hash=None, region=None, raster_identity=None):

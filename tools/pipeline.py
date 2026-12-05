@@ -625,7 +625,7 @@ def _preflight(area: str, py: Path, *,
         if survey.get("pointcloud_bulk_url") and not survey.get("lidar_tile_index_layer"):
             raise ValueError("a point-cloud bulk store is configured without a tile-index layer")
         survey_meta = {k: survey.get(k) for k in (
-            "name", "dsm_layer", "raster_dsm_layer", "dem_layer", "imagery_layer",
+            "name", "elevation", "dsm_layer", "raster_dsm_layer", "dem_layer", "imagery_layer",
             "reference_imagery_layer", "lidar_tile_index_layer",
             "pointcloud_bulk_url", "pointcloud_tile_year")}
     except Exception as exc:
@@ -682,6 +682,20 @@ def _evaluate_fetch(area_dir: Path, output: str) -> tuple[str, str]:
     if outlines_count == 0:
         return "FAIL", "Fetch returned zero building outlines; there is no building set to estimate. Check the bbox and LINZ coverage."
     notes = []
+    elevation_path = area_dir / "elevation_source.json"
+    if elevation_path.exists() or elevation_path.is_symlink():
+        try:
+            elevation = json.loads(elevation_path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            return "FAIL", f"Elevation source record cannot be read: {exc}."
+        if not isinstance(elevation, dict) or elevation.get("source") not in ("synthetic", "surveyed"):
+            return "FAIL", "Elevation source record is invalid."
+        if elevation["source"] == "synthetic":
+            reason = elevation.get("why")
+            if not isinstance(reason, str) or not reason.strip():
+                return "FAIL", "Synthetic elevation source record has no reason."
+            notes.append(f"synthetic elevation ({reason}); roof pitch and shape are guessed "
+                         "and tree shading is unavailable")
     if "aerial imagery excluded by request" in output.lower():
         notes.append("aerial imagery excluded by request; image-based registration and photo checks were skipped")
     elif not (area_dir / "imagery_mosaic.tif").is_file():

@@ -240,6 +240,36 @@ def test_remote_catalog():
         raise AssertionError("remote catalog must read only storage.googleapis.com")
 
 
+def test_live_release_baseline_uses_deployed_configuration_and_detects_changes():
+    live_base = f"{GCS}/tiles/v68/"
+    checkout_base = f"{GCS}/tiles/v67/"
+    live_config = f'dataVersion: "68", dataBase: "{live_base}"'
+    pages = {
+        RM.LIVE_CONFIG: live_config,
+        live_base + "data/build_summary.json": {"regions": ["a", LOCALITY]},
+    }
+    catalog = RM.RemoteCatalog(http_get=_fake_http(pages),
+                               site_config_text=lambda: f'dataVersion: "67", dataBase: "{checkout_base}"')
+    baseline = catalog.live_published_regions()
+    assert baseline["regions"] == ["a", LOCALITY]
+    assert baseline["data_base"] == live_base
+    assert baseline["checkout_matches_live"] is False
+
+    calls = []
+    def changing(url):
+        calls.append(url)
+        if url == RM.LIVE_CONFIG and calls.count(url) > 1:
+            return f'dataVersion: "69", dataBase: "{GCS}/tiles/v69/"'.encode()
+        return _fake_http(pages)(url)
+    catalog = RM.RemoteCatalog(http_get=changing, site_config_text=lambda: live_config)
+    try:
+        catalog.live_published_regions()
+    except ValueError as exc:
+        assert "changed" in str(exc)
+    else:
+        raise AssertionError("a changing live baseline must be retried")
+
+
 def test_server_cloud_approval_and_queue():
     import http.client
     import threading
@@ -338,6 +368,7 @@ if __name__ == "__main__":
                  test_cost_hours_and_wording, test_vm_status_is_cached_and_reports_errors,
                  test_vm_status_failure_detail_and_single_describe,
                  test_publish_blockers, test_cloud_estimates, test_remote_catalog,
+                 test_live_release_baseline_uses_deployed_configuration_and_detects_changes,
                  test_server_cloud_approval_and_queue,
                  test_pipeline_cli_checks_every_cloud_region_before_any_cloud_call):
         test()

@@ -160,7 +160,8 @@ def recover_stale_workspace(ownership: Path) -> bool:
                 raise QueueError(f"Cannot safely recover incomplete raster workspace owner at {ownership}")
             return False
         if not process_group_stopped(group):
-            raise QueueError(f"Cannot recover {ownership}: process group {group} is still running")
+            raise QueueError(
+                f"Workspace conflict: cannot recover {ownership}: process group {group} is still running")
         if reservation_id is None:
             (ownership / "owner.json").unlink()
             ownership.rmdir()

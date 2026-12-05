@@ -13,7 +13,8 @@ from decimal import Decimal, ROUND_CEILING
 from pathlib import Path
 from typing import Callable
 
-from tools.artifact_common import ArtifactError, artifact_id, artifact_lock
+from tools.artifact_common import ArtifactError, artifact_id, artifact_lock, inventory
+from src.region_ids import is_grid_selection_id, validate
 from tools.regional_staging import StagingStore, manifest_hash
 
 SUBMISSION_PREFIX = "pipeline-staging/submissions"
@@ -21,6 +22,10 @@ SCHEMA = 1
 _BUCKET = re.compile(r"gs://[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess]
+
+
+def inventory_hash(files: list[dict]) -> str:
+    return hashlib.sha256(json.dumps(files, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 class CloudStaging:
@@ -93,6 +98,28 @@ class CloudStaging:
                              "artifact_count": len(manifest["artifacts"]), "bytes": size})
             return {"bucket": self.bucket, "destination": f"{self.root}/<staging-id>/",
                     "staging": rows, "bytes": total_bytes, "artifact_count": total_objects}
+
+    def build_upload_summary(self, regions: list[str]) -> dict:
+        """Bind an upload confirmation to the selected emitted files."""
+        if (not isinstance(regions, list) or not regions or len(regions) > 100 or
+                any(not isinstance(region, str) for region in regions) or len(set(regions)) != len(regions)):
+            raise ArtifactError("Select between one and 100 distinct regions")
+        rows = []
+        for region in regions:
+            try:
+                validate(region)
+            except ValueError as exc:
+                raise ArtifactError(str(exc)) from exc
+            if is_grid_selection_id(region):
+                raise ArtifactError("Grid cells are build pieces; stage whole regions only")
+            files = inventory(self.staging.data / "out" / region)
+            if not any(item["path"] == "summary.json" for item in files):
+                raise ArtifactError(f"{region} has no emitted summary.json; build it first", 409)
+            rows.append({"region_id": region, "inventory_sha256": inventory_hash(files),
+                         "artifact_count": len(files), "bytes": sum(item["bytes"] for item in files)})
+        return {"bucket": self.bucket, "destination": f"{self.root}/<submission-id>/",
+                "staging": rows, "bytes": sum(row["bytes"] for row in rows),
+                "artifact_count": sum(row["artifact_count"] for row in rows)}
 
     def verify_quote(self, staging_ids: list[str], quote_id: str, cost_nzd: str) -> dict:
         quote = self.estimate(staging_ids)

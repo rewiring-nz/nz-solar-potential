@@ -1,5 +1,25 @@
 # Backlog
 
+Little Akaloa's failed DSM merge now aligns multiple footprint crops on a
+shared grid. Its saved plan and cached source prepared successfully offline;
+a complete build has not yet been rerun. Automatic synthetic fallback for
+unavailable elevation is not implemented: admission bounds, source
+transitions, cached roof evidence and truthful provenance still need safe
+handling. Fleet workers no longer repeat the optional point-cloud fetch.
+
+Local imagery planning now omits a mapped reference photo whose tile bounds
+do not cover every reference footprint, retaining the selected build photo and
+warning that photo-to-photo alignment and survey-photo demolition checks will
+not run. Offline planning and pinning tests cover this fallback; its effect on
+roof alignment has not been judged against markup or in a blind review.
+
+The production gate now reads nested locality summaries and refuses a mismatch
+between the combined region list and its summaries. Missing live regions and an
+unavailable gate block production even with a review override; build-only and
+developer-preview runs retain their warning behaviour. The check is not an
+atomic production-pointer lock, and the staged cloud release workflow below is
+still unimplemented. Tests use mocked deployment commands; no cloud action ran.
+
 Local Build now queues whole areas immediately with defaults, plans each at
 launch and skips already-running, queued or staging work. Planning failures
 affect only their own jobs; cancellation during metadata work waits for that
@@ -9,15 +29,16 @@ fetch-time footprint validation remains in place. Offline queue and planning
 regressions cover these paths; a fresh real Waltham build has not been run.
 
 Build data now has a read-only production baseline readiness check against the
-checkout's configured production region list and local artifacts. It flags
+deployed site's region list and local artifacts; it reports checkout drift and
+refuses a configuration change while reading the baseline. It flags
 unverified, missing and queued/building areas and can select missing tree
 areas for a grouped build estimate. The check does not inspect the VM or
 remote staging, establish a match to the live release, or gate publishing.
 Developer-to-staging, cloud candidate assembly and production promotion remain
 unimplemented.
 
-Build data now groups active builds and local/remote staging pushes under
-Tasks, with completed outcomes in History. Staging progress reports measured
+Build data now groups active builds and cloud staging pushes under Tasks, with
+completed outcomes in History. Staging progress reports measured
 area or per-phase artifact counts, not a whole-push completion estimate.
 
 Build data now removes orphaned queue-owned region locks when both the recorded
@@ -88,13 +109,11 @@ the ground tiles rebuilt on the VM for all 50 served regions (13,893 tiles;
 the McBride tile 1,608 -> 14,397 cells pressed, single-region tiles
 unchanged).
 
-Cloud staging submission (#66): the area list offers Push to local staging
-and Push to remote staging. Local batches update one current staging set
-atomically; Config groups current copies under expandable councils. Remote
-uploads use one verified-byte/destination Upload/Cancel confirmation, without
-typed yes or a cost estimate. Local retention defaults are populated; current
-staging and pinned candidates remain protected. Focused staging, HTTP, release
-and mocked browser checks pass. The full local run found synthetic and golden
+Cloud staging submission (#66): the area list uploads completed local builds
+directly after verified-byte/destination confirmation. Temporary checksummed
+copies are not added to the old local staging set; existing local staging and
+release files and their CLIs remain available. Developer-VM staging, cloud
+candidate assembly and production promotion remain unimplemented. The full local run found synthetic and golden
 geometry-output mismatches; the golden remainder was interrupted, and no
 baselines were rewritten. No real cloud action ran for these UX refinements.
 A prior real Southshore submission (61 artifacts, 4,858,152 bytes) was
@@ -110,7 +129,7 @@ are pinned. Cloud estimates sum separate-job allowances. Multi-area local batche
 combine existing emitted outputs once at the end without geometry/yield rebuilds.
 Queue/HTTP regression tests cover order, failures, cancellation and cell isolation.
 
-Completed local publication lifecycle: Build data assembles immutable candidates
+The retained local release CLI assembles immutable candidates
 from staged complete regions, carries forward unrelated active regions, pins
 frontend/data, compares metadata with traffic-light states, records checksum- and
 generation-bound reviews, and atomically activates a local deployment. All-pass
@@ -123,7 +142,7 @@ Terrain and markup overlays are explicitly unavailable in these local releases.
 Remaining scale tracks: cloud storage/reviewer adapters, source-cache scheduling,
 urban prioritization and richer producer-recorded source/completeness metadata.
 
-Completed local snapshot staging: **Stage locally** in Build data verifies a
+The legacy local snapshot staging workflow verifies a
 snapshot and copies it into a separate local staging store, preserving the
 original manifest with a checksum-bound staging record. Repeated staging reuses
 a verified completed copy; interrupted copies stay incomplete, and corrupted
@@ -132,7 +151,7 @@ status and CLI parity are covered by cloud-free tests. No build, approval,
 deployment, cloud access or automatic deletion occurs.
 Comparison, approval, activation and retention are now covered by local releases.
 
-Completed local regional snapshots: Build data can capture one idle emitted
+Legacy local regional snapshots can capture one idle emitted
 region into an independent copy and verify its inventory, sizes and SHA-256
 checksums. Authenticated background operations persist status; capture holds
 the workspace lock, rejects links and detected source changes, and never

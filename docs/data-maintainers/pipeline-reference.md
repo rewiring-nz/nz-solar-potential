@@ -50,6 +50,9 @@ A failed survey lookup may be retried in a later pass. The local pipeline passes
 its preflight-selected layer IDs and point-cloud metadata to subsequent stage
 processes through source overrides; each selected layer is revalidated by the
 survey resolver.
+When the elevation source record says the DSM is synthetic, the local run
+report marks acquisition as degraded and records the reason: roof pitch and
+shape are guessed and tree shading is unavailable.
 Existing export-derived regional raster files are still reused without
 verifying that they match this invocation's survey selection. Mapped inputs
 require matching provenance before an existing mosaic can be reused. For

@@ -69,6 +69,7 @@ fi
 run "deprecated APIs"       $PY tests/test_no_deprecations.py
 run "imports and arity"     $PY tests/test_imports_and_arity.py
 run "cloud profiles"        $PY tests/test_cloud_profiles.py
+run "production gate coverage" $PY tests/test_predeploy_check.py
 run "cloud preview publishing" $PY tests/test_publish_preview.py
 run "version pruning keeps milestones" $PY tests/test_publish_prune.py
 run "static documentation"  $PY tests/test_render_docs.py

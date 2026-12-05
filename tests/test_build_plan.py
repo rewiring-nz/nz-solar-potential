@@ -51,6 +51,12 @@ def test_shell_engines_read_the_plan_and_hard_code_no_stage_list():
                 f"{rel} hard-codes the stage sequence '{a} {b}'"
 
 
+def test_fleet_fetches_point_cloud_only_through_regional_fetch():
+    text = (ROOT / "src/build_region.sh").read_text(encoding="utf-8")
+    assert "src/fetch_regions.py" in text
+    assert "src/fetch_pointcloud_regions.py" not in text
+
+
 def test_paid_step_callers_ask_at_the_start():
     for rel in PAID_CALLERS:
         assert "confirm-paid" in (ROOT / rel).read_text(encoding="utf-8"), \

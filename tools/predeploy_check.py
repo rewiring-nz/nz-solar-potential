@@ -120,6 +120,10 @@ def _live_from_summaries(site):
             regions = json.loads(r.read().decode()).get("regions") or []
     except Exception:
         return None
+    if (not isinstance(regions, list) or not regions or
+            any(not isinstance(region, str) or not region for region in regions) or
+            len(set(regions)) != len(regions)):
+        raise ValueError("live build summary has an invalid region list")
     live = {}
     for name in regions:
         with urllib.request.urlopen(f"{base}data/summaries/{name}.json", timeout=60) as r:
@@ -163,14 +167,32 @@ def main():
     # gate compares. The merged file is read only where a checkout still has
     # one and no summaries.
     twice, unchecked = {}, []
-    if summaries.is_dir() and any(summaries.glob("*.json")):
+    summary_files = sorted(summaries.rglob("*.json")) if summaries.is_dir() else []
+    summary_name = lambda path: path.relative_to(summaries).with_suffix("").as_posix()
+    if summary_files:
+        try:
+            regions = json.loads((ROOT / "data" / "build_summary.json").read_text())["regions"]
+            if (not isinstance(regions, list) or not regions or
+                    any(not isinstance(region, str) or not region for region in regions) or
+                    len(set(regions)) != len(regions) or
+                    set(regions) != {summary_name(sp) for sp in summary_files}):
+                raise ValueError("region list and per-region summaries differ")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            print(f"Cannot verify regional coverage: {exc}")
+            return 2
+    if summary_files:
         new, owners = {}, {}
-        for sp in summaries.glob("*.json"):
-            for b, (panels, kwh) in json.loads(sp.read_text()).get("ladder", {}).items():
+        for sp in summary_files:
+            region = summary_name(sp)
+            summary = json.loads(sp.read_text())
+            if not isinstance(summary, dict) or summary.get("region") != region:
+                print(f"Cannot verify regional coverage: {region} summary has the wrong identity")
+                return 2
+            for b, (panels, kwh) in summary.get("ladder", {}).items():
                 new[int(b)] = {"panel_count": panels, "fill_panels_100": panels,
                                "ac_kwh_year": kwh, "building_id": int(b)}
-                owners.setdefault(int(b), []).append(sp.stem)
-        print(f"new build: {len(new):,} buildings from {len(list(summaries.glob('*.json')))} region summaries")
+                owners.setdefault(int(b), []).append(region)
+        print(f"new build: {len(new):,} buildings from {len(summary_files)} region summaries")
         # A building in two regions' summaries is drawn and counted twice on
         # the map (567 of them shipped in v47 before this check existed).
         twice = {b: r for b, r in owners.items() if len(r) > 1}
@@ -192,14 +214,15 @@ def main():
         # disagree; this is the second lock, so a region emitted by older
         # code (no check) or without its sunlight file cannot ship.
         sun = ROOT / "data" / "sun"
-        for sp in summaries.glob("*.json"):
+        for sp in summary_files:
+            region = summary_name(sp)
             w = json.loads(sp.read_text()).get("workings")
             if not w:
-                unchecked.append(f"{sp.stem}: no workings check (emitted before it existed)")
+                unchecked.append(f"{region}: no workings check (emitted before it existed)")
             elif w.get("mismatched") or w.get("missing_inputs") or w.get("faces_mismatched"):
-                unchecked.append(f"{sp.stem}: workings do not reproduce kWh {w}")
-            elif not (sun / f"{sp.stem}.json").exists():
-                unchecked.append(f"{sp.stem}: no sunlight file for the workings")
+                unchecked.append(f"{region}: workings do not reproduce kWh {w}")
+            elif not (sun / f"{region}.json").exists():
+                unchecked.append(f"{region}: no sunlight file for the workings")
     else:
         new = {int(f["properties"]["building_id"]): f["properties"]
                for f in json.loads(newp.read_text())["features"]
@@ -212,12 +235,17 @@ def main():
     # from the map with the gate at 0.
     gone = sorted(b for b in set(live) - set(new) if _panels(live[b]) >= ZERO_MIN)
     live_regions = set(getattr(_live_from_summaries, "regions", []) or [])
-    new_regions = {sp.stem for sp in summaries.glob("*.json")} if summaries.is_dir() else set()
+    new_regions = {summary_name(sp) for sp in summary_files}
     lost_regions = sorted(live_regions - new_regions) if new_regions else []
 
     common = sorted(set(live) & set(new))
     if not common:
         print("no buildings in common -- is this the same district?")
+        if lost_regions:
+            print(f"REGIONS LIVE BUT NOT IN THIS BUILD: {', '.join(lost_regions)}")
+        return 3 if lost_regions else 2
+    if not new_regions:
+        print("Cannot verify regional coverage without per-region summaries.")
         return 2
 
     zeroed, dropped, withheld = [], [], []
@@ -321,12 +349,11 @@ def main():
     print(f"\n  {'LOOK AT THESE BEFORE DEPLOYING' if bad else 'nothing zeroed or newly withheld'}")
     print("  These lists name roofs to render, not verdicts: fewer panels can be a")
     print("  better layout and more can be a worse one. This surfaces, it does not judge.")
-    return 1 if bad else 0
+    return 3 if lost_regions else 1 if bad else 0
 
 
 if __name__ == "__main__":
-    # Exit 2 means the gate did not run (callers report it so); a crash must
-    # not read as exit 1, "the gate flagged items".
+    # Exit 2 means the gate did not run; 3 means published regions are missing.
     try:
         sys.exit(main())
     except SystemExit:

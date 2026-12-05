@@ -167,6 +167,64 @@ class NativeImageryWebTests(unittest.TestCase):
         self.assertEqual(next(source["state"] for source in row["raster_sources"]
                               if source["role"] == "reference_imagery"), "exports_fallback")
 
+    def test_incomplete_reference_is_omitted_and_build_imagery_remains_pinned(self):
+        self.survey["source_layers"]["reference_imagery_layer"] = 102
+        self.docs["https://nz-imagery.s3-ap-southeast-2.amazonaws.com/coarse/rgb/2193/tile.json"][
+            "bbox"] = [172.62, -43.56, 172.630025, -43.54]
+        result = self.estimate()
+        self.assertFalse(result["blockers"], result["blockers"])
+        row = result["regions"][0]
+        self.assertEqual(row["source_layers"]["imagery_layer"], 101)
+        self.assertIsNone(row["source_layers"]["reference_imagery_layer"])
+        self.assertTrue(any("Reference imagery layer 102 was omitted" in warning
+                            and "Photo-to-photo alignment" in warning
+                            and "demolition checks will not run" in warning
+                            for warning in row["warnings"]))
+        sources = {source["role"]: source for source in row["raster_sources"]}
+        self.assertEqual(sources["imagery"]["state"], "mapped")
+        self.assertEqual(sources["reference_imagery"]["state"], "unavailable")
+        self.assertEqual({asset["collection_id"] for asset in result["raster_plan"]["batch"]["assets"]},
+                         {"fine"})
+        manager = JobManager(self.data, self.data.parent)
+        job = manager._prepare_job(result, False, False)
+        self.assertIsNone(job["survey_overrides"]["area"]["reference_imagery_layer"])
+        selected = survey_requests(
+            "area", [self.bounds],
+            {"name": "test", "elevation": "synthetic", **row["source_layers"]},
+            mappings=mappings_from_snapshot(result["raster_plan"], ["area"]))
+        self.assertEqual(selected["inputs"], result["raster_plan"]["regions"][0]["inputs"])
+        from src.surveys import survey_for
+        from tools.pipeline import _pin_survey_for_run
+        from tests.test_surveys import _metadata
+
+        metadata = _metadata(101, "Fine older Aerial Photos", [172.62, -43.56, 172.65, -43.54])
+        survey = survey_for(self.bounds, "area", overrides=row["source_layers"],
+                            data_dir=self.data, get_json=lambda _: metadata)
+        env = {}
+        _pin_survey_for_run(env, "area", survey)
+        with patch.dict("os.environ", env, clear=True):
+            pinned = survey_for(self.bounds, "area", data_dir=self.data, get_json=lambda _: metadata)
+        self.assertEqual(pinned["imagery_layer"], 101)
+        self.assertIsNone(pinned["reference_imagery_layer"])
+
+    def test_fully_covered_reference_is_preserved(self):
+        self.survey["source_layers"]["reference_imagery_layer"] = 102
+        result = self.estimate()
+        self.assertFalse(result["blockers"], result["blockers"])
+        row = result["regions"][0]
+        self.assertEqual(row["source_layers"]["reference_imagery_layer"], 102)
+        self.assertEqual({asset["collection_id"] for asset in result["raster_plan"]["batch"]["assets"]},
+                         {"fine", "coarse"})
+        self.assertFalse(any("Reference imagery layer 102 was omitted" in warning
+                             for warning in row["warnings"]))
+
+    def test_uncovered_build_imagery_is_still_blocked(self):
+        self.docs["https://nz-imagery.s3-ap-southeast-2.amazonaws.com/fine/rgb/2193/tile.json"][
+            "bbox"] = [172.62, -43.56, 172.630025, -43.54]
+        result = self.estimate()
+        self.assertTrue(any("Mapped imagery item bounds do not cover" in blocker
+                            for blocker in result["blockers"]))
+
     def test_partial_selection_is_pinned_and_warned(self):
         self.frame.geometry = gpd.GeoSeries([box(172.62, -43.56, 172.630025, -43.54)] * 2,
                                              crs=4326).to_crs(2193)

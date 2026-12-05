@@ -19,6 +19,7 @@ from src.raster_provenance import file_sha256, fingerprint, verify_mosaic
 
 
 EXISTING_RASTER_POLICIES = ("reuse_valid", "refresh", "strict")
+_ALIGNED_REGION_GRID = "epsg2193-resolution-aligned-v1"
 
 
 def _planned_footprints(plan: dict, region: str, role: str) -> list[tuple[float, ...]]:
@@ -89,6 +90,14 @@ def assess_existing_region(plan: dict, region: str, role: str, destination: Path
         verification_error = str(exc)
     if policy == "strict":
         return {"action": "block", "verified": False, "reason": verification_error}
+    if res is not None and len(_planned_footprints(plan, region, role)) > 1 and has_sidecar:
+        try:
+            verify_planned_region(plan, region, role, destination, res=res,
+                                  resampling=resampling, _allow_old_grid=True)
+        except ValueError:
+            pass
+        else:
+            return {"action": "replace", "verified": False, "reason": verification_error}
     try:
         details = validate_legacy_region(plan, region, role, destination)
     except ValueError as exc:
@@ -291,7 +300,8 @@ def prepare_planned_region(cache: RasterCache, plan: dict, region: str, role: st
                                 "survey_name": selected[0].get("survey_name"),
                                 "mapping_evidence": selected[0].get("mapping_evidence"),
                                 **_capture_metadata(plan, region, role, [footprint])},
-                    _leased_paths={_key(asset): leased_paths[_key(asset)] for asset in part_assets})
+                    _leased_paths={_key(asset): leased_paths[_key(asset)] for asset in part_assets},
+                    _shared_grid=res is not None)
                 parts.append(part)
                 manifests.append(verify_mosaic(part, part.with_name(part.name + ".source.json")))
             with rasterio.open(parts[0]) as first:
@@ -355,7 +365,8 @@ def prepare_planned_region(cache: RasterCache, plan: dict, region: str, role: st
                 "footprints_wgs84": [list(footprint) for footprint in footprints],
                 "processing": {"crs": "EPSG:2193", "resolution": res, "resampling": resampling,
                                "parts": [manifest["processing"] for manifest in manifests],
-                               "merge": "rasterio-first"},
+                               "merge": "rasterio-first",
+                               **({"grid": _ALIGNED_REGION_GRID} if res is not None else {})},
                 "sources": [sources[key] for key in sorted(sources)],
                 "output": {"name": destination.name, "sha256": file_sha256(output)},
             }
@@ -376,7 +387,8 @@ def prepare_planned_region(cache: RasterCache, plan: dict, region: str, role: st
 
 
 def verify_planned_region(plan: dict, region: str, role: str, destination: Path, *,
-                          res: float | None = None, resampling: str = "average") -> dict:
+                          res: float | None = None, resampling: str = "average",
+                          _allow_old_grid: bool = False) -> dict:
     """Verify an existing prepared mosaic against a freshly selected plan.
 
     An unversioned asset without a published checksum cannot prove freshness.
@@ -418,7 +430,10 @@ def verify_planned_region(plan: dict, region: str, role: str, destination: Path,
     processing = manifest.get("processing")
     if (not isinstance(processing, dict) or processing.get("crs") != "EPSG:2193"
             or processing.get("resolution") != res or processing.get("resampling") != resampling
-            or (len(footprints) > 1 and processing.get("merge") != "rasterio-first")):
+            or (len(footprints) > 1 and (
+                processing.get("merge") != "rasterio-first"
+                or (res is not None and processing.get("grid") != _ALIGNED_REGION_GRID
+                    and not (_allow_old_grid and "grid" not in processing))))):
         raise ValueError(f"Existing mosaic processing does not match plan: {destination}")
     sources = manifest.get("sources")
     if not isinstance(sources, list):
@@ -531,6 +546,7 @@ def prepare_cached_mosaic(cache: RasterCache, assets: list[dict], footprint: tup
 
 def _reproject_mosaic(vrt: Path, output: Path, bounds: tuple, res: float,
                       resampling: str) -> None:
+    """Cover bounds on a resolution-aligned EPSG:2193 grid shared by all parts."""
     import rasterio
     from rasterio.enums import Resampling
     from rasterio.transform import from_origin
@@ -559,7 +575,8 @@ def _prepare_cached_mosaic(cache: RasterCache, assets: list[dict], footprint: tu
                            destination: Path, *, res: float | None = None,
                            resampling: str = "average",
                            provenance: dict | None = None,
-                           _leased_paths: dict[str, Path] | None = None) -> Path:
+                           _leased_paths: dict[str, Path] | None = None,
+                           _shared_grid: bool = False) -> Path:
     import rasterio
     from rasterio.enums import ColorInterp, MaskFlags
     from rasterio.warp import transform_bounds
@@ -661,6 +678,11 @@ def _prepare_cached_mosaic(cache: RasterCache, assets: list[dict], footprint: tu
                 ):
                     raise ValueError(
                         f"LIBERTIFF mosaic preparation cannot preserve this tile's mask: {path}")
+                if _shared_grid and any(
+                    MaskFlags.per_dataset in flags and MaskFlags.alpha not in flags
+                    for flags in source.mask_flag_enums
+                ):
+                    raise ValueError("Multi-footprint merge cannot preserve per-dataset masks")
                 tile_extents.append(box(*source.bounds))
                 missing_mask |= any(MaskFlags.all_valid in flags and color != ColorInterp.alpha
                                     for color, flags in zip(source.colorinterp, source.mask_flag_enums))
@@ -669,7 +691,7 @@ def _prepare_cached_mosaic(cache: RasterCache, assets: list[dict], footprint: tu
         if not any(extent.intersection(footprint_native).area > 0 for extent in tile_extents):
             raise ValueError("Cached tile headers do not overlap the acquisition footprint")
         imagery_grid = provenance is not None and provenance["role"] in ("imagery", "reference_imagery")
-        if source_crs.to_epsg() != 2193 or (imagery_grid and res is not None):
+        if source_crs.to_epsg() != 2193 or (res is not None and (imagery_grid or _shared_grid)):
             x0, y0, x1, y1 = transform_bounds("EPSG:4326", "EPSG:2193", *bounds, densify_pts=21)
         else:
             x0, y0, x1, y1 = s3_rasters._nztm_bounds(bounds)
@@ -679,7 +701,7 @@ def _prepare_cached_mosaic(cache: RasterCache, assets: list[dict], footprint: tu
             vrt = Path(tmp) / "source.vrt"
             output = Path(tmp) / "mosaic.tif"
             s3_rasters._build_vrt([str(path) for path in paths.values()], vrt, reader)
-            if source_crs.to_epsg() != 2193 or (imagery_grid and res is not None):
+            if source_crs.to_epsg() != 2193 or (res is not None and (imagery_grid or _shared_grid)):
                 if res is None:
                     raise ValueError("Reprojecting cached tiles requires an explicit "
                                      "EPSG:2193 output resolution")

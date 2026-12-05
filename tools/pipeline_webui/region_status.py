@@ -38,9 +38,8 @@ _lock = threading.Lock()
 
 
 def release_readiness(data: Path, artifacts, jobs, remote) -> dict:
-    """Inspect local candidates for the configured production regions, without modifying them."""
-    baseline = remote.published_regions()
-    staged = artifacts.staging.current()["regions"]
+    """Inspect local candidates for deployed production regions, without modifying them."""
+    baseline = remote.live_published_regions()
     active = []
     for lane in jobs.queue().values():
         active.extend(job for job in lane.get("work_items", lane.get("jobs", []))
@@ -52,14 +51,6 @@ def release_readiness(data: Path, artifacts, jobs, remote) -> dict:
                        if item == region or item.startswith(region + "/grid-")})
         errors = []
         candidates = []
-        identifier = staged.get(region)
-        if identifier:
-            try:
-                artifacts.staging.verify(identifier)
-                artifacts.releases._regional_summary(artifacts.staging.artifacts_path(identifier), region)
-                candidates.append({"source": "local staging", "staging_id": identifier})
-            except (ArtifactError, OSError, ValueError) as exc:
-                errors.append(f"Local staging: {exc}")
         source = Path(data) / "out" / region
         if source.is_dir() and "local" not in busy:
             try:
@@ -71,7 +62,8 @@ def release_readiness(data: Path, artifacts, jobs, remote) -> dict:
                      "status": "unverified" if candidates else "building" if busy else "missing",
                      "errors": errors})
     return {"data_base": baseline["data_base"], "data_version": baseline["data_version"],
-            "regions": rows, "scope": "configured production and local artifacts only"}
+            "checkout_matches_live": baseline["checkout_matches_live"],
+            "regions": rows, "scope": "deployed production and local artifacts only"}
 
 
 def current_model() -> dict:

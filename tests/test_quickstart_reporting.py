@@ -135,6 +135,32 @@ def test_fetch_requires_wide_dem_after_fetch_stage():
         assert "dem_wide_mosaic.tif" in comment
 
 
+def test_fetch_reports_synthetic_elevation_and_rejects_bad_source():
+    import json
+    import tools.pipeline as pipeline_module
+
+    with tempfile.TemporaryDirectory(prefix="quickstart-fetch-", dir=ROOT) as tmp:
+        data_dir = Path(tmp) / "data"
+        area_dir = data_dir / "regions" / "region"
+        area_dir.mkdir(parents=True)
+        (area_dir / "building_outlines.geojson").write_text(
+            json.dumps({"type": "FeatureCollection", "features": [{}]}))
+        (area_dir / "dsm_mosaic.tif").write_bytes(b"dsm")
+        (data_dir / "dem_wide_mosaic.tif").write_bytes(b"dem")
+        source = area_dir / "elevation_source.json"
+        with patch.object(pipeline_module, "DATA", data_dir):
+            source.write_text(json.dumps({"source": "synthetic", "why": "survey unavailable"}))
+            status, comment = _evaluate_fetch(area_dir, "")
+            assert status == "DEGRADED"
+            assert "survey unavailable" in comment and "tree shading" in comment
+            source.write_text("{bad")
+            status, comment = _evaluate_fetch(area_dir, "")
+            assert status == "FAIL" and "cannot be read" in comment
+            source.write_text(json.dumps({"source": "synthetic"}))
+            status, comment = _evaluate_fetch(area_dir, "")
+            assert status == "FAIL" and "no reason" in comment
+
+
 def test_child_output_redacts_api_key_before_logging():
     with tempfile.TemporaryDirectory(prefix="quickstart-report-", dir=ROOT) as tmp:
         run = QuickstartRun("test_area", Path(tmp) / "run")
@@ -240,6 +266,7 @@ if __name__ == "__main__":
                  test_run_and_step_durations_are_logged_as_hhmmss,
                  test_cloud_pipeline_step_offset_keeps_labels_sequential_after_prechecks,
                  test_failed_step_updates_report, test_fetch_requires_wide_dem_after_fetch_stage,
+                 test_fetch_reports_synthetic_elevation_and_rejects_bad_source,
                  test_child_output_redacts_api_key_before_logging,
                  test_pipeline_cli_defaults_to_local_and_keeps_default_region,
                  test_cloud_lifecycle_action_parses_through_pipeline_entry_point,

@@ -398,7 +398,7 @@ def test_staging_web_workflow():
             finally:
                 (data / "regional_staging" / ".locks" / "pilot").rmdir()
             code, html = c.request("GET", "/build-maps.html", token=None)
-            assert code == 200 and b'id="staging-list"' in html and b"snapshot" not in html
+            assert code == 200 and b'id="act-cloud-stage"' in html and b'id="staging-list"' not in html
         finally:
             server.shutdown()
             server.server_close()
@@ -492,6 +492,66 @@ def test_cloud_submission_requires_summary_and_explicit_upload_confirmation():
             server.server_close()
 
 
+def test_direct_cloud_staging_confirms_current_build_without_local_staging():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        server, c = _serve(Path(tmp))
+        app = server.app
+        data = Path(tmp) / "data"
+        source = data / "out" / "pilot"
+        source.mkdir(parents=True)
+        (source / "summary.json").write_text('{"region":"pilot"}')
+        (source / "panels.pmtiles").write_bytes(b"first")
+        runner = FakeGcloud()
+        app.artifacts.cloud_staging._runner = runner
+        app.artifacts.cloud_staging._gcloud = "/fake/gcloud"
+        try:
+            code, summary = c.request("POST", "/api/staging/build-summary", {"regions": ["pilot"]})
+            assert code == 200 and summary["bytes"] > 0, summary
+            body = {"regions": ["pilot"], "upload_summary": summary}
+            assert c.request("POST", "/api/staging/build-submit", body)[0] == 400
+            (source / "panels.pmtiles").write_bytes(b"changed")
+            code, error = c.request("POST", "/api/staging/build-submit", {**body, "upload_confirmed": True})
+            assert code == 409 and "changed" in error["error"] and not runner.calls
+            code, summary = c.request("POST", "/api/staging/build-summary", {"regions": ["pilot"]})
+            assert code == 200
+            from tools.regional_staging import StagingStore
+            stage_many = StagingStore.stage_many
+
+            def mutate_before_copy(store, *args, **kwargs):
+                (source / "panels.pmtiles").write_bytes(b"changed again")
+                return stage_many(store, *args, **kwargs)
+
+            with patch.object(StagingStore, "stage_many", mutate_before_copy):
+                code, operation = c.request("POST", "/api/staging/build-submit", {
+                    "regions": ["pilot"], "upload_summary": summary, "upload_confirmed": True})
+                assert code == 202
+                for _ in range(200):
+                    _, result = c.request("GET", f"/api/operations/{operation['operation_id']}")
+                    if result["status"] != "running":
+                        break
+                    time.sleep(0.02)
+                assert result["status"] == "failed" and "changed" in result["error"], result
+                assert not runner.calls
+            code, summary = c.request("POST", "/api/staging/build-summary", {"regions": ["pilot"]})
+            assert code == 200
+            code, operation = c.request("POST", "/api/staging/build-submit", {
+                "regions": ["pilot"], "upload_summary": summary, "upload_confirmed": True})
+            assert code == 202, operation
+            for _ in range(200):
+                _, result = c.request("GET", f"/api/operations/{operation['operation_id']}")
+                if result["status"] != "running":
+                    break
+                time.sleep(0.02)
+            assert result["status"] == "succeeded", result
+            assert result["result"]["submissions"][0]["region_id"] == "pilot"
+            assert len(runner.objects) == 3
+            assert app.artifacts.staging.current()["regions"] == {}
+            assert not list(app.artifacts.operations.glob("cloud-upload-*"))
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         server, c = _serve(Path(tmp))
@@ -501,19 +561,21 @@ def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
         staged = app.artifacts.staging.stage("pilot")
         emitted(data, "busy", "2")
         baseline = {"data_base": "https://storage.googleapis.com/example/v1/",
-                    "data_version": "1", "regions": ["pilot", "busy", "missing"]}
+                    "data_version": "1", "regions": ["pilot", "busy", "missing"],
+                    "checkout_matches_live": False}
         queue = {"local": {"work_items": [{"status": "pending", "target": "local",
                                            "regions": ["busy"]}]},
                  "cloud": {"work_items": []}}
         try:
             assert c.request("GET", "/api/releases/readiness", token=None)[0] == 403
-            with patch.object(app.remote, "published_regions", return_value=baseline), \
+            with patch.object(app.remote, "live_published_regions", return_value=baseline), \
                     patch.object(app.jobs, "queue", return_value=queue):
                 code, result = c.request("GET", "/api/releases/readiness")
                 assert code == 200, result
+                assert result["checkout_matches_live"] is False
                 rows = {row["region"]: row for row in result["regions"]}
                 assert rows["pilot"]["status"] == "unverified"
-                assert rows["pilot"]["candidates"][0]["staging_id"] == staged["staging_id"]
+                assert rows["pilot"]["candidates"] == [{"source": "local build"}]
                 assert rows["busy"]["status"] == "building" and not rows["busy"]["candidates"]
                 assert rows["missing"]["status"] == "missing"
                 (app.artifacts.staging.artifacts_path(staged["staging_id"]) / "sun.json").write_text("corrupt")
@@ -522,8 +584,8 @@ def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
                 pilot = result["regions"][0]
                 assert pilot["status"] == "unverified"
                 assert pilot["candidates"] == [{"source": "local build"}]
-                assert "verification failed" in pilot["errors"][0]
-            with patch.object(app.remote, "published_regions", side_effect=ValueError("invalid")):
+                assert pilot["errors"] == []
+            with patch.object(app.remote, "live_published_regions", side_effect=ValueError("invalid")):
                 code, result = c.request("GET", "/api/releases/readiness")
                 assert code == 503 and "unavailable" in result["error"]
         finally:
@@ -584,6 +646,7 @@ if __name__ == "__main__":
     test_launcher_page_selection()
     test_staging_web_workflow()
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
+    test_direct_cloud_staging_confirms_current_build_without_local_staging()
     test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
     test_default_local_jobs_queue_before_planning_and_require_no_cloud_approval()
     test_staging_task_history_keeps_active_and_orders_by_finish_time()

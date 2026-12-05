@@ -109,9 +109,9 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   rows show each area's state in place for the selected target; status
   colours the map. Search, fixed filters and sorts are pure logic in
   `pipeline_tree.js` (`tests/test_pipeline_tree.js`); a sticky selection bar
-  offers Build…, Push to local staging, Push to remote staging, Cancel queued
-  and Clear; **Tasks** and **History** sit over the map. Catalogue refresh,
-  local staging and local releases are on the **⚙ Config** view. The tree comes
+  offers Build…, Push to cloud staging, Cancel queued and Clear; **Tasks** and
+  **History** sit over the map. Catalogue refresh and readiness are on the
+  **⚙ Config** view. The tree comes
   from a prebuilt national catalogue
   (`python -m tools.pipeline_webui.national_catalog`, about 80 s, 3,227
   localities with buildings; water types dropped) cached in ignored
@@ -120,41 +120,21 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   (`/api/catalog*`, `tests/test_pipeline_web_catalog.py`). The former
   `data-explorer.html` URL redirects to this page. See
   [docs/data-maintainers/web-pipeline.md](docs/data-maintainers/web-pipeline.md).
-- **Push to local staging** copies a built region's `data/out/<region>/` straight
-  into a frozen, checksummed copy in ignored
-  `data/regional_staging/<id>/artifacts/` (`tools/regional_staging.py`,
-  `tools/pipeline_webui/artifacts.py`; `--staging-root` overrides it). The
-  atomic `current.json` points to one current copy per region; pushing a newer
-  copy adds that region or replaces its current pointer while leaving other
-  regions in the set. Frozen copies remain available to pinned candidates until
-  explicit local retention cleanup. There is no separate snapshot step. A
-  region can be staged when it is built, its
-  latest local build succeeded and no queued or running local job covers it
-  or its cells (`stage_refusal` in `tools/pipeline_webui/server.py`); other
-  builds may run, and a region being staged cannot be queued. The copy takes
-  a per-region lock, not the workspace lock, and fails if the source
-  inventory changes during the copy. Grid cells are never staged. Older
-  `<id>/snapshot/` copies stay readable; `data/regional_snapshots/` is unused.
-  Local staging itself makes no cloud calls, deploys nothing and runs no
-  automatic cleanup.
-- **Push to remote staging** submits selected, locally staged versions through
+- **Push to cloud staging** submits selected completed local build outputs through
   `tools/cloud_staging.py` to the private bucket in
   `config.CLOUD_SHARED_BUILD["artifact_staging_bucket"]`, under the immutable
-  `pipeline-staging/submissions/<staging-id>/` prefix. The area list offers
-  one batch Upload/Cancel confirmation after showing verified total bytes and
-  the private GCS destination; no per-region cost estimate or typed `yes` is
-  required. The confirmation warns that storage and transfer may incur charges.
-  The server rechecks the selected current local versions and their sizes under
-  the artifact lifecycle lock, uploads create-only, checks remote
-  inventory/size/SHA metadata and server-computed MD5, and writes its manifest
-  last. Retained objects continue to incur storage cost. This operation does not build,
-  assemble, approve, activate, change a preview pointer or publish to the
-  served tiles bucket. The panel shows live upload and verification counts and
-  the latest 50 finished local and remote staging operations alongside build
-  history; this is not a bucket inventory.
-  Local retention controls do not apply to cloud objects. No cloud cleanup is implemented.
-- **Local releases** in Build data (`tools/local_releases.py`) assemble verified
-  complete staged regions into ignored `data/local_releases/` (`--release-root`).
+  `pipeline-staging/submissions/<staging-id>/` prefix. Upload confirmation
+  shows verified bytes, destination and a charge warning. The server rechecks
+  the confirmed inventory, captures checksummed temporary copies with regional
+  locks, uploads create-only, verifies remote size/SHA metadata and server MD5,
+  and writes manifests last. A retry creates new objects; incomplete cloud
+  objects can incur charges. No cloud cleanup is implemented. Task history is
+  not a bucket inventory. Developer-VM staging, cloud candidate assembly and
+  promotion are not implemented. See the web-pipeline guide for recovery.
+- The retired local staging and release interfaces remain available through
+  `tools/regional_staging.py` and `tools/local_releases.py`, preserving existing
+  files. Local releases assemble verified complete staged regions into ignored
+  `data/local_releases/` (`--release-root`).
   Unchanged active regions are carried forward. The frozen-input combine mode
   validates the region contract without re-emitting mutable inputs; geometry and
   yields are not rerun. Candidates pin copied frontend/data and record source
@@ -170,8 +150,8 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   configured lifetimes, a mark/grace phase and explicit apply; no scheduled purge
   or cloud action occurs. Capture/stage/release/cleanup share the process lock
   `data/.artifact-lifecycle-lock`. See the web-pipeline guide for recovery and CLI.
-- Config's **Production baseline readiness** reads the configured production
-  region list and checks local staged and emitted artifacts
+- Config's **Production baseline readiness** reads the deployed site's
+  region list, reports when the checkout differs and checks local emitted artifacts
   (`tools/pipeline_webui/region_status.py`). It marks them unverified against
   production, does not inspect the VM or remote staging, and does not gate the
   existing publish path. Missing tree areas can be selected for grouped builds.
@@ -179,7 +159,7 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   (`tools/pipeline_webui/jobs.py`, `pipeline_progress.js`). Only success
   reaches 100%; cloud runs without stage telemetry remain indeterminate.
   Polling is every five seconds. Tasks shows active and waiting builds in
-  separate lanes and local or remote staging pushes separately, with an idle
+  separate lanes and staging pushes separately, with an idle
   staging heading; starting a push opens its task card.
   History combines terminal builds and pushes newest first. Staging bars
   measure areas or artifacts within the current phase, not whole-task progress.
@@ -338,15 +318,19 @@ figure for the same thing. Code enforces this:
   build. `--push` publishes a new version folder to
   `gs://solar-potential-map-tiles/v<N>/`, keeps the newest three and every fifth version (v85, v90, ...), never
   overwrites or prunes the served version, and commits only the
-  `site-config.js` switch. `--push-reviewed "<why>"` publishes past a gate
-  whose list has been rendered and judged. Roll back by pointing
+  `site-config.js` switch. `--push-reviewed "<why>"` publishes past reviewable
+  gate flags whose list has been rendered and judged; missing published regions
+  or an unavailable gate block production even with an override. The gate
+  checks nested region summaries against the combined build's region list.
+  Roll back by pointing
   `site-config.js` `dataBase`/`dataVersion` at an older folder.
 - **Review gates warn on previews and block only production.** A failed
   `tools/predeploy_check.py` gate in `tools/remote_build.sh` prints
   `GATE WARNING` and continues for build-only runs and developer previews,
   so unattended runs are not held up by human review; `--interactive` stops
-  and asks instead. Production `--publish` still needs a passing gate or
-  `--reviewed "<why>"`.
+  and asks instead. Production `--publish` needs a passing gate or
+  `--reviewed "<why>"` for reviewable flags; missing coverage and unavailable
+  checks cannot be overridden.
 - **Developer previews are separate from production.** The shared cloud
   quickstart publishes each gated build to the public preview
   bucket in `config.CLOUD_SHARED_BUILD["preview_bucket"]` (with a warning
@@ -574,6 +558,9 @@ figure for the same thing. Code enforces this:
   masks. Non-EPSG:2193
   tiles can be reprojected to an explicit output resolution when they have
   common nodata and no alpha or per-dataset mask; the native cache is unchanged.
+  Multi-footprint rasters with explicit resolution share an EPSG:2193
+  resolution-aligned grid; verified older tracked mosaics without that grid
+  identity are rebuilt under the reuse-valid policy.
   It does not run
   exports fallbacks or reserve disk for a complete build. Its experimental
   planned preparation requires item bounding boxes to cover each footprint,
@@ -607,7 +594,10 @@ figure for the same thing. Code enforces this:
   `src/imagery_tiles.py` caches per-survey indexes and filters public RGB
   EPSG:2193 STAC tiles. The estimate pins imagery/index IDs and the native raster
   plan; reference imagery remains separate. Regional photos use an aligned
-  0.1 m RGBA grid without altering native cache payloads. Under queue admission,
+  0.1 m RGBA grid without altering native cache payloads. If mapped reference
+  tile bounds leave a footprint uncovered, the local web planner pins no reference
+  layer and warns that photo-to-photo alignment and survey-photo demolition
+  checks will not run; build imagery stays selected. Under queue admission,
   `src/fetch_regions.py` preserves replaced or legacy indexed photos in each
   area's `previous_rasters/` (`previous_imagery/` before 1 Dec 2026; the
   local catalogue hides both); corrupt provenance blocks replacement.

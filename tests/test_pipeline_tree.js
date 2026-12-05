@@ -59,9 +59,9 @@ assert.equal(T.lifecycle(view({ ...base, history: [{ status: "running" }, ok] })
 assert.equal(T.lifecycle(view({ ...base, history: [{ status: "queued", target: "local" }, ok] })), "queued");
 assert.equal(T.lifecycle(view({ ...base, history: [{ status: "failed" }, ok] })), "failed");
 assert.equal(T.lifecycle(view({ ...base, history: [{ status: "cancelled" }, ok] })), "built");
-assert.equal(T.lifecycle(view({ ...base, staged: { built_at: "2026-10-01" } })), "staged");
+assert.equal(T.lifecycle(view({ ...base, staged: { built_at: "2026-10-01" } })), "built", "legacy local copies are not cloud staging");
 assert.equal(T.lifecycle(view({ ...base, staged: { built_at: "2026-09-01" } })), "built", "a newer build is not staged yet");
-assert.equal(T.lifecycle(view({ ...base, live: "r3" })), "published");
+assert.equal(T.lifecycle(view({ ...base, live: "r3" })), "built", "a local release is not production");
 assert.equal(T.lifecycle(view({ ...base, history: [{ status: "running", target: "developer" }] })), "built",
   "attempts on another target do not move the local state");
 assert.equal(T.lifecycle(view({ history: [{ status: "running", target: "developer" }] }, "developer", {})), "running");
@@ -74,7 +74,6 @@ assert.ok(!pass("built", view({})));
 assert.ok(pass("never", view({})));
 assert.ok(pass("with-imagery", view(base)));
 assert.ok(!pass("no-imagery", view(base)));
-assert.ok(pass("not-staged", view(base)));
 assert.ok(pass("stale", view({ ...base, stale: true })));
 assert.ok(T.passesFilters(view(base), "built", new Set()), "no filter passes everything");
 

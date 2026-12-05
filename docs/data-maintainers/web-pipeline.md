@@ -3,7 +3,7 @@
 The local **Build data** workspace is one list of areas beside a map. Tick
 areas, build them, follow tasks and stage the results without leaving
 the list: each row's status updates in place. Advanced, rarely used settings
-(the national area catalogue, local staging, local releases and retention) are on
+(the national area catalogue and production readiness) are on
 the **⚙ Config** page. A target toggle at the top picks where the work
 applies:
 
@@ -107,7 +107,7 @@ completed build and every earlier attempt (latest first).
 - **Filters** are fixed choices: *Built OK*, *Failed*, *Queued / running*,
   *Never built*, *Stale* (a rebuild would change some buildings),
   *Built without imagery*, *Built with imagery*, *Built with paid referee* and
-  *Built, not staged*. Several filters must all pass.
+  building state. Several filters must all pass.
 - **Sort**: *Geographic (tree)* keeps the hierarchy; the others (last
   completed, last attempt, status, buildings, name) list matching localities
   flat, with their council and town shown beneath.
@@ -141,14 +141,9 @@ stays open until you close it.
   datasets…** to review or change options before queueing. Grid cells retain
   the build planner. Cloud targets still require explicit acknowledgement of
   the displayed cost.
-- **Push to staging** (Local only) copies each selected region's built
-  output into a frozen, checksummed [staged copy](#config-page). A region can
-  be staged when it is built, its latest local build succeeded and no queued
-  or running local job includes it or its grid cells. Other builds may keep
-  running. Regions that do not qualify are skipped and the result lists why;
-  the button's tooltip gives the same reasons. While a region is being
-  staged, it cannot be queued. Grid cells are never staged. Staged regions
-  may come from different input settings and code or data versions.
+- **Push to cloud staging** uploads selected local builds after an explicit
+  confirmation; see [Cloud staging and local recovery](#cloud-staging-and-local-recovery).
+  Every selected region must be eligible. Developer-VM output is not yet supported.
 - **Cancel queued** removes the selection's waiting jobs.
 - **Clear** unticks everything.
 
@@ -191,7 +186,12 @@ pinned through queue admission and fetching. If no survey fully covers the
 requested footprints, the best partial survey is selected with a prominent
 **PARTIAL IMAGERY** warning; uncovered pixels remain invalid, not invented photos.
 Reference imagery associated with the LiDAR survey remains a separate input
-unless it is the same layer.
+unless it is the same layer. If mapped reference tile bounds do not cover every
+reference footprint, the local planner omits that reference layer, keeps the
+selected build imagery and warns that photo-to-photo alignment and survey-photo
+demolition checks will not run. Roof drawings may be offset from the displayed
+photo. Tile bounds do not prove valid-pixel coverage, even when they cover every
+footprint.
 
 The national imagery survey index (LINZ layer 95677, EPSG:2193) is cached once
 at `data/pipeline_web/cache/imagery-surveys.gpkg` and reused without an expiry.
@@ -472,17 +472,18 @@ minutes; a build can only start from the estimate that was shown.
 
 **⚙ Config** holds settings that are rarely needed.
 
-- **Production baseline readiness** reads the complete region list from the
-  production data URL configured in this checkout, then checks current local
-  staged copies and local emitted outputs against the local release contract.
-  Staged copies are checksum-verified; neither kind is proven to match the
-  published version and both are marked unverified. Queued or running local
+- **Production baseline readiness** reads the live site's configuration and
+  complete region list, then checks local emitted outputs against the local
+  release contract. They are not proven to match the published version and
+  are marked unverified. Queued or running local
   builds prevent their mutable outputs from being inspected. The check does not
   inspect remote staging or the build VM, assemble a candidate, or block the
   existing production workflow. A missing area can be selected in the area
   tree for a grouped build estimate; areas absent from the tree or already
   queued are skipped and reported. Choose Local or Developer before building.
-  The configured checkout may not match the live GitHub Pages deployment.
+  The check warns when the checkout's configuration differs from the live
+  GitHub Pages deployment. It retries only on request if the live configuration
+  changes while the baseline is read; the result is a snapshot, not a deployment lock.
 
 - **National area catalogue**: the council › town › locality list, building
   counts, areas and simplified boundaries come from LINZ and are cached under
@@ -500,175 +501,35 @@ minutes; a build can only start from the estimate that was shown.
   `POST /api/catalog/refresh` (poll it with `GET`) and
   `GET /api/catalog/status` for per-area status on the selected target.
 
-- **Local staging**: the area list is where areas are selected and acted on.
-  **Push to local staging** adds each eligible built area to the current set or
-  replaces that area's current pointer with a new frozen copy. Other staged
-  areas stay in the set. The atomic
-  `data/regional_staging/current.json` maps each region to its current immutable
-  `data/regional_staging/<staging-id>/artifacts/` copy. Staging is local,
-  regardless of the target toggle; it does not rebuild, upload, approve,
-  deploy or change the current map. The copy is checked against the source
-  inventory before and after copying, so a rebuild that changes the output
-  mid-copy fails rather than mixing builds. Manifests preserve emitted
-  summaries and leave missing provenance unknown. A local staging batch accepts
-  up to 100 areas.
+### Cloud staging and local recovery
 
-  Config shows only the current copy per area, grouped under expandable
-  councils. **Verify current copy** checks the full inventory, sizes and
-  SHA-256 checksums, including unexpected files. Listing is not verification or
-  quality approval. Frozen copies contain no raw sources or shared release
-  assets and are not standalone deployable maps. Older immutable copies remain
-  available for candidates that pin them and are removed only by explicit local
-  retention cleanup. Failed or interrupted copies stay under
-  `.incomplete-<staging-id>/`; they never become current. A region being staged
-  holds a lock under `data/regional_staging/.locks/`; after a crash, check its
-  `owner.json` process ID before removing a stale lock.
+Select up to 100 whole local regions whose latest local build succeeded and
+which have no queued or running local job covering them or their grid cells.
+**Push to cloud staging** checks the emitted files and shows their byte count,
+the private bucket destination and a storage/transfer charge warning. Confirm
+**Upload** to proceed. No VM is started. The files are rechecked against the
+confirmed checksums, copied into temporary local storage, verified, uploaded
+create-only and checked remotely before each manifest is written. The temporary
+copy needs additional disk space. Changes during copying fail the operation.
+Region locks prevent coordinated builds during copying; active uploads also
+prevent queueing those regions in this panel.
 
-  **Push to remote staging** uploads the selected areas' current local staged
-  versions to the private bucket configured by
-  `CLOUD_SHARED_BUILD.artifact_staging_bucket` (default
-  `gs://solar-potential-map-data`), under
-  `pipeline-staging/submissions/<staging-id>/`. It requires `gcloud` access.
-  One final Upload/Cancel dialog shows the verified total bytes in GB, the
-  private destination and the selected areas; it warns that transfer and
-  ongoing storage may incur charges. It does not show a cost estimate or ask
-  for typed `yes`; select up to 100 areas per upload. The server rechecks that
-  each selected immutable ID is still
-  current before uploading. It creates objects without overwriting, checks the
-  remote inventory, sizes, SHA-256 metadata and server-computed MD5, and writes
-  the submission manifest last. The artifact lifecycle lock prevents local
-  cleanup during transfer. Failed partial transfers are not complete; retrying
-  the same staging ID reuses matching objects. Gcloud runs per object, so a
-  large number of objects can take minutes.
+Tasks and History show this checkout's upload results, not a bucket inventory.
+Partial uploads may remain and incur charges; a retry creates new objects.
+Cloud cleanup is not implemented. A crash can leave `cloud-upload-*` temporary
+directories under `data/pipeline_web/artifact_operations/`; after confirming
+the owning operation and process have stopped, remove only the abandoned
+directory. Inspect regional and lifecycle lock owners before recovering stale
+locks. Uploading does not build, assemble a candidate or publish. Developer-VM
+staging, cloud candidate assembly and production promotion are not implemented.
 
-  Tasks shows live upload and verification counts; History shows success,
-  failure and interruption. Both reconnect after reload. Staging records are
-  the latest 50 finished local and remote pushes recorded by this checkout under
-  `data/pipeline_web/artifact_operations/`, not a bucket inventory. History
-  shows up to 50 recent builds and pushes combined. Resolve a
-  failure, then select the current area again and upload. Local retention does
-  not set cloud expiry or delete cloud objects; cloud cleanup is not
-  implemented. Remote staging does not assemble, approve, activate, switch a
-  production pointer or publish to the served tiles bucket. A future A/B
-  staging-to-production pointer switch is not implemented. The public
-  developer-preview bucket is not used.
-
-  The same operations are available on the command line:
-
-  ```sh
-  .venv/bin/python tools/regional_staging.py stage pilot
-  .venv/bin/python tools/regional_staging.py list
-  .venv/bin/python tools/regional_staging.py verify <staging-id>
-  ```
-
-  `--staging-root PATH` selects custom storage. The command line does not
-  check the build queue; run it only when that region is not being built.
-  Existing emitted data is sufficient; no LINZ or cloud credentials, source
-  acquisition or workspace build lock are needed.
-
-- **Local releases**: this is a filesystem-only publication rehearsal. It
-  never uploads, starts a VM, switches the published site's configuration or
-  changes the working map under `data/`, regardless of the target toggle.
-  Keep using the separate Developer/Published build workflow for cloud work.
-
-    1. **Create local candidate** uses all current staged versions. Grid
-      selections cannot replace a complete region.
-    2. Choose **Create local candidate**. All other active regions are carried
-     forward. Creation copies regional inputs and the frontend, validates the
-     frozen region contract, and assembles shared map assets using
-     `combine_regions.py --frozen-inputs --skip-markup-lines`. It does not fetch
-     sources, re-emit mutable regions or rerun geometry/yields. Tile joining,
-     checksum verification, shared cells and seasonal-curve assembly still use
-     CPU and additional disk.
-  3. Open **Preview candidate**. This immutable release URL remains pinned
-     even if another release becomes active. **Verify release** checks the full
-     site and regional inventories. Compare candidate previews with the active
-     map; integrity verification does not establish roof/model quality.
-  4. Choose **Compare with local deployment**. Green/pass means recorded and
-     compatible, amber/warning means changed, red/fail means a coverage
-     regression, and grey/unknown means metadata is missing. Increases are not
-     assumed to be quality improvements. Different regional source datasets are
-     allowed; source and boundary metadata is compared when present, never
-     invented for older outputs. Unknown/new fields are preserved in summaries.
-     Automatic review requires explicit `coverage.complete: true`; false is a
-     failure, while absent/unrecognized completeness metadata is unknown.
-     The current shared assumptions document requires equal PV assumptions
-     across regions; incompatible contracts, partial regions and overlapping
-     building ownership are blocked, not review overrides.
-    5. Under **Local retention and cleanup**, review the populated defaults:
-      30 days for rollback, candidates and unused staged copies, 7 days for
-      incomplete copies and 3 days' grace. Change and save them if needed. No
-      cleanup runs automatically; marking and permanent deletion remain explicit.
-  6. Choose **Approve and activate locally**. An all-pass comparison is approved
-     by the automatic policy. Warnings, regressions or unknowns require the
-     recorded **Manual review reason**. The optional **Approve candidate**
-     button records a review without activating. Both records bind the exact
-     candidate manifest, comparison-policy version and baseline generation.
-     Integrity failures cannot be overridden.
-  7. Open **Open local deployed map**. `/local-deploy/` resolves once to an
-     immutable release URL; reload that entry URL to follow a later activation.
-     A single atomic state replacement switches the complete site, rather than
-     copying files over a live deployment. Stale candidates cannot overwrite a
-     newer deployment: refresh and create a new candidate, which preserves
-     unrelated regional updates.
-  8. **Roll back local deployment** verifies and switches to the one previous
-     release inside its configured window. Repeated rollbacks do not extend
-     that window. Existing browser tabs remain pinned to their original release.
-
-  Candidates live in `data/local_releases/releases/<release-id>/`. Their manifest
-  records regional staging IDs/checksums, emitted summaries, output contract,
-  copied frontend hashes and assembly-source hashes. Assembly uses the current
-  checkout's producer; hashes describe it, but do not archive its dependencies
-  or make missing source datasets reproducible. Staged copies can be
-  verified independently; a release also keeps its own regional copies.
-  Local releases omit shared terrain/terrain-ground tiles and hand-drawn markup
-  overlays: 3D is explicitly disabled, with no fallback to working/cloud data.
-  Basemap imagery and frontend CDNs still require network access.
-
-  **Preview cleanup / mark eligible** lists unprotected expired releases,
-  unused staged copies and abandoned incomplete copies, and starts their
-  configured grace period. It deletes nothing. After the grace period, tick
-  the permanent-deletion confirmation and choose **Delete eligible artifacts
-  after grace**. Eligibility/references are checked again under a process lock.
-  Active and unexpired rollback releases are protected; retained candidates
-  protect their regional staging IDs. Only managed child directories
-  are removed. Lightweight purge metadata remains under `purged/`; raw source
-  caches and tracked curated assets are outside this cleanup. No scheduled
-  cleanup runs, and changing policy resets existing grace marks.
-
-  Release operations share the persistent artifact-operation status and
-  refresh/reconnect behavior. Failed assembly stays `.incomplete-<release-id>/`;
-  its error names `assembly.log`, and **Read assembly log** shows its last 64 KiB
-  in the panel. It is never activated. After a crash, inspect
-  owner PIDs in `data/.artifact-lifecycle-lock`, the release root's
-  `.lifecycle-lock` and any workspace lock before removing only a demonstrably
-  stale lock. Managed stage/release/cleanup writers serialize across
-  processes; keep uncoordinated external artifact edits idle.
-
-  CLI equivalents (use `--generation` from `list`; IDs below are placeholders):
-
-  ```sh
-  .venv/bin/python tools/local_releases.py list
-  .venv/bin/python tools/local_releases.py create <staging-id> --generation 0
-  .venv/bin/python tools/local_releases.py verify <release-id>
-  .venv/bin/python tools/local_releases.py compare <release-id>
-  .venv/bin/python tools/local_releases.py policy --policy-json '{"rollback_hours":24,"candidate_hours":72,"staging_hours":72,"incomplete_hours":24,"grace_hours":24}'
-  .venv/bin/python tools/local_releases.py publish <release-id> --generation 0 --reason "Inspected candidate against working output"
-  .venv/bin/python tools/local_releases.py rollback --generation 1
-  .venv/bin/python tools/local_releases.py cleanup
-  .venv/bin/python tools/local_releases.py cleanup --apply
-  ```
-
-  The example windows are illustrative, not defaults. `approve` and `activate`
-  are separate CLI/API actions when review and switching need separate steps.
-  Pass matching `--data`, `--staging-root` and `--release-root`
-  when using custom stores. The same data root must coordinate all writers.
-  The authenticated API uses `GET /api/releases` and background
-  `POST /api/releases/{create,verify,compare,approve,activate,publish,rollback,policy,cleanup}`.
-  Poll the returned `/api/operations/<operation-id>` for the result.
-  Local approvals are rehearsal records, not independent-user authorization
-  or a production review service.
-
+Local staging and local release controls have been retired from the page.
+Existing local files are preserved. For recovery, use
+`tools/regional_staging.py --help` and `tools/local_releases.py --help` with
+the original data, staging and release roots. These CLI operations do not
+check the web build queue; ensure their regions are idle first. Local cleanup
+remains explicit and does not remove cloud objects. Local releases omit shared
+terrain and markup and disable local 3D.
 
 ## What a build does
 

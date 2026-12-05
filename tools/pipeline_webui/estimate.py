@@ -525,6 +525,13 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
                         row["warnings"].append(
                             f"PARTIAL IMAGERY: selected survey covers {percent:.1f}% of the acquisition "
                             "area. Uncovered pixels remain invalid; image-based checks cannot use them.")
+                    skipped = item.get("reference_imagery_skipped")
+                    if skipped:
+                        row["warnings"].append(
+                            f"Reference imagery layer {skipped['layer_id']} was omitted because its "
+                            f"tile bounds do not cover {skipped['uncovered_footprints']} acquisition "
+                            "footprint(s). Photo-to-photo alignment and survey-photo demolition "
+                            "checks will not run; roof drawings may be offset from the displayed photo.")
             batch = raster_plan.get("batch")
             if batch is not None and any(item.get("source") is not None for item in batch["inputs"]):
                 assets = batch["assets"]

@@ -1,0 +1,204 @@
+"""Production gate checks nested localities and protects published coverage."""
+
+import contextlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from tools import predeploy_check as gate
+
+
+class ProductionCoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        (self.root / "data").mkdir()
+        (self.root / "data/roof_cases.json").write_text('{"cases":[]}')
+
+    def summary(self, region, building):
+        path = self.root / "data/summaries" / f"{region}.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"region": region, "ladder": {str(building): [5, 100]},
+                                    "workings": {"checked": 1}}))
+        sun = self.root / "data/sun" / f"{region}.json"
+        sun.parent.mkdir(parents=True, exist_ok=True)
+        sun.write_text("{}")
+        summary = self.root / "data/build_summary.json"
+        regions = json.loads(summary.read_text())["regions"] if summary.exists() else []
+        summary.write_text(json.dumps({"regions": regions + [region]}))
+
+    def run_gate(self, live_regions, live_buildings):
+        def live(_site):
+            return {building: {"panel_count": 5, "fill_panels_100": 5}
+                    for building in live_buildings}
+        live.regions = live_regions
+        output = io.StringIO()
+        with patch.object(gate, "ROOT", self.root), \
+                patch.object(gate, "_live_from_summaries", live), \
+                patch.object(sys, "argv", ["predeploy_check.py"]), \
+                contextlib.redirect_stdout(output):
+            result = gate.main()
+        return result, output.getvalue()
+
+    def test_nested_locality_is_included_in_gate_and_sun_check(self):
+        self.summary("council/town/locality", 10)
+        result, output = self.run_gate(["council/town/locality"], [10])
+        self.assertEqual(result, 0, output)
+        self.assertIn("1 buildings compared", output)
+        self.assertIn("WORKINGS THAT DO NOT ADD UP: 0", output)
+
+    def test_missing_published_region_cannot_be_reviewed_away(self):
+        self.summary("council/town/locality", 10)
+        result, output = self.run_gate(["council/town/locality", "other/town/place"], [10, 11])
+        self.assertEqual(result, 3, output)
+        self.assertIn("REGIONS LIVE BUT NOT IN THIS BUILD: other/town/place", output)
+
+    def test_missing_regions_are_reported_even_without_common_buildings(self):
+        self.summary("new/town/place", 12)
+        result, output = self.run_gate(["other/town/place"], [11])
+        self.assertEqual(result, 3, output)
+        self.assertIn("other/town/place", output)
+
+    def test_build_summary_and_regional_files_must_agree(self):
+        self.summary("council/town/locality", 10)
+        (self.root / "data/build_summary.json").write_text('{"regions":["other"]}')
+        result, output = self.run_gate(["council/town/locality"], [10])
+        self.assertEqual(result, 2, output)
+        self.assertIn("region list and per-region summaries differ", output)
+
+    def test_summary_cannot_claim_another_regions_coverage(self):
+        self.summary("council/town/locality", 10)
+        path = self.root / "data/summaries/council/town/locality.json"
+        summary = json.loads(path.read_text())
+        summary["region"] = "other/town/place"
+        path.write_text(json.dumps(summary))
+        result, output = self.run_gate(["council/town/locality"], [10])
+        self.assertEqual(result, 2, output)
+        self.assertIn("wrong identity", output)
+
+    def test_live_nested_summary_and_invalid_region_list(self):
+        site = "https://example.test/"
+        base = "https://example.test/v1/"
+        responses = {
+            site + "site-config.js": f'dataBase: "{base}"'.encode(),
+            base + "data/build_summary.json": b'{"regions":["council/town/locality"]}',
+            base + "data/summaries/council/town/locality.json": b'{"ladder":{"10":[5,100]}}',
+        }
+        def urlopen(url, timeout):
+            return io.BytesIO(responses[url])
+        with patch.object(gate.urllib.request, "urlopen", urlopen):
+            self.assertEqual(gate._live_from_summaries(site)[10]["panel_count"], 5)
+            self.assertEqual(gate._live_from_summaries.regions, ["council/town/locality"])
+            responses[base + "data/build_summary.json"] = b'{"regions":["pilot","pilot"]}'
+            with self.assertRaisesRegex(ValueError, "invalid region list"):
+                gate._live_from_summaries(site)
+
+
+class LaptopDeployGateTests(unittest.TestCase):
+    def test_reviewed_cannot_override_missing_or_unavailable_coverage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tools").mkdir()
+            (root / "data").mkdir()
+            (root / ".venv/bin").mkdir(parents=True)
+            (root / "bin").mkdir()
+            shutil.copyfile(ROOT / "tools/deploy_from_vm.sh", root / "tools/deploy_from_vm.sh")
+            (root / "tools/cloud_profile.sh").write_text("")
+            python = root / ".venv/bin/python"
+            python.write_text(
+                '#!/bin/sh\n'
+                'echo "$*" >> "$FAKE_CALLS"\n'
+                'if [ "$1" = tools/predeploy_check.py ]; then exit "$FAKE_GATE_RC"; fi\n'
+                'if [ "$1" = tools/publish_served.py ]; then exit 17; fi\n'
+                'echo fixture\n')
+            python.chmod(0o755)
+            gcloud = root / "bin/gcloud"
+            gcloud.write_text(
+                '#!/bin/bash\n'
+                'last="${@: -1}"\n'
+                'source="${@: -2:1}"\n'
+                'if [[ "$last" == *.pull/ ]]; then mkdir -p "$last/${source##*/}"; fi\n'
+                'exit 0\n')
+            gcloud.chmod(0o755)
+            calls = root / "calls"
+            env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}",
+                       FAKE_CALLS=str(calls))
+            for code in (2, 3):
+                env["FAKE_GATE_RC"] = str(code)
+                result = subprocess.run(
+                    ["bash", str(root / "tools/deploy_from_vm.sh"), "--push-reviewed", "inspected"],
+                    cwd=root, env=env, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("not pushing", result.stdout)
+                self.assertNotIn("tools/publish_served.py", calls.read_text())
+            env["FAKE_GATE_RC"] = "1"
+            result = subprocess.run(
+                ["bash", str(root / "tools/deploy_from_vm.sh"), "--push-reviewed", "inspected"],
+                cwd=root, env=env, text=True, capture_output=True)
+            self.assertIn("tools/publish_served.py", calls.read_text())
+            self.assertIn("PUBLISH FAILED", result.stdout)
+
+
+class RemoteDeployGateTests(unittest.TestCase):
+    def test_coverage_blocks_production_but_not_build_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tools").mkdir()
+            (root / "bin").mkdir()
+            shutil.copyfile(ROOT / "tools/remote_build.sh", root / "tools/remote_build.sh")
+            scripts = {
+                "python3": '#!/bin/sh\nprintf "project\\tvm\\tzone\\tuser\\n"\n',
+                "sleep": "#!/bin/sh\nexit 0\n",
+                "git": "#!/bin/sh\nexit 1\n",
+                "gcloud": """#!/bin/bash
+if [[ "$*" == *"instances describe"* ]]; then echo RUNNING; exit 0; fi
+cmd="${@: -1}"
+case "$cmd" in
+  "echo up") echo up ;;
+  *"grep -q"*"REMOTE_BUILD_RC"*) echo done ;;
+  *"cut -d= -f2"*) echo 0 ;;
+  *"tools/predeploy_check.py"*) echo "GATE_RC=$FAKE_GATE_RC" ;;
+  *"wc -l"*) echo 0 ;;
+esac
+exit 0
+""",
+            }
+            for name, content in scripts.items():
+                path = root / "bin" / name
+                path.write_text(content)
+                path.chmod(0o755)
+            sync = root / "tools/sync_vm.sh"
+            sync.write_text("#!/bin/sh\nexit 0\n")
+            sync.chmod(0o755)
+            env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}")
+            command = ["bash", str(root / "tools/remote_build.sh"), "--regions", "pilot",
+                       "--no-paid-referee"]
+            for code in (2, 3):
+                env["FAKE_GATE_RC"] = str(code)
+                result = subprocess.run(command + ["--publish", "--reviewed", "inspected"],
+                                        cwd=root, env=env, text=True, capture_output=True, timeout=15)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("production publication is blocked", result.stdout)
+                self.assertNotIn("=== publish from the VM ===", result.stdout)
+            env["FAKE_GATE_RC"] = "1"
+            result = subprocess.run(command + ["--publish", "--reviewed", "inspected"],
+                                    cwd=root, env=env, text=True, capture_output=True, timeout=15)
+            self.assertIn("=== publish from the VM ===", result.stdout)
+            env["FAKE_GATE_RC"] = "3"
+            result = subprocess.run(command, cwd=root, env=env, text=True, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("GATE_RESULT=flagged", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

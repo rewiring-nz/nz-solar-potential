@@ -113,6 +113,7 @@ class RasterPrepareTests(unittest.TestCase):
         prepare_planned_region(self.cache, plan, "area", "imagery", output, res=1, resampling="nearest")
         manifest = verify_planned_region(plan, "area", "imagery", output, res=1, resampling="nearest")
         self.assertEqual(manifest["layer_id"], 202)
+        self.assertNotIn("grid", manifest["processing"])
         with rasterio.open(output) as raster:
             self.assertEqual(raster.count, 4)
             values, mask = raster.read(), raster.dataset_mask()
@@ -120,17 +121,29 @@ class RasterPrepareTests(unittest.TestCase):
             self.assertTrue(np.any(mask == 0))
 
     def test_disjoint_rgba_imagery_preserves_transparent_gap(self):
-        footprints = [list(transform_bounds(2193, 4326, 1200001, 4999993, 1200005, 4999999)),
-                      list(transform_bounds(2193, 4326, 1200015, 4999993, 1200019, 4999999))]
+        footprints = [list(transform_bounds(2193, 4326, 1200001.2, 4999992.7, 1200005.2, 4999999.1)),
+                      list(transform_bounds(2193, 4326, 1200014.6, 4999993.3, 1200019.3, 4999998.6))]
         plan = self.rgba_plan(footprints)
-        output = self.root / "rgba-parts.tif"
-        prepare_planned_region(self.cache, plan, "area", "imagery", output, res=1)
-        verify_planned_region(plan, "area", "imagery", output, res=1)
-        with rasterio.open(output) as raster:
-            self.assertEqual(raster.count, 4)
-            mask = raster.dataset_mask()
-            self.assertTrue(np.any(mask == 255))
-            self.assertTrue(np.all(mask[:, mask.shape[1] // 2] == 0))
+        for reader in ("LIBERTIFF", "GTiff"):
+            output = self.root / f"rgba-parts-{reader}.tif"
+            with self.subTest(reader=reader), \
+                    patch("src.s3_rasters.require_raster_support", return_value=reader):
+                prepare_planned_region(self.cache, plan, "area", "imagery", output,
+                                       res=1, resampling="nearest")
+                manifest = verify_planned_region(plan, "area", "imagery", output,
+                                                 res=1, resampling="nearest")
+                self.assertEqual(manifest["footprints_wgs84"], footprints)
+                with rasterio.open(output) as raster:
+                    self.assertEqual(raster.count, 4)
+                    mask = raster.dataset_mask()
+                    self.assertTrue(np.any(mask == 255))
+                    self.assertTrue(np.all(mask[:, mask.shape[1] // 2] == 0))
+                    self.assertEqual(raster.transform.c % 1, 0)
+                    self.assertEqual(raster.transform.f % 1, 0)
+                    black = raster.index(1200002.5, 4999996.5)
+                    transparent = raster.index(1200002.5, 4999995.5)
+                    np.testing.assert_array_equal(raster.read()[:, black[0], black[1]], [0, 0, 0, 255])
+                    self.assertEqual(mask[transparent], 0)
 
     def test_partial_rgba_preparation_keeps_uncovered_pixels_invalid(self):
         footprint = list(transform_bounds(2193, 4326, 1200010, 4999993, 1200030, 4999999))
@@ -745,6 +758,7 @@ class RasterPrepareTests(unittest.TestCase):
             self.assertEqual(list(raster.sample([(1200120, 4999970)]))[0][0], -9999)
         manifest = verify_mosaic(output, output.with_name(output.name + ".source.json"))
         self.assertEqual(manifest["footprints_wgs84"], [list(bounds) for bounds in footprints])
+        self.assertNotIn("grid", manifest["processing"])
         self.assertEqual(manifest["capture_coverage"], plan["capture_coverage"])
         self.assertEqual(manifest["capture_surveys"], plan["capture_surveys"])
         self.assertEqual([source["item_id"] for source in manifest["sources"]], ["wide"])
@@ -756,11 +770,50 @@ class RasterPrepareTests(unittest.TestCase):
         changed["inputs"][0]["footprints_wgs84"].reverse()
         with self.assertRaisesRegex(ValueError, "footprints do not match"):
             ensure_planned_region(self.cache, changed, "area", "dsm", output)
-        with self.assertRaisesRegex(ValueError, "grid alignment"):
-            prepare_planned_region(self.cache, plan, "area", "dsm",
-                                   self.root / "misaligned.tif", res=10)
-        self.assertFalse((self.root / "misaligned.tif").exists())
-        self.assertFalse((self.root / "misaligned.tif.source.json").exists())
+        aligned = self.root / "aligned.tif"
+        prepare_planned_region(self.cache, plan, "area", "dsm", aligned, res=10)
+        aligned_manifest = verify_planned_region(plan, "area", "dsm", aligned, res=10)
+        self.assertEqual(aligned_manifest["processing"]["grid"], "epsg2193-resolution-aligned-v1")
+        with patch("src.raster_prepare.prepare_planned_region",
+                   side_effect=AssertionError("verified aligned mosaic was rebuilt")):
+            ensure_planned_region(self.cache, plan, "area", "dsm", aligned, res=10,
+                                  existing_policy="reuse_valid")
+        sidecar = aligned.with_name(aligned.name + ".source.json")
+        for marker in (None, "other-grid"):
+            old_manifest = copy.deepcopy(aligned_manifest)
+            if marker is None:
+                del old_manifest["processing"]["grid"]
+            else:
+                old_manifest["processing"]["grid"] = marker
+            old_manifest["fingerprint"] = fingerprint(
+                {key: value for key, value in old_manifest.items() if key != "fingerprint"})
+            sidecar.write_text(json.dumps(old_manifest))
+            with self.subTest(grid=marker), \
+                    self.assertRaisesRegex(ValueError, "processing does not match"):
+                verify_planned_region(plan, "area", "dsm", aligned, res=10)
+            with self.assertRaisesRegex(ValueError, "processing does not match"):
+                ensure_planned_region(self.cache, plan, "area", "dsm", aligned, res=10)
+        old_manifest["processing"].pop("grid")
+        old_manifest["fingerprint"] = fingerprint(
+            {key: value for key, value in old_manifest.items() if key != "fingerprint"})
+        sidecar.write_text(json.dumps(old_manifest))
+        old_bytes = aligned.read_bytes()
+        ensure_planned_region(self.cache, plan, "area", "dsm", aligned, res=10,
+                              existing_policy="reuse_valid")
+        rebuilt = verify_planned_region(plan, "area", "dsm", aligned, res=10)
+        self.assertEqual(rebuilt["processing"]["grid"], "epsg2193-resolution-aligned-v1")
+        archived = list((self.root / "previous_rasters").glob("*/aligned.tif"))
+        self.assertEqual(len(archived), 1)
+        self.assertEqual(archived[0].read_bytes(), old_bytes)
+        self.assertEqual(json.loads(archived[0].with_name("aligned.tif.source.json").read_text()),
+                         old_manifest)
+        untracked = self.root / "untracked-aligned.tif"
+        untracked.write_bytes(old_bytes)
+        with patch("src.raster_prepare.prepare_planned_region",
+                   side_effect=AssertionError("legacy DSM should remain reusable")):
+            ensure_planned_region(self.cache, plan, "area", "dsm", untracked, res=10,
+                                  existing_policy="reuse_valid")
+        self.assertEqual(untracked.read_bytes(), old_bytes)
 
         other = self._second_tile(x=1200192)
         plan["assets"] = [
@@ -793,12 +846,69 @@ class RasterPrepareTests(unittest.TestCase):
         payload = tile.read_bytes()
         plan["assets"] = [{**asset, "size_bytes": len(payload),
                            "checksum": "1220" + hashlib.sha256(payload).hexdigest()}]
-        rejected = self.root / "masked-region.tif"
-        with patch("src.s3_rasters.require_raster_support", return_value="GTiff"), \
-                self.assertRaisesRegex(ValueError, "per-dataset masks"):
-            prepare_planned_region(self.cache, plan, "area", "dsm", rejected)
-        self.assertFalse(rejected.exists())
-        self.assertFalse(rejected.with_name(rejected.name + ".source.json").exists())
+        for resolution in (None, 1):
+            rejected = self.root / f"masked-region-{resolution}.tif"
+            with self.subTest(resolution=resolution), \
+                    patch("src.s3_rasters.require_raster_support", return_value="GTiff"), \
+                    self.assertRaisesRegex(ValueError, "per-dataset masks"):
+                prepare_planned_region(self.cache, plan, "area", "dsm", rejected, res=resolution)
+            self.assertFalse(rejected.exists())
+            self.assertFalse(rejected.with_name(rejected.name + ".source.json").exists())
+
+    def test_fractional_dsm_footprints_share_grid_for_both_readers(self):
+        tile = self.root / "fractional-dsm.tif"
+        values = np.arange(600, dtype="float32").reshape(20, 30)
+        values[5, 3] = -9999
+        with rasterio.open(tile, "w", driver="GTiff", count=1, width=30, height=20,
+                           dtype="float32", crs=2193, nodata=-9999,
+                           transform=from_origin(1200000, 5000000, 1, 1)) as source:
+            source.write(values, 1)
+            tile_bounds = transform_bounds(2193, 4326, *source.bounds, densify_pts=21)
+        payload = tile.read_bytes()
+        asset = {**self.asset, "item_id": "fractional", "url": tile.as_uri(),
+                 "size_bytes": len(payload), "checksum": "1220" + hashlib.sha256(payload).hexdigest(),
+                 "bbox_wgs84": tile_bounds,
+                 "uses": [{"region": "area", "role": "dsm", "layer_id": 101}]}
+        footprints = [
+            list(transform_bounds(2193, 4326, *bounds, densify_pts=21))
+            for bounds in ((1200001.2, 4999989.2, 1200007.2, 4999998.1),
+                           (1200020.6, 4999988.4, 1200027.4, 4999998.6))
+        ]
+        plan = {"inputs": [{"region": "area", "role": "dsm", "layer_id": 101,
+                            "footprints_wgs84": footprints,
+                            "source": {"collection_url": asset["collection_url"],
+                                       "asset_key": asset["asset_key"],
+                                       "expected_collection_id": asset["collection_id"]}}],
+                "assets": [asset]}
+        results = []
+        for reader in ("LIBERTIFF", "GTiff"):
+            output = self.root / f"dsm-{reader}.tif"
+            with self.subTest(reader=reader), \
+                    patch("src.s3_rasters.require_raster_support", return_value=reader):
+                prepare_planned_region(self.cache, plan, "area", "dsm", output,
+                                       res=1, resampling="nearest")
+                manifest = verify_planned_region(plan, "area", "dsm", output,
+                                                 res=1, resampling="nearest")
+                self.assertEqual(manifest["footprints_wgs84"], footprints)
+                self.assertEqual([source["item_id"] for source in manifest["sources"]], ["fractional"])
+                with rasterio.open(output) as raster, rasterio.open(tile) as source:
+                    self.assertEqual(raster.res, (1, 1))
+                    self.assertEqual(raster.transform.c % 1, 0)
+                    self.assertEqual(raster.transform.f % 1, 0)
+                    actual = raster.read(1)
+                    expected = np.full(actual.shape, -9999, dtype="float32")
+                    reproject(source.read(1), expected, src_transform=source.transform,
+                              src_crs=source.crs, src_nodata=-9999,
+                              dst_transform=raster.transform, dst_crs=raster.crs,
+                              dst_nodata=-9999, resampling=Resampling.nearest)
+                    valid = raster.read_masks(1) != 0
+                    np.testing.assert_array_equal(actual[valid], expected[valid])
+                    self.assertTrue(np.all(actual[:, raster.index(1200014.5, 4999995)[1]] == -9999))
+                    self.assertEqual(actual[raster.index(1200003.5, 4999994.5)], -9999)
+                    self.assertEqual(actual[raster.index(1200023.5, 4999994.5)], values[5, 23])
+                    results.append((raster.transform, actual))
+        self.assertEqual(results[0][0], results[1][0])
+        np.testing.assert_array_equal(results[0][1], results[1][1])
 
     def test_planned_region_preserves_multiband_imagery(self):
         tile = self.root / "rgb.tif"
