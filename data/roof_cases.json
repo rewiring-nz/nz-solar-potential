@@ -1697,6 +1697,50 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 2086306,
+   "region": null,
+   "first_flagged": "2026-12-06",
+   "defect": "Both building outlines and roof lines wrong (blind review 3, 6 Dec, v99 and candidate)",
+   "quotes": [
+    "Both building outlines and roof lines wrong (blind review 3, 6 Dec, v99 and candidate)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2146400,
+   "region": null,
+   "first_flagged": "2026-12-06",
+   "defect": "Both very bad (blind review 3, 6 Dec, v99 and candidate)",
+   "quotes": [
+    "Both very bad (blind review 3, 6 Dec, v99 and candidate)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2086395,
+   "region": null,
+   "first_flagged": "2026-12-06",
+   "defect": "Both very incorrect outlines not aligned with building (blind review 3, 6 Dec)",
+   "quotes": [
+    "Both very incorrect outlines not aligned with building (blind review 3, 6 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2147013,
+   "region": null,
+   "first_flagged": "2026-12-06",
+   "defect": "Both bad (blind review 3, 6 Dec, v99 and candidate)",
+   "quotes": [
+    "Both bad (blind review 3, 6 Dec, v99 and candidate)"
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }

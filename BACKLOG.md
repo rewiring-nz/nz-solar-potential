@@ -690,7 +690,24 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     739 roofs under 0.9 confidence, 315 lost 5 or more against v99, 682
     gained 5 or more): the fix moves where a roof is drawn, not what is
     built. The second review's pictures therefore showed this build.
-  - *Third blind set, awaiting the owner (6 Dec).* 30 homes (60 to 350 m2
+  - *Third blind verdict (6 Dec, 30 of 30 answered).* Outline and roof
+    lines: candidate 12, v99 5, same 13 (identical picks on both aspects).
+    Panels: candidate 11, v99 9, same 10. Obstructions: candidate 13,
+    v99 5, same 12. By group, outline and lines: roofs that gained 5 or
+    more panels, candidate 7, v99 1, same 2; roofs that lost 5 or more,
+    candidate 4, v99 3, same 3; small movers, candidate 1, v99 1, same 8.
+    Panels on the losers: v99 5, candidate 3, same 2. The agent's calls
+    agreed on 17 of 30 for outline and lines, 15 for panels. v99 was
+    better on outline and lines at #2146391, #2146400, #1942143 (losers),
+    #2028229 (gainer) and #2131741 (small): these five are the failures
+    to reason from before a wider build. Noted bad on both sides and
+    logged as cases: #2086306, #2146400, #2086395 (outline not on the
+    building), #2147013. With the second set (9 to 5 on 20 roofs) the
+    candidate leads on lines 21 to 10 over 50 homes; the losers are
+    still an even split, so the rule that sets a lean aside is not yet
+    right on them. Answers in `data/blind_check/owner_cash_lean3_6dec*`
+    on the Mac.
+  - *Third blind set (6 Dec).* 30 homes (60 to 350 m2
     of faces in both versions, seed 613, none held back, none from the
     first two sets): 10 that lost 5 or more panels, 10 that gained 5 or
     more, 10 that moved less. Drawn on the map's tiles, each version by

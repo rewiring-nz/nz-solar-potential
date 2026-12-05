@@ -252,6 +252,18 @@
         "status": "open"
        },
        {
+        "id": 2086306,
+        "region": null,
+        "defect": "Both building outlines and roof lines wrong (blind review 3, 6 Dec, v99 and candidate)",
+        "status": "open"
+       },
+       {
+        "id": 2086395,
+        "region": null,
+        "defect": "Both very incorrect outlines not aligned with building (blind review 3, 6 Dec)",
+        "status": "open"
+       },
+       {
         "id": 2101519,
         "region": "christchurch-city/christchurch/somerfield",
         "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
@@ -268,21 +280,9 @@
         "region": "auckland/auckland/hillcrest",
         "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
-       },
-       {
-        "id": 3845907,
-        "region": "auckland/auckland/hillcrest",
-        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
-        "status": "open"
-       },
-       {
-        "id": 3864186,
-        "region": "auckland/auckland/hillcrest",
-        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
-        "status": "open"
        }
       ],
-      "cases_total": 20,
+      "cases_total": 22,
       "labels": [
        "geometry"
       ],
@@ -363,13 +363,13 @@
         "status": "open"
        },
        {
-        "id": 2101519,
-        "region": "christchurch-city/christchurch/somerfield",
-        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+        "id": 2086306,
+        "region": null,
+        "defect": "Both building outlines and roof lines wrong (blind review 3, 6 Dec, v99 and candidate)",
         "status": "open"
        }
       ],
-      "cases_total": 27,
+      "cases_total": 28,
       "labels": [
        "geometry",
        "roof-case"
@@ -1927,7 +1927,7 @@
    ]
   }
  },
- "cases_total": 86,
+ "cases_total": 90,
  "sources": [
   {
    "id": 51768,
