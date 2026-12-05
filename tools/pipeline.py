@@ -2324,16 +2324,6 @@ def _run_local(args: argparse.Namespace, area: str) -> int:
                 code, output = run.run_command(number, command, env=env)
         except KeyboardInterrupt:
             raise
-        if key == "fetch" and code == 0:
-            # Regional acquisition does not fetch the shared wide DEM. Fetch
-            # or refresh it explicitly before validating the combined inputs.
-            dem_command = [str(py), "src/fetch_dem_wide.py"]
-            try:
-                dem_code, dem_output = run.run_command(number, dem_command, env=env, begin=False)
-            except KeyboardInterrupt:
-                raise
-            output = "\n".join(part for part in (output, dem_output) if part)
-            code = dem_code
         if code != 0:
             if key in optional_notes:
                 run.finish(number, "DEGRADED", f"Optional command exited {code}. {optional_notes[key]} Inspect run.log.", code)

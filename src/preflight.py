@@ -100,7 +100,7 @@ REQUIRED = {
     "rerank_layouts":        {"region": ["panel_layouts"]},
     # The yield layer: kWh from the current solar model over geometry the
     # layouts already carry. See src/apply_yield.py.
-    "apply_yield":           {"region": ["panel_layouts"]},
+    "apply_yield":           {"region": ["panel_layouts"], "root": ["dem_wide_mosaic.tif"]},
     "derive_solar_potential": {"region": ["panel_layouts", "outlines"]},
     "patch_roof_confidence":  {"region": ["panel_layouts", "solar_potential"]},
     "bake_building_horizons": {
@@ -117,12 +117,13 @@ REQUIRED = {
                                "staleness_region": ["reference_imagery"]},
     # The region's own tiles, cells, detail and summary (docs/maintainers/scale-architecture.md).
     "emit_region":            {"region": ["solar_potential", "panel_layouts"],
+                               "root": ["dem_wide_mosaic.tif"],
                                "optional_region": ["heatmap_png"]},
     # The per-pixel heat map reads the outlines, the DSM and the point cloud --
     # never solar_potential. Declaring it made every stage that rewrites that
     # file in place (confidence, horizons) invalidate the most expensive
     # per-region stage for nothing.
-    "build_heatmap_raster":   {"region": ["outlines", "dsm"]},
+    "build_heatmap_raster":   {"region": ["outlines", "dsm"], "root": ["dem_wide_mosaic.tif"]},
     # merge_regions REGENERATES the district files from the region files, so a
     # full merge run while most regions are missing their outputs replaces a
     # complete district with a partial one -- destructively, and with only a
@@ -144,8 +145,8 @@ REQUIRED = {
 # whole point is that the message arrives before hours of compute, not after.
 HOW_TO_GET = {
     "dem_wide_mosaic.tif":
-        "python src/fetch_dem_wide.py (requires LINZ_API_KEY; fetches layer "
-        "51768 for the configured district plus a 10 km buffer)",
+        "python src/fetch_dem_wide.py <region> (uses cached LINZ 8 m tiles "
+        "with the configured wide-dem acquisition buffer)",
     "outlines":  "python src/fetch_regions.py <region>",
     "dsm":       "python src/fetch_regions.py <region>  (pass 1: LiDAR/DSM)",
     "imagery":   "python src/fetch_regions.py <region>  (pass 2: aerial imagery)",
@@ -293,6 +294,13 @@ def preflight(stage, region=None, fatal=True):
 
     for name in spec.get("root", []):
         _check_file(DATA_DIR / name, name, problems)
+
+    if region is not None and "dem_wide_mosaic.tif" in spec.get("root", []) and not problems:
+        from src.fetch_dem_wide import validate_dem_observers
+        try:
+            validate_dem_observers(DATA_DIR / "dem_wide_mosaic.tif", [region], DATA_DIR)
+        except ValueError as exc:
+            problems.append(("wide DEM terrain coverage is missing", str(exc)))
 
     # A DISTRICT-wide merge (no region named) must not run against a mostly
     # empty tree. Merging a named subset is a normal, deliberate operation --

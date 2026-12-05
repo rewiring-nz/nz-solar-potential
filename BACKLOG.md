@@ -1,5 +1,17 @@
 # Backlog
 
+The wide 8 m DEM cache accepted Papanui inside the outer rectangle of a VRT
+with no Christchurch source tiles. Acquisition now checks required cached
+tiles, preserves previous VRT coverage, and rejects missing ground at regional
+model origins and building centroids. Regression tests cover the gap, warm
+reuse, corrupt downloads and failed publication. Papanui's 10 missing terrain
+tiles are recovered and its regional model origin and building centroids have
+valid ground. Full local regional-only rebuild `20261205T213508Z` completed:
+all 147 horizon cells used the DEM with zero open-horizon fallbacks, and all
+92,168 emitted panels re-derived without a workings mismatch. The existing
+DSM-only warning remains. Combined map data, staging and production are
+unchanged; no cloud action ran.
+
 Little Akaloa's failed DSM merge now aligns multiple footprint crops on a
 shared grid. Its saved plan and cached source prepared successfully offline;
 a complete build has not yet been rerun. Automatic synthetic fallback for

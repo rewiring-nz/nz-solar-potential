@@ -549,10 +549,23 @@ figure for the same thing. Code enforces this:
   preflight runs the probe before fetching and falls back from `GTiff` to
   `LIBERTIFF`. `SOLAR_TIFF_READER` overrides it. Native GDAL tools are in
   `Brewfile`.
-- `data/dem_wide_mosaic.tif` (LINZ 8 m DEM, layer 51768, over
-  `config.DEM_WIDE_BBOX` with a 30 km buffer; fetched by
-  `src/fetch_dem_wide.py`) is required for building horizons and terrain
-  masks. LINZ calls it cartographic, not precision terrain.
+- `src/fetch_dem_wide.py [region ...]` acquires LINZ's open 8 m DEM
+  (layer 51768) around requested regions with `ACQUISITION_BUFFER_M["wide_dem"]`.
+  No arguments selects the configured district. Its existing `data/dem8m_tiles/`
+  cache is separate from the managed raster cache; tiles are decoded and their
+  NZTM headers checked against source footprints before reuse or replacement.
+  `data/dem_wide_mosaic.tif` links to a cumulative, atomically replaced VRT:
+  adding a region retains previously referenced tiles; warm reuse leaves the
+  VRT unchanged, while replaced tiles refresh it to invalidate stage markers.
+  Outer VRT bounds are not coverage. Acquisition and regional
+  terrain-dependent preflight require valid ground at the regional model
+  origin and building centroids; sea nodata is allowed in far context. These
+  checks do not certify every land pixel. Failed acquisition retains the
+  previous VRT; open readers retain its source list. The regional fetcher owns
+  DEM acquisition, without a second legacy-district fetch in the local pipeline.
+  A corrected DEM requires a full regional rebuild, not `--yield-only`, because
+  terrain is baked into panel shading. LINZ calls it cartographic, not precision
+  terrain. Recovery: [dataset operations](docs/data-maintainers/dataset-operations.md#wide-terrain-dem).
 - `data/` is not disposable: it holds tracked labels, benchmark and verdict
   files and trained models beside ignored inputs and build outputs.
   `git clean -fd` keeps ignored files; `rm -rf data` deletes tracked ones.

@@ -21,8 +21,10 @@ is, and the number ships. Kingston is 20 km south of that mosaic's bottom edge
 and Wanaka is off it entirely, so every building in both towns would have been
 modelled with open sky in the directions that are in fact mountains.
 
-So: the extent is computed from the regions that exist right now, and the file
-is trusted only if its own bounds contain that extent.
+The S3 path resolves required tiles on every acquisition. A VRT's outer bounds
+do not prove coverage: disjoint tile groups can enclose an empty region.
+Cached tiles are decoded before reuse, and the cumulative VRT is replaced
+atomically only after checking the requested terrain observers.
 """
 
 import fcntl
@@ -96,7 +98,7 @@ def wide_dem_bbox_wgs84(areas=None, data_dir=DATA_DIR):
 
 
 def mosaic_covers(mosaic_path, bbox):
-    """Do the mosaic's own bounds contain `bbox`? None if it cannot be read.
+    """Do a non-VRT mosaic's bounds contain `bbox`? False if unreadable.
 
     Densified reprojection, not four transformed corners: an NZTM rectangle is
     a curved quadrilateral in WGS84, and comparing corners alone would call a
@@ -106,12 +108,14 @@ def mosaic_covers(mosaic_path, bbox):
         import rasterio
         from rasterio.warp import transform_bounds
     except ImportError:
-        return None
+        return False
     try:
         with rasterio.open(mosaic_path) as r:
+            if r.driver == "VRT":
+                return False
             have = transform_bounds(r.crs, "EPSG:4326", *r.bounds, densify_pts=21)
-    except Exception:
-        return None
+    except rasterio.errors.RasterioError:
+        return False
     return (have[0] <= bbox[0] and have[1] <= bbox[1]
             and have[2] >= bbox[2] and have[3] >= bbox[3])
 
@@ -133,6 +137,85 @@ def wide_dem_area_wgs84(areas=None, data_dir=DATA_DIR):
     return transform(inv, unary_union([transform(fwd, box(*b)).buffer(WIDE_DEM_BUFFER_M) for b in boxes]))
 
 
+def validate_dem_tile(path, bbox=None):
+    """Decode every block before using or committing an 8 m NZTM DEM tile."""
+    import rasterio
+    from src.raster_cache import _validate_raster, RasterCacheError
+    try:
+        _validate_raster(Path(path))
+        with rasterio.open(path) as ds:
+            if ds.crs.to_epsg() != 2193 or ds.count != 1 or ds.res != (8.0, 8.0):
+                raise ValueError(f"Expected a single-band EPSG:2193 8 m DEM: {path}")
+            if bbox is not None:
+                from rasterio.warp import transform
+                # This collection publishes corner-derived STAC boxes, not
+                # densified NZTM edges (up to 11 m different at Christchurch).
+                w, s, e, n = ds.bounds
+                xs, ys = transform(ds.crs, 4326, [w, w, e, e], [s, n, s, n])
+                have = (min(xs), min(ys), max(xs), max(ys))
+                if any(abs(a - b) > 1e-5 for a, b in zip(have, bbox)):
+                    raise ValueError(f"DEM tile header does not match its source footprint: {path}")
+    except (RasterCacheError, rasterio.errors.RasterioError) as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def validate_dem_observers(path, areas=None, data_dir=DATA_DIR):
+    """Require valid ground at regional model origins and building centroids.
+
+    Sea pixels in the far context may be nodata; building/model origins may
+    not. Tile completeness is checked separately during acquisition.
+    """
+    import json
+    import numpy as np
+    import pyproj
+    import rasterio
+    import geopandas as gpd
+    from src.region_build import area_centroid_wgs84
+    to_nztm = pyproj.Transformer.from_crs(4326, 2193, always_xy=True)
+    observers = []
+    if areas is None:
+        boxes = _wide_dem_boxes(None, data_dir)
+        observers.extend(to_nztm.transform((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+                         for b in boxes)
+    else:
+        for area in areas:
+            directory = Path(data_dir) / "regions" / area
+            locality = directory / "locality.json"
+            task = directory / "task.json"
+            metadata = task if task.exists() else locality
+            if metadata.exists():
+                b = json.loads(metadata.read_text())["bbox"]
+                centroid = ((b[1] + b[3]) / 2, (b[0] + b[2]) / 2)
+            else:
+                centroid = area_centroid_wgs84(area)
+                if centroid is None:
+                    b = config.PILOT_BBOX
+                    centroid = ((b[1] + b[3]) / 2, (b[0] + b[2]) / 2)
+            observers.append(to_nztm.transform(centroid[1], centroid[0]))
+            outlines = directory / "building_outlines_dedup.geojson"
+            if not outlines.exists():
+                outlines = directory / "building_outlines.geojson"
+            if outlines.exists():
+                frame = gpd.read_file(outlines).to_crs(2193)
+                observers.extend((g.centroid.x, g.centroid.y)
+                                 for g in frame.geometry if g is not None and not g.is_empty)
+    try:
+        with rasterio.open(path) as ds:
+            if ds.crs.to_epsg() != 2193:
+                raise ValueError(f"Wide DEM must use EPSG:2193: {path}")
+            for xy, sample in zip(observers, ds.sample(observers, masked=True)):
+                row, col = ds.index(*xy)
+                if (not (0 <= row < ds.height and 0 <= col < ds.width)
+                        or np.ma.getmaskarray(sample).any() or not np.isfinite(sample).all()):
+                    raise ValueError(
+                        f"Wide DEM has no valid ground at NZTM {xy}; "
+                        "run python src/fetch_dem_wide.py "
+                        + " ".join(areas or [])
+                        + ". Rebuild terrain-dependent layouts and outputs afterwards.")
+    except rasterio.errors.RasterioError as exc:
+        raise ValueError(f"Cannot read wide DEM {path}: {exc}") from exc
+
+
 def ensure_dem_wide_s3(out_dir=DATA_DIR, areas=None):
     """The wide DEM as a VRT over LINZ's open 8 m DEM tiles (the same NZ 8 m
     DEM as layer 51768), only the tiles near a region. Written as
@@ -142,13 +225,23 @@ def ensure_dem_wide_s3(out_dir=DATA_DIR, areas=None):
     out_dir = Path(out_dir)
     vrt = out_dir / "dem_wide_mosaic.vrt"
     s3_rasters.vrt_of_tiles(DEM_8M_S3, wide_dem_area_wgs84(areas, out_dir),
-                            vrt, out_dir / "dem8m_tiles")
+                            vrt, out_dir / "dem8m_tiles", retain_existing=True,
+                            validate_tile=validate_dem_tile,
+                            validate_mosaic=lambda path: validate_dem_observers(path, areas, out_dir))
     tif = out_dir / "dem_wide_mosaic.tif"
     if tif.exists() and not tif.is_symlink():
-        tif.rename(out_dir / "dem_wide_mosaic.layer51768.tif")   # kept: what earlier builds read
-    if tif.is_symlink():
-        tif.unlink()
-    tif.symlink_to(vrt.name)
+        backup = out_dir / "dem_wide_mosaic.layer51768.tif"
+        if backup.exists():
+            import time
+            backup = out_dir / f"dem_wide_mosaic.layer51768.{time.time_ns()}.tif"
+        os.link(tif, backup)
+    if not tif.is_symlink() or os.readlink(tif) != vrt.name:
+        link = out_dir / f".dem_wide_mosaic.{os.getpid()}.link"
+        try:
+            link.symlink_to(vrt.name)
+            os.replace(link, tif)
+        finally:
+            link.unlink(missing_ok=True)
     return tif
 
 
@@ -166,35 +259,65 @@ def _ensure_dem_wide_unlocked(api_key, out_dir, areas):
     mosaic_path = out_dir / "dem_wide_mosaic.tif"
     bbox = wide_dem_bbox_wgs84(areas, out_dir)
     exists = mosaic_path.exists() and mosaic_path.stat().st_size > 0
-    covers = mosaic_covers(mosaic_path, bbox) if exists else False
-    outcome = "reused_from_cache" if covers is not False else "downloaded"
-    if outcome == "downloaded" and any((out_dir / "dem8m_tiles").glob("*.tif")):
+    s3 = os.environ.get("SOLAR_DEM_WIDE_SOURCE", "s3") == "s3"
+    covers = mosaic_covers(mosaic_path, bbox) if exists and not s3 else False
+    outcome = "reused_from_cache" if covers else "downloaded"
+    if s3:
+        from src import s3_rasters
+        from shapely.geometry import box
+        geometry = wide_dem_area_wgs84(areas, out_dir)
+        required = [out_dir / "dem8m_tiles" / url.rsplit("/", 1)[-1]
+                    for bb, url in s3_rasters.tile_index(DEM_8M_S3).values()
+                    if box(*bb).intersects(geometry)]
+        if required and all(p.exists() for p in required):
+            outcome = "reused_from_cache"
+    if outcome == "downloaded" and any((out_dir / "dem8m_tiles").glob("*.tiff")):
         outcome = "partially_resumed"
     from src.dataset_timing import measure
-    with measure("shared wide DEM", f"LINZ layer {DEM_WIDE_LAYER} / open S3", "shared", outcome):
-        if exists and covers is not False:
-            # None means rasterio is not installed here, so presence is the only available check.
+    with measure("shared wide DEM", f"LINZ layer {DEM_WIDE_LAYER} / open S3", "shared", outcome) as timer:
+        if s3:
+            print("Wide 8 m DEM: checking required cached tiles and terrain coverage...")
+            result = ensure_dem_wide_s3(out_dir, areas)
+            if timer.transfer_measured and outcome == "reused_from_cache":
+                timer.set_outcome("partially_resumed")
+            return result
+        if exists and covers:
+            validate_dem_observers(mosaic_path, areas, out_dir)
             print(f"  {mosaic_path} exists, skipping")
             return mosaic_path
         if exists:
             print(f"  {mosaic_path} does not cover {bbox} -- refetching. Horizons "
                   f"baked against the old one are now stale.")
+            import rasterio
+            from rasterio.warp import transform_bounds
+            with rasterio.open(mosaic_path) as ds:
+                previous = transform_bounds(ds.crs, 4326, *ds.bounds, densify_pts=21)
+            bbox = [min(bbox[0], previous[0]), min(bbox[1], previous[1]),
+                    max(bbox[2], previous[2]), max(bbox[3], previous[3])]
 
-        if os.environ.get("SOLAR_DEM_WIDE_SOURCE", "s3") == "s3":
-            print("Wide 8 m DEM from LINZ's open tiles, around every region...")
-            return ensure_dem_wide_s3(out_dir, areas)
         print(f"Fetching 8m DEM layer {DEM_WIDE_LAYER} for bbox {bbox}...")
-        return fetch_raster(bbox, api_key, DEM_WIDE_LAYER, "dem_wide", out_dir=out_dir)
+        import tempfile
+        with tempfile.TemporaryDirectory(prefix=".dem_wide-", dir=out_dir) as temporary:
+            fresh = fetch_raster(bbox, api_key, DEM_WIDE_LAYER, "dem_wide", out_dir=Path(temporary))
+            if not mosaic_covers(fresh, bbox):
+                raise ValueError("Fetched wide DEM does not cover the requested extent")
+            validate_dem_observers(fresh, areas, out_dir)
+            os.replace(fresh, mosaic_path)
+        return mosaic_path
 
 
 def main():
+    import argparse
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("areas", nargs="*", help="region IDs (default: configured district)")
+    args = parser.parse_args()
     load_dotenv(Path(__file__).resolve().parent.parent / ".env")
     from src.project_secrets import linz_api_key
     api_key = linz_api_key()
-    if not api_key:
+    if not api_key and os.environ.get("SOLAR_DEM_WIDE_SOURCE", "s3") != "s3":
         raise SystemExit("LINZ_API_KEY not set")
     DATA_DIR.mkdir(exist_ok=True)
-    ensure_dem_wide(api_key)
+    ensure_dem_wide(api_key, areas=args.areas or None)
 
 
 if __name__ == "__main__":

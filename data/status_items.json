@@ -23,6 +23,12 @@
 
   "open": [
     {
+      "chip": "Verified locally",
+      "title": "Papanui wide DEM cache gap",
+      "body": "The shared DEM VRT's outer rectangle enclosed Christchurch without any Christchurch terrain tiles. Acquisition now checks required tiles and retains previous coverage; terrain-observer checks prevent an open-horizon fallback from being accepted as success.",
+      "note": "The 10 missing DEM tiles are recovered. Full regional-only rebuild 20261205T213508Z completed with zero DEM fallbacks across 147 horizon cells and no workings mismatch on 92,168 panels. The existing DSM-only warning remains. Combined map data, staging and production are unchanged; no cloud operation ran."
+    },
+    {
       "chip": "Verified",
       "title": "Push locally staged regions to cloud staging",
       "body": "The area list now adds or updates one current local staging set and uploads selected current versions through one Upload/Cancel summary. Config groups staging by council and has populated local retention defaults. Targeted tests and mocked browser checks pass; no real upload ran for the UX refinements.",

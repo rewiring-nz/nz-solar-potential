@@ -240,6 +240,14 @@ Within about 28 km of Queenstown: NIWA SolarView measured GHI. Beyond about 44 k
 
 The skyline in each direction comes from the LINZ 8 m DEM. Direct sun is zeroed whenever the sun is behind it. Diffuse skylight is kept, the same simplification PVGIS makes. The building's own skyline below already includes these hills, so they are counted once.
 
+Terrain tiles are cached around each requested area and assembled into a shared
+virtual mosaic. Its outer rectangle alone does not prove coverage. Acquisition
+checks the required tiles, and regional build preflight requires valid ground
+at the regional model origin and building centroids; sea nodata in the distant
+context is allowed. These checks do not certify every land pixel. Correcting
+missing terrain requires rebuilding the region because panel shading was
+calculated from the old terrain.
+
 **Source:** `src/terrain_horizon.py`
 
 ### Onto the roof

@@ -302,12 +302,22 @@ def test_wide_dem_bbox_has_requested_metric_buffer():
 
 
 def test_wide_dem_fetch_skips_existing_mosaic():
+    import os
     import tempfile
     from pathlib import Path
+    from unittest.mock import patch
     from src.fetch_dem_wide import ensure_dem_wide
-    with tempfile.TemporaryDirectory() as tmp:
+    import rasterio
+    import numpy as np
+    with tempfile.TemporaryDirectory() as tmp, \
+         patch.dict(os.environ, {"SOLAR_DEM_WIDE_SOURCE": "exports"}), \
+         patch("src.fetch_dem_wide.wide_dem_bbox_wgs84", return_value=[172.60, -43.50, 172.61, -43.49]), \
+         patch("src.fetch_dem_wide.validate_dem_observers"):
         path = Path(tmp) / "dem_wide_mosaic.tif"
-        path.write_bytes(b"existing")
+        with rasterio.open(path, "w", driver="GTiff", count=1, width=100, height=100,
+                           dtype="float32", crs=2193,
+                           transform=rasterio.transform.from_origin(1567000, 5185000, 100, 100)) as ds:
+            ds.write(np.ones((100, 100), dtype="float32"), 1)
         assert ensure_dem_wide("unused", tmp) == path
 
 

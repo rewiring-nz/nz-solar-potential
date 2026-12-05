@@ -15,12 +15,162 @@ from unittest.mock import patch
 
 import numpy as np
 import rasterio
+from rasterio.warp import transform_bounds
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from src import s3_rasters
+from src import fetch_dem_wide
 from tools.pipeline import _preflight
+
+
+@unittest.skipUnless(shutil.which("gdalbuildvrt") and shutil.which("gdal_translate"),
+                     "GDAL CLI tools not installed")
+class WideDemTests(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name).resolve()
+        self.tiles = self.root / "dem8m_tiles"
+        self.tiles.mkdir()
+        self.region = "fixture/town/middle"
+        self.directory = self.root / "regions" / self.region
+        self.directory.mkdir(parents=True)
+        self.index = {}
+        self.sources = {}
+        for name, x in (("left", 1567000), ("middle", 1567128), ("right", 1567256)):
+            source = self.root / f"{name}.tiff"
+            with rasterio.open(source, "w", driver="GTiff", count=1, width=8, height=8,
+                               dtype="float32", crs=2193, nodata=-9999,
+                               transform=rasterio.transform.from_origin(x, 5184000, 8, 8)) as ds:
+                ds.write(np.full((8, 8), 30, dtype="float32"), 1)
+                bounds = transform_bounds(ds.crs, 4326, *ds.bounds)
+            self.index[name] = (bounds, f"https://example.test/{name}.tiff")
+            self.sources[name] = source
+        from shapely.geometry import box
+        bounds = self.index["middle"][0]
+        w, s, e, n = bounds
+        self.bbox = [(3*w+e)/4, (3*s+n)/4, (w+3*e)/4, (s+3*n)/4]
+        self.geometry = box(*self.bbox)
+        (self.directory / "locality.json").write_text(json.dumps({
+            "bbox": self.bbox, "acquisition_footprints": [self.bbox]}))
+        self.vrt = self.root / "dem_wide_mosaic.vrt"
+        for name in ("left", "right"):
+            shutil.copyfile(self.sources[name], self.tiles / f"{name}.tiff")
+        s3_rasters._build_vrt([str(self.tiles / f"{name}.tiff") for name in ("left", "right")],
+                             self.vrt)
+        (self.root / "dem_wide_mosaic.tif").symlink_to(self.vrt.name)
+
+    def acquire(self):
+        with patch.object(s3_rasters, "tile_index", return_value=self.index), \
+             patch.object(fetch_dem_wide, "wide_dem_area_wgs84", return_value=self.geometry), \
+             patch.dict(os.environ, {"SOLAR_DEM_WIDE_SOURCE": "s3"}):
+            return fetch_dem_wide.ensure_dem_wide(None, self.root, [self.region])
+
+    def download(self, url, destination):
+        name = url.rsplit("/", 1)[-1].split(".")[0]
+        shutil.copyfile(self.sources[name], destination)
+
+    def test_gap_fetches_missing_tile_and_retains_existing_regions(self):
+        previous = self.vrt.read_bytes()
+        with self.assertRaisesRegex(ValueError, "no valid ground"):
+            fetch_dem_wide.validate_dem_observers(self.vrt, [self.region], self.root)
+        with rasterio.open(self.vrt) as old_reader, \
+             patch("src.s3_rasters.urllib.request.urlretrieve", side_effect=self.download) as download:
+            self.acquire()
+            self.assertEqual(float(next(old_reader.sample([(1567032, 5183968)]))[0]), 30)
+            self.assertTrue(np.ma.getmaskarray(
+                next(old_reader.sample([(1567160, 5183968)], masked=True))).any())
+        self.assertEqual(download.call_count, 1)
+        self.assertNotEqual(self.vrt.read_bytes(), previous)
+        self.assertFalse(fetch_dem_wide.mosaic_covers(self.vrt, self.bbox))
+        fetch_dem_wide.validate_dem_observers(self.vrt, [self.region], self.root)
+        with rasterio.open(self.vrt) as ds:
+            samples = list(ds.sample([(1567032, 5183968), (1567160, 5183968),
+                                     (1567288, 5183968)], masked=True))
+        self.assertTrue(all(float(s[0]) == 30 for s in samples))
+
+    def test_warm_cache_does_not_download_or_rewrite_vrt(self):
+        with patch("src.s3_rasters.urllib.request.urlretrieve", side_effect=self.download):
+            self.acquire()
+        before = (self.vrt.read_bytes(), self.vrt.stat().st_mtime_ns)
+        with patch("src.s3_rasters.urllib.request.urlretrieve") as download, \
+             patch.object(s3_rasters, "_build_vrt") as build:
+            self.acquire()
+        download.assert_not_called()
+        build.assert_not_called()
+        self.assertEqual((self.vrt.read_bytes(), self.vrt.stat().st_mtime_ns), before)
+
+    def test_corrupt_cached_tile_is_repaired(self):
+        with patch("src.s3_rasters.urllib.request.urlretrieve", side_effect=self.download):
+            self.acquire()
+        previous_time = self.vrt.stat().st_mtime_ns
+        (self.tiles / "middle.tiff").write_bytes(b"broken")
+        with patch("src.s3_rasters.urllib.request.urlretrieve", side_effect=self.download) as download:
+            self.acquire()
+        self.assertEqual(download.call_count, 1)
+        fetch_dem_wide.validate_dem_tile(self.tiles / "middle.tiff")
+        self.assertGreater(self.vrt.stat().st_mtime_ns, previous_time)
+
+    def test_source_box_allows_curved_edges_but_rejects_wrong_tile(self):
+        path = self.root / "BW25.tiff"
+        with rasterio.open(path, "w", driver="GTiff", count=1, width=3000, height=4500,
+                           dtype="float32", crs=2193, tiled=True, SPARSE_OK=True,
+                           transform=rasterio.transform.from_origin(1588000, 5226000, 8, 8)):
+            pass
+        # Public BW25 STAC bbox: its southern edge omits the curve's midpoint.
+        bbox = [172.8517065, -43.4428039, 173.1482935, -43.1186376]
+        fetch_dem_wide.validate_dem_tile(path, bbox)
+        with self.assertRaisesRegex(ValueError, "source footprint"):
+            fetch_dem_wide.validate_dem_tile(self.sources["middle"], bbox)
+
+    def test_failed_download_preserves_mosaic_and_cleans_partial(self):
+        before = self.vrt.read_bytes()
+        def bad_download(url, destination):
+            Path(destination).write_bytes(b"invalid download")
+        with patch("src.s3_rasters.urllib.request.urlretrieve", side_effect=bad_download):
+            with self.assertRaises(ValueError):
+                self.acquire()
+        self.assertEqual(self.vrt.read_bytes(), before)
+        self.assertFalse((self.tiles / "middle.tiff").exists())
+        self.assertFalse(list(self.tiles.glob("*.part")))
+
+    def test_nodata_observer_blocks_publication_and_preflight(self):
+        with rasterio.open(self.sources["middle"], "r+") as ds:
+            ds.write(np.full((8, 8), -9999, dtype="float32"), 1)
+        before = self.vrt.read_bytes()
+        with patch("src.s3_rasters.urllib.request.urlretrieve", side_effect=self.download):
+            with self.assertRaisesRegex(ValueError, "no valid ground"):
+                self.acquire()
+        self.assertEqual(self.vrt.read_bytes(), before)
+        from src import preflight
+        with patch.object(preflight, "DATA_DIR", self.root), \
+             patch.dict(preflight.REQUIRED, {"fixture_dem": {"root": ["dem_wide_mosaic.tif"]}}):
+            with self.assertRaises(preflight.PreflightError):
+                preflight.preflight("fixture_dem", self.region)
+
+    def test_task_origin_takes_precedence_over_locality_origin(self):
+        (self.directory / "task.json").write_text(json.dumps({
+            "bbox": self.index["left"][0]}))
+        fetch_dem_wide.validate_dem_observers(self.vrt, [self.region], self.root)
+
+    def test_legacy_mosaic_stays_available_until_atomic_link_switch(self):
+        tif = self.root / "dem_wide_mosaic.tif"
+        tif.unlink()
+        shutil.copyfile(self.sources["left"], tif)
+        previous = tif.read_bytes()
+        replace = os.replace
+        def checked_replace(source, target):
+            if Path(target) == tif:
+                self.assertEqual(tif.read_bytes(), previous)
+                self.assertFalse(tif.is_symlink())
+            return replace(source, target)
+        with patch("src.s3_rasters.urllib.request.urlretrieve", side_effect=self.download), \
+             patch("os.replace", side_effect=checked_replace):
+            self.acquire()
+        self.assertTrue(tif.is_symlink())
+        self.assertEqual((self.root / "dem_wide_mosaic.layer51768.tif").read_bytes(), previous)
 
 
 class RasterSupportTests(unittest.TestCase):

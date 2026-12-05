@@ -128,7 +128,7 @@ def require_raster_support():
         return selected_reader
 
 
-def _build_vrt(paths, destination, reader=None):
+def _build_vrt(paths, destination, reader=None, validate=None):
     destination = Path(destination)
     reader = reader or require_raster_support()
     with tempfile.TemporaryDirectory(prefix=".vrt-", dir=destination.parent) as directory:
@@ -144,6 +144,8 @@ def _build_vrt(paths, destination, reader=None):
                 source.text = str((temporary.parent / source.text).resolve())
                 source.set("relativeToVRT", "0")
         tree.write(temporary, encoding="utf-8")
+        if validate is not None:
+            validate(temporary)
         temporary.replace(destination)
 
 
@@ -272,7 +274,8 @@ def fetch(collection_url, bbox_wgs84, out_path, res=None, resampling="average"):
     return out_path
 
 
-def vrt_of_tiles(collection_url, geom_wgs84, vrt_path, tile_dir):
+def vrt_of_tiles(collection_url, geom_wgs84, vrt_path, tile_dir, *,
+                 retain_existing=False, validate_tile=None, validate_mosaic=None):
     """Download every tile touching `geom_wgs84` (a shapely geometry) and
     write a VRT over them. Returns vrt_path."""
     from shapely.geometry import box
@@ -287,19 +290,46 @@ def vrt_of_tiles(collection_url, geom_wgs84, vrt_path, tile_dir):
         lock_path = tile_dir / f".{p.name}.lock"
         with lock_path.open("a+b") as lock:
             fcntl.flock(lock.fileno(), fcntl.LOCK_EX)
-            if not p.exists():
+            usable = p.exists()
+            if usable and validate_tile is not None:
+                try:
+                    validate_tile(p, bb)
+                except ValueError as exc:
+                    print(f"  Invalid cached tile {p.name}: {exc} -- downloading again")
+                    usable = False
+            if not usable:
                 part = tile_dir / f".{p.name}.{os.getpid()}.part"
                 try:
                     from src.dataset_timing import transfer
                     with transfer():
                         urllib.request.urlretrieve(url, part)
+                    if validate_tile is not None:
+                        validate_tile(part, bb)
                     os.replace(part, p)
                 finally:
                     part.unlink(missing_ok=True)
         paths.append(str(p))
     if not paths:
         raise RuntimeError(f"no tile of {collection_url} touches the geometry")
-    _build_vrt(paths, vrt_path, reader)
+    vrt_path = Path(vrt_path)
+    previous = []
+    if retain_existing and vrt_path.exists():
+        for source in ET.parse(vrt_path).iter("SourceFilename"):
+            if not source.text or source.text.startswith("/vsicurl/"):
+                raise ValueError(f"Expected local cached tiles in {vrt_path}")
+            path = Path(source.text)
+            if source.get("relativeToVRT") == "1":
+                path = vrt_path.parent / path
+            previous.append(str(path.resolve()))
+        paths = sorted(set(previous + [str(Path(p).resolve()) for p in paths]))
+    unchanged = (previous and set(previous) == set(paths)
+                 and all(Path(p).stat().st_mtime_ns <= vrt_path.stat().st_mtime_ns
+                         for p in paths))
+    if unchanged:
+        if validate_mosaic is not None:
+            validate_mosaic(vrt_path)
+    else:
+        _build_vrt(paths, vrt_path, reader, validate=validate_mosaic)
     print(f"  {Path(vrt_path).name}: {len(paths)} tiles")
     return Path(vrt_path)
 

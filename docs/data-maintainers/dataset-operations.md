@@ -67,13 +67,57 @@ start in `data/` and are linked into `data/regions/pilot/`.
 ```sh
 .venv/bin/python src/fetch_regions.py frankton_flats   # one region
 .venv/bin/python src/fetch_regions.py                  # every region
-.venv/bin/python src/fetch_dem_wide.py                 # wide DEM, if missing or too small
+.venv/bin/python src/fetch_dem_wide.py frankton_flats   # check/acquire wide DEM for one region
 ```
 
 Each region lands in `data/regions/<region>/`. Fetching resumes: existing
 files are skipped. Imagery is fetched in chunks of at most 8 km². Areas with
 no imagery log a warning and build from LiDAR alone. `src/fetch_data.py`
 fetches the legacy pilot inputs into `data/`.
+
+### Wide terrain DEM
+
+`src/fetch_regions.py` ensures the wide DEM for its requested regions before
+building their surfaces. `src/fetch_dem_wide.py [region ...]` can check and
+repair it separately; no arguments selects the configured district.
+
+The default path reuses LINZ's open 8 m tiles in `data/dem8m_tiles/`, separate
+from the newer managed raster cache. It selects tiles around each requested
+area using `config.ACQUISITION_BUFFER_M["wide_dem"]`, decodes their bands and
+masks, and checks their EPSG:2193, resolution and source footprints. Missing
+or corrupt tiles are downloaded to a partial file and validated before atomic
+replacement. A failed download keeps the previous tile and removes its partial.
+
+`data/dem_wide_mosaic.tif` links to `dem_wide_mosaic.vrt`. The VRT retains
+previously referenced tiles when adding another area; it is replaced atomically
+under the shared DEM acquisition lock only after the requested terrain observers
+pass. Existing open VRT readers retain their source lists. Warm reuse does not
+rewrite the VRT or invalidate stages by changing its timestamp.
+Replacing a referenced tile refreshes the VRT timestamp even when the source
+list is unchanged, so repaired terrain invalidates old stage markers. An old
+physical mosaic is preserved by a hard link before the atomic symlink switch.
+
+A VRT's outer rectangle is **not** proof of coverage: disjoint Auckland and
+Otago tiles enclose Christchurch while leaving its pixels empty. Acquisition
+resolves the required tile set regardless of the existing rectangle. It and
+regional terrain-dependent stage preflight reject missing or invalid ground at
+the regional model origin and building centroids. Nodata in sea portions of
+the far context is permitted; these checks do not certify every land pixel
+or the accuracy of this cartographic DEM.
+
+For the former Papanui gap:
+
+```sh
+.venv/bin/python src/fetch_dem_wide.py christchurch-city/christchurch/papanui
+.venv/bin/python tools/pipeline.py christchurch-city/christchurch/papanui \
+  --mode local --regional-only --no-preview-server --no-paid-referee
+```
+
+**Rebuild the full region, not just its horizons or yields.** Panel shading
+already contains far-terrain corrections, so `--yield-only` retains the wrong
+shading. `--regional-only` updates that region's emitted outputs without
+replacing the combined map or publishing. Check the new run log for missing
+DEM/open-horizon fallbacks before assembling or staging those outputs.
 
 ## 3. Prepare
 

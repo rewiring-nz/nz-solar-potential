@@ -7,6 +7,20 @@ same `[QS-NN]` tag in `run.log`.
 `FAIL` stops dependent steps. `DEGRADED` carries on without a source; a later
 `PASS` does not undo that (a DSM-only run stays DSM-only).
 
+## Wide DEM does not cover a region
+
+An existing wide DEM can be a VRT with disconnected tile groups: its outer
+rectangle encloses an area without containing terrain there. An old
+`exists, skipping` message followed by an open-horizon warning is not successful
+terrain acquisition.
+
+Update the checkout and follow [wide terrain DEM recovery](dataset-operations.md#wide-terrain-dem).
+The existing 8 m tile cache is reused; there is no need to delete `data/`, the
+whole DEM cache or the regional DSM. Repair the tiles and fully rebuild the
+affected region: a horizon-only or yield-only refresh does not correct the
+shading already stored in its panels. New acquisition/preflight checks fail
+explicitly when required terrain observers have no valid ground.
+
 ## Local queue errors before step 01
 
 If no numbered report was created, inspect the printed queue directory:
