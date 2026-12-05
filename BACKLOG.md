@@ -644,11 +644,25 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     no more than 0.02 lower: 211 of the 2,395 fail it, leaving 2,189 with
     the lean. The lean's own faces laid at both positions do not stand in
     for the second reading (129 of the 339 roofs whose planes got worse),
-    so the reading time doubles for roofs with a lean. Building as
-    `cash_hybrid2` (`~/hy3.sh`, log `~/hy3.log`).
-  - *Next.* Compare `cash_hybrid2` with v99 and the control; render the
-    reported roofs and a seeded sample of homes that includes losers; send
-    the case sheets; then a blind review against v99, which is what decides.
+    so the reading time doubles for roofs with a lean.
+  - *All three rules over the region (`cash_hybrid2`, 5 Dec).* 117,799
+    panels (v99 112,931); 739 roofs under 0.9 confidence (1,045); against
+    v99 1,270 roofs with more panels and 851 with fewer, 315 losing 5 or
+    more (336 with two rules, 138 in the control) and 682 gaining 5 or
+    more. The reported roofs keep 74, 40, 32, 19; #2101366 is back at 46,
+    #2132565 at 69 (v99 71). Of the 336 losers under two rules 307 still
+    lose: the third rule moves few roofs.
+  - *Blind review sent, not yet answered (5 Dec).* 20 homes (60 to 350 m2
+    of roof faces: Cashmere has no zones file), seed 512: 8 that lost 5 or
+    more panels, 8 that gained 5 or more, 4 with a smaller change. The
+    agent's calls, made first: candidate 7, v99 2, same 11
+    (`data/blind_check/cash_lean_5dec_calls.json`, key
+    `answer_key_cash_lean_5dec.json`). Case sheets of all 86 reported
+    roofs drawn v99 against the candidate; the search for a kept copy's
+    regions looked one folder down and found none of Cashmere's
+    (`tools/cases_sheet.py`, `tests/test_cases_sheet.py`).
+  - *Next.* The owner's verdict decides. Open: why the control differs
+    from v99 on 798 roofs with no rule on.
   - *37 Holliss Avenue's north face (#2132247): marginal, not the shift.*
     Read 4.25 m deep along the slope at its deepest; two upright rows need
     4.12 m (two panels of 1.961 m and the 0.1 m setbacks) across the whole
