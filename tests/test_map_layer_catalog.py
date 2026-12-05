@@ -206,12 +206,11 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         reference = layers["source-reference-imagery"]["data"]["features"]
         assert len(reference) == 1 and reference[0]["properties"]["regions"] == ["alpha"]
         assert layers["source-terrain-dem"]["label"] == "8 m national DEM"
-        assert layers["source-regional-dem"]["representation"] == "metadata"
-        assert "not currently fetched" in layers["source-regional-dem"]["description"]
+        assert "source-regional-dem" not in layers
         source_ids = {layer["id"] for layer in catalogue["layers"] if layer["group"] == "source"}
         assert {
             "source-council-areas", "source-council-outlines", "source-lidar", "source-dsm",
-            "source-regional-dem", "source-imagery", "source-reference-imagery", "source-terrain-dem",
+            "source-imagery", "source-reference-imagery", "source-terrain-dem",
         } <= source_ids
         outlines = layers["source-council-outlines"]["data"]["features"]
         assert len(outlines) == 1
@@ -297,7 +296,7 @@ def test_static_catalog_is_restricted_to_selected_emitted_regions_and_files():
             for layer in layers.values()
         )
         assert layers["source-dsm"]["representation"] == "metadata"
-        assert layers["source-regional-dem"]["representation"] == "metadata"
+        assert "source-regional-dem" not in layers
         assert all(
             not layer.get("url", "").startswith(("../", "/"))
             for layer in layers.values()
@@ -563,7 +562,7 @@ def test_preview_server_computes_local_catalog_only_on_its_explicit_route():
             assert body["availability"] == {"source": "local", "local_cache": True}
             ids = [layer["id"] for layer in body["layers"]]
             assert ids[0] == "source-council-outlines"
-            assert "source-dsm" in ids and "source-regional-dem" in ids
+            assert "source-dsm" in ids and "source-regional-dem" not in ids
             assert all(layer["representation"] == "metadata" for layer in body["layers"][1:])
             assert not (root / "data" / "local_map_layers.json").exists()
             assert _get(base + "/data/map_layers.json")[0] == 404

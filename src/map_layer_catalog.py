@@ -39,8 +39,6 @@ _SOURCE_INVENTORY = (
      "Raw classified LAS/COPC returns considered for roof-plane and obstruction evidence when a verified survey store is available. The 1 m DSM remains the fallback."),
     ("source-dsm", "LiDAR / DSM surface models",
      "The regional LiDAR DSM considered for roof, tree and neighbouring-object heights. Current survey selection is ordinarily 1 m."),
-    ("source-regional-dem", "Regional LiDAR / bare-earth DEM",
-     "Bare-earth elevation associated with the selected LiDAR survey. It is discovered in survey metadata, but is not currently fetched as an active regional build input."),
     ("source-imagery", "Aerial imagery",
      "Current aerial imagery considered for visible roof objects, roof lines and photo checks."),
     ("source-reference-imagery", "Reference aerial imagery",

@@ -12,6 +12,20 @@
     recovery_required: "Recovery required",
     unknown: "Not inspected",
   };
+  function sourceLayerOrder(entry) {
+    if (entry.group !== "source") return entry.order || 0;
+    if (entry.id.startsWith("imagery-selected-")) return 100;
+    if (entry.id.startsWith("dsm-preview-")) return 90;
+    if (entry.id === "source-native-imagery" || entry.id === "source-native-raster") return 80;
+    if (entry.id === "source-council-outlines") return 70;
+    if (entry.id === "source-council-areas") return 60;
+    if (entry.id === "source-dsm" || entry.id === "source-imagery") return 50;
+    if (entry.id === "source-reference-imagery") return 40;
+    if (entry.id.startsWith("source-council-outline-tiles:")) return 30;
+    if (entry.id === "source-lidar") return 20;
+    if (entry.id === "source-terrain-dem") return -10;
+    return 0;
+  }
   function renderAssetList(assets, batchNumber) {
     if (!Array.isArray(assets) || !assets.length) return "";
     const rows = assets.map((asset) => {
@@ -95,7 +109,7 @@
         }) },
     })).filter(layer => layer.data.features.length);
   }
-  const api = { renderAssetList, mapLayers, imageryMapLayers };
+  const api = { renderAssetList, mapLayers, imageryMapLayers, sourceLayerOrder };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipelineRasterPreview = api;
 })(globalThis);

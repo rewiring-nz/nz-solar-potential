@@ -642,10 +642,15 @@ runs a coordinator-owned combine over all complete emitted regions plus that
 submission's grid-cell outputs, so adding one area does not replace the other
 areas in the current map contract.
 
-**Layers**, below the navigation controls, reuses the shared component
-and layer styling used by the canonical map. It groups analysis, derived and
-source datasets above the basemap. Panels
-paint above solar-analysis building outlines, which paint above the heat map.
+**Map layers & status**, below the navigation controls, combines the area-status
+legend and map controls. The area-status checkbox hides or shows the map's
+localities; its coloured entries filter individual states in both the map and
+the list. **Partial-build grid cells** shows cells for a split locality while
+it is being built; they disappear after the whole locality is built.
+Expand the source and derived dataset sections to inspect caches and outputs.
+Source entries put selected and downloaded tiles first, then council and
+regional inputs, with the shared national terrain DEM last. Solar analysis
+layers are on **Rooftop solar**, not this page.
 Basemap selection switches between the existing Esri/LINZ aerial combination
 and OpenStreetMap without resetting overlays.
 
@@ -653,13 +658,11 @@ For **Local**, the dataset catalogue checks actual files in the checkout,
 including shared cached sources and available intermediate outputs. The source
 inventory remains complete when a cache is empty: unavailable categories are
 listed as disabled entries with Details explaining why they may be absent.
-This includes building outlines, raw point cloud, regional DSM and DEM
-metadata, aerial and reference imagery, and the 8 m national DEM. The regional
-bare-earth DEM is discovered with the survey but is not currently an active
-build input. Source and
-derived entries are functional layers rather than a checkbox for every region or
-run: all available regional solar-potential files are loaded by the single
-**Building solar potential** layer. Build-region extents, council source
+This includes building outlines, raw point cloud, regional DSM, aerial and
+reference imagery, and the 8 m national DEM. The regional bare-earth DEM is
+discovered in survey metadata but is not fetched, so it is not listed. Source
+and derived entries are functional layers rather than a
+checkbox for every region or run. Build-region extents, council source
 coverage, cached individual building outlines, LiDAR, DSM, aerial imagery,
 reference imagery and the 8 m national DEM have separate source entries when
 available. Council source coverage uses the simplified territorial-authority
@@ -693,7 +696,7 @@ valid-data coverage, content integrity nor source freshness is checked by the
 catalogue. Tiles being replaced or needing recovery, and incomplete entries,
 are omitted with a warning.
 
-Imagery has its own pink overlays in **Layers → Source datasets**:
+Imagery has its own pink overlays in **Map layers & status → Source datasets**:
 
 - **Selected imagery: awaiting download** (light pink) shows imagery and
   reference tiles pinned to the latest build estimate in this page.

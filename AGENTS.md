@@ -986,9 +986,10 @@ figure for the same thing. Code enforces this:
   out while every selected building is off screen and returns when one is
   back in view (`focusBox` in `rooftop-solar.html`).
 - `map_layers.js` and `map_layers.css` provide the shared Build data legend,
-  catalogue layer styling and aerial/OpenStreetMap switch. The analysis stack
-  is panels above solar-analysis building outlines above the heat map. Build
-  data catalogue layers toggle independently and support feature-attribute
+  catalogue layer styling and aerial/OpenStreetMap switch. Build data combines
+  area status and layer controls, orders source layers by relevance to area
+  builds, and omits solar-analysis layers and the unfetched regional DEM; its source
+  and derived catalogue layers toggle independently and support feature-attribute
   queries. `rooftop-solar.html` retains the simple map's analysis modes;
   `preview.html` redirects to it. Source and derived catalogue entries are
   grouped by function, not by region or run; one layer can combine several

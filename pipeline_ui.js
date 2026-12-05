@@ -631,6 +631,9 @@
   const layerLegend = new MapLayers.Legend({
     beforeId: "localities-fill", interaction: mapInteraction,
     browseLabel: "selecting areas",
+    label: "Map layers & status", open: true, openGroups: ["operations"],
+    groups: ["operations", "source", "derived", "analysis", "basemap"],
+    displayOrder: PipelineRasterPreview.sourceLayerOrder,
   });
   map.addControl(layerLegend, "top-right");
   let layerRequest = 0;
@@ -645,7 +648,9 @@
       layerLegend.setCatalogue({ ...baseCatalogue,
         layers: [...baseCatalogue.layers, ...(target === "local"
           ? [...dsmLayers, ...PipelineRasterPreview.imageryMapLayers(selectedImageryAssets, baseCatalogue)]
-          : [])] }, location.href);
+          : [])] }, location.href, {
+        skipAnalysis: true, skipIds: ["derived-solar-potential", "source-regional-dem"],
+      });
     }
   }
   async function loadLayers() {
@@ -780,9 +785,10 @@
     layerLegend.setEntries([
       ...MapLayers.basemaps(map),
       ...[
-        { id: "localities", label: "Area status", ids: ["localities-fill", "localities-line"], colour: T.STATE_COLOURS.built,
-          description: "Each locality coloured by its state for the selected target; see the status legend." },
-        { id: "grid-cells", label: "Grid cells", ids: ["grid-cells-fill", "grid-cells-line", "grid-cells-label"], colour: "#ffffff" },
+        { id: "localities", label: "Area status", ids: ["localities-fill", "localities-line"],
+          colour: T.STATE_COLOURS.built, content: $("status-legend") },
+        { id: "grid-cells", label: "Partial-build grid cells", ids: ["grid-cells-fill", "grid-cells-line", "grid-cells-label"],
+          colour: "#ffffff", description: "Cells appear when a locality is split for a partial local build. They show progress until the locality is built whole." },
       ].map(entry => Object.assign(entry, {
         group: "operations",
         getVisible: () => map.getLayoutProperty(entry.ids[0], "visibility") !== "none",

@@ -1,6 +1,7 @@
 (async function () {
   "use strict";
   const M = typeof require === "function" ? require("../map_layers.js") : globalThis.MapLayers;
+  const P = typeof require === "function" ? require("../pipeline_raster_preview.js") : globalThis.PipelineRasterPreview;
   let passed = 0;
   const failures = [];
   function assert(condition, message) { if (!condition) throw new Error(message); }
@@ -56,6 +57,21 @@
       { id: "derived", group: "derived", label: "Derived" },
     ]);
     assert(entries.map(e => e.id).join() === "panels,outlines,heatmap,derived,source,basemap", "incorrect stack");
+  });
+  await test("build legend prioritises area status and changing sources without changing paint order", () => {
+    const entries = [
+      { id: "source-terrain-dem", label: "Terrain", group: "source" },
+      { id: "source-council-outlines", label: "Council", group: "source" },
+      { id: "imagery-selected-missing", label: "Selected", group: "source" },
+      { id: "source-native-raster", label: "Cached", group: "source" },
+      { id: "dsm-preview-cached", label: "DSM view", group: "source" },
+      { id: "localities", label: "Area status", group: "operations" },
+    ];
+    const display = M.sorted(entries, ["operations", "source", "derived", "analysis", "basemap"], P.sourceLayerOrder);
+    assert(display.map(e => e.id).join() ===
+      "localities,imagery-selected-missing,dsm-preview-cached,source-native-raster,source-council-outlines,source-terrain-dem",
+    "build legend source priority is wrong");
+    assert(M.sorted(entries)[0].group === "source", "build display priority changed the shared paint order");
   });
   await test("safe URLs retain tile placeholders and deployment prefix", () => {
     assert(M.safeURL("data/tiles/{z}/{x}/{y}.png", "https://example.org/v2/") ===
@@ -177,6 +193,16 @@
     ]), "https://example.org/", { skipAnalysis: true, skipKinds: ["facet"] });
     assert([...control.datasets.keys()].join() === "cache", "incorrect preview layers");
   });
+  await test("build catalogue excludes solar results but keeps source and output coverage", () => {
+    const control = legend();
+    control.setCatalogue(catalogue([
+      footprint("cache", "source"),
+      footprint("coverage", "derived"),
+      footprint("derived-solar-potential", "derived"),
+      footprint("panels", "analysis"),
+    ]), "https://example.org/", { skipAnalysis: true, skipIds: ["derived-solar-potential"] });
+    assert([...control.datasets.keys()].join() === "cache,coverage", "incorrect build catalogue layers");
+  });
   await test("changing target clears local sources and old async loads cannot return", async () => {
     const control = legend();
     const fetch0 = globalThis.fetch;
@@ -254,6 +280,35 @@
     assert(map.getLayer("selection") && entries.filter(e => e.getVisible()).length === 1, "lost overlays or radio state");
   });
   if (typeof maplibregl !== "undefined") {
+    await test("status content stays in the combined control across catalogue refreshes", async () => {
+      const container = document.createElement("div");
+      container.style.cssText = "height:200px;width:300px";
+      document.body.append(container);
+      const map = new maplibregl.Map({ container, style: { version: 8, sources: {}, layers: [] } });
+      try {
+        await new Promise(resolve => map.on("load", resolve));
+        const status = document.createElement("div");
+        const button = document.createElement("button");
+        button.textContent = "Built";
+        let clicks = 0;
+        button.addEventListener("click", () => clicks++);
+        status.append(button);
+        const control = new M.Legend({ label: "Map layers & status", open: true, openGroups: ["operations"] });
+        map.addControl(control);
+        control.setEntries([{ id: "areas", label: "Area status", group: "operations",
+          getVisible: () => true, setVisible: async () => {}, content: status }]);
+        control.setCatalogue(catalogue([footprint("cache", "source"),
+          footprint("panels", "analysis")]), location.href, { skipAnalysis: true });
+        assert(control.container.querySelector("details").open, "combined control is closed");
+        assert(control.body.querySelector('details[data-group="operations"]').open, "status is hidden");
+        assert(!control.body.querySelector('details[data-group="source"]').open, "sources should start collapsed");
+        assert(!control.datasets.has("panels") && control.datasets.has("cache"), "wrong catalogue layers");
+        button.click();
+        control.refresh();
+        button.click();
+        assert(clicks === 2 && control.body.contains(status), "status content or its handler was lost");
+      } finally { map.remove(); container.remove(); }
+    });
     await test("actual MapLibre control and catalogue paint order", async () => {
       const map = new maplibregl.Map({
         container: "map", center: [168.66, -45.03], zoom: 14,

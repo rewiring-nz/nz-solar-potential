@@ -107,10 +107,10 @@
       { id: "linz-aerial", type: "raster", source: "linz-aerial" },
     ] };
   }
-  function sorted(entries) {
+  function sorted(entries, groups = GROUPS, displayOrder = order) {
     return [...entries].sort((a, b) =>
-      GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group) ||
-      order(b) - order(a) || a.label.localeCompare(b.label));
+      groups.indexOf(a.group) - groups.indexOf(b.group) ||
+      displayOrder(b) - displayOrder(a) || a.label.localeCompare(b.label));
   }
   function safeURL(path, base) {
     if (typeof path !== "string" || !path || /^(?:[a-z]+:|\/|\\)/i.test(path) ||
@@ -206,9 +206,9 @@
       this.container = document.createElement("div");
       this.container.className = "maplibregl-ctrl map-layer-legend";
       const details = document.createElement("details");
-      details.open = false;
+      details.open = Boolean(this.options.open);
       const summary = document.createElement("summary");
-      summary.textContent = "Layers";
+      summary.textContent = this.options.label || "Layers";
       details.append(summary);
       this.body = document.createElement("div");
       this.body.className = "map-layer-body";
@@ -245,16 +245,18 @@
         .map(element => [element.dataset.group, element.open]));
       const focus = this.body.contains(document.activeElement) ? document.activeElement.dataset.layer : null;
       this.body.replaceChildren();
+      const groups = this.options.groups || GROUPS;
       const entries = sorted([
         ...this.entries, ...this.catalogueMetadata,
         ...[...this.datasets.values()].map(d => d.entry),
-      ]);
-      for (const group of GROUPS) {
+      ], groups, this.options.displayOrder || order);
+      for (const group of groups) {
         const members = entries.filter(e => e.group === group);
         if (!members.length) continue;
         const section = document.createElement("details");
         section.dataset.group = group;
-        section.open = openGroups.get(group) ?? true;
+        section.open = openGroups.get(group) ??
+          (this.options.openGroups ? this.options.openGroups.includes(group) : true);
         const heading = document.createElement("summary");
         heading.textContent = LABELS[group];
         section.append(heading);
@@ -326,6 +328,7 @@
             info.append(title, text);
             section.append(info);
           }
+          if (entry.content) section.append(entry.content);
         }
         if (members.some(entry => entry.kind === "facet")) {
           section.append(facetLegendElement());
@@ -414,7 +417,7 @@
       this.popup = new maplibregl.Popup({ maxWidth: "420px" })
         .setLngLat(event.lngLat).setDOMContent(content).addTo(this.map);
     }
-    setCatalogue(catalogue, base, { skipAnalysis = false, skipKinds = [] } = {}) {
+    setCatalogue(catalogue, base, { skipAnalysis = false, skipKinds = [], skipIds = [] } = {}) {
       validCatalogue(catalogue);
       const visible = new Set([...this.datasets.values()].filter(d => d.visible).map(d => d.entry.id));
       const queryId = this.queryId;
@@ -422,7 +425,8 @@
       this.catalogueMetadata = [];
       const generation = this.generation;
       for (const spec of catalogue.layers) {
-        if ((skipAnalysis && spec.group === "analysis") || skipKinds.includes(spec.kind)) continue;
+        if ((skipAnalysis && spec.group === "analysis") || skipKinds.includes(spec.kind) ||
+            skipIds.includes(spec.id)) continue;
         if (spec.representation === "metadata") {
           this.catalogueMetadata.push(Object.assign({}, spec, {
             disabled: true, getVisible: () => false, setVisible: async () => {},
