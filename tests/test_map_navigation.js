@@ -14,7 +14,7 @@ assert(view.fitBoundsOptions.padding === 0, "unexpected map padding");
 assert(new URL(href).searchParams.get("data") === "local", "local source lost");
 assert(new URL(href).searchParams.get("location") === "queenstown", "existing query lost");
 assert(!href.includes("token"), "authentication leaked into navigation");
-const back = N.linkFor("http://localhost:8765/pipeline.html", map);
+const back = N.linkFor("http://localhost:8765/build-maps.html", map);
 assert(JSON.stringify(N.viewFromURL(back)) === JSON.stringify(view), "return navigation changed extent");
 assert(N.viewFromURL("https://example.org/rooftop-solar.html?lat=-43&lng=172") === null,
   "existing coordinate links overridden");
@@ -39,7 +39,7 @@ N.bindLinks({ ...map, on: (event, fn) => { assert(event === "moveend", "wrong ev
 callback();
 assert(new URL(link.href).searchParams.get("mapbbox") === "172.68,-43.52,172.71,-43.5",
   "link did not update");
-const unchanged = { href: "http://localhost:8765/pipeline.html", addEventListener() {} };
+const unchanged = { href: "http://localhost:8765/build-maps.html", addEventListener() {} };
 let zoom = 14;
 const update = N.bindLinks({ ...map, getZoom: () => zoom, on() {} }, [unchanged], null,
   "http://localhost:8765/rooftop-solar.html?mapbbox=172.69,-43.515,172.70,-43.505");

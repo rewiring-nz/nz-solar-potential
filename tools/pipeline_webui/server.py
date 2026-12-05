@@ -651,7 +651,7 @@ def main(argv: list[str] | None = None) -> int:
         print(port_in_use_message(args.port, exc), file=sys.stderr)
         return 1
     port = server.server_address[1]
-    url = f"http://127.0.0.1:{port}/pipeline.html#token={app.token}"
+    url = f"http://127.0.0.1:{port}/build-maps.html#token={app.token}"
     print(f"Pipeline web panel: {url}", flush=True)
     print("Anyone with this link can start builds on this computer and on the shared VM.",
           "Ctrl+C stops the panel; running builds are cancelled first and queued ones dropped.",

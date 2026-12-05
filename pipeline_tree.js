@@ -1,4 +1,4 @@
-// Side-effect-free region tree for the Build data page (pipeline.html):
+// Side-effect-free region tree for the Build data page (build-maps.html):
 // council > town > locality from the national catalogue, joined with build
 // status, plus grid cells under a locality while a gridded build is open.
 (function (root) {

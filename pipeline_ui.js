@@ -1,4 +1,4 @@
-// Build data panel (pipeline.html). Talks to tools/pipeline_web.py on
+// Build data panel (build-maps.html). Talks to tools/pipeline_web.py on
 // loopback. The per-launch token arrives in the URL fragment, is kept in
 // sessionStorage and removed from the address bar.
 //

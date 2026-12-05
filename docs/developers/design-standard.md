@@ -78,7 +78,7 @@ facet legends, the slider fills, and the Sun simulation panel.
 
 ## Not yet on the standard
 
-`wholesale.html`, `pipeline.html` and the contributor tools
+`wholesale.html`, `build-maps.html` and the contributor tools
 (`mark_roofs.html`, `rate_roofs.html`, `ridge_tracer.html`) predate it and
 keep their own styles. Move each onto `ui.css` in its own change, judged on
 renders in both themes.

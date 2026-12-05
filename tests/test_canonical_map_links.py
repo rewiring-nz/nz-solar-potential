@@ -38,9 +38,9 @@ class MapLinkTests(unittest.TestCase):
         parser = NavigationParser()
         parser.feed((ROOT / "rooftop-solar.html").read_text(encoding="utf-8"))
         self.assertEqual(parser.links,
-                         ["wholesale.html", "pipeline.html", "docs/index.html"])
+                         ["wholesale.html", "build-maps.html", "docs/index.html"])
         # docs/index.html is generated from the maintained Markdown source.
-        for path in ["wholesale.html", "pipeline.html", "docs/index.md"]:
+        for path in ["wholesale.html", "build-maps.html", "docs/index.md"]:
             self.assertTrue((ROOT / path).is_file(), path)
 
     def test_local_and_published_links_use_canonical_page(self):
@@ -78,7 +78,7 @@ class MapLinkTests(unittest.TestCase):
         )
         result = subprocess.run(["node", "-e", command], capture_output=True,
                                 text=True, check=True, cwd=ROOT)
-        self.assertEqual(result.stdout, "pipeline.html?source=local#token=abc")
+        self.assertEqual(result.stdout, "build-maps.html?source=local#token=abc")
 
 
 if __name__ == "__main__":

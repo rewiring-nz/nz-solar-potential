@@ -189,7 +189,7 @@ on `fleet.sh up`, and re-recording `tests/synthetic/reference.json` on Linux
 (stale on HEAD since the 20 Oct record: 606 → 459 panels).
 
 Completed local slice of #12: web pipeline panel (`tools/pipeline.py`,
-`pipeline.html`, [guide](docs/data-maintainers/web-pipeline.md)). Loopback,
+`build-maps.html`, [guide](docs/data-maintainers/web-pipeline.md)). Loopback,
 token-protected; picks LINZ suburbs/localities on a map, estimates buildings,
 download, time and disk, offers source checkboxes that recalculate the
 estimate, builds regions in sequence with live progress and cancel, then

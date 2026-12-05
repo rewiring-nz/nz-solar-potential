@@ -201,7 +201,7 @@ def test_static_files_keep_pipeline_serve_rules():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         server, c = _serve(Path(tmp))
         try:
-            status, body = c.request("GET", "/pipeline.html", token=None)
+            status, body = c.request("GET", "/build-maps.html", token=None)
             assert status == 200 and b"pipeline_ui.js" in body and b"pipeline_progress.js" in body
             assert b"pipeline_raster_preview.js" in body
             assert b"<title>Build data</title>" in body
@@ -229,10 +229,10 @@ def test_static_files_keep_pipeline_serve_rules():
             assert b'$("job-list").querySelectorAll("[data-map-region]")' in ui
             assert c.request("GET", "/.env", token=None)[0] == 404
             assert c.request("GET", "/api/health", token=None, headers={"Host": "evil.example"})[0] == 404
-            assert c.request("POST", "/pipeline.html", {}, token=None)[0] == 405
-            status, _ = c.request("GET", "/pipeline.html", token=None, headers={"Range": "bytes=0-9"})
+            assert c.request("POST", "/build-maps.html", {}, token=None)[0] == 405
+            status, _ = c.request("GET", "/build-maps.html", token=None, headers={"Range": "bytes=0-9"})
             assert status == 206
-            for path in ("/pipeline.html", "/pipeline_ui.js"):
+            for path in ("/build-maps.html", "/pipeline_ui.js"):
                 conn = http.client.HTTPConnection("127.0.0.1", c.port, timeout=30)
                 conn.request("GET", path)
                 res = conn.getresponse()
@@ -356,7 +356,7 @@ def test_staging_web_workflow():
                 assert code == 409 and "being staged" in refused["error"], refused
             finally:
                 (data / "regional_staging" / ".locks" / "pilot").rmdir()
-            code, html = c.request("GET", "/pipeline.html", token=None)
+            code, html = c.request("GET", "/build-maps.html", token=None)
             assert code == 200 and b'id="staging-list"' in html and b"snapshot" not in html
         finally:
             server.shutdown()

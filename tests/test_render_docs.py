@@ -85,7 +85,7 @@ class DocumentationTests(unittest.TestCase):
                 "docs/researchers/how-a-roof-estimate-is-made.html"))
             self.assertIn('href="../rooftop-solar.html"', page)
             nav = page.split("</nav>", 1)[0]
-            self.assertIn('href="../pipeline.html">Build data</a>', nav)
+            self.assertIn('href="../build-maps.html">Build data</a>', nav)
             self.assertNotIn("data-explorer.html", nav)
             self.assertIn(">Docs</a>", nav)
             self.assertNotIn(">Documentation</a>", nav)

@@ -17,7 +17,7 @@ from urllib.parse import quote, unquote, urlsplit, urlunsplit
 SOURCE_BASE = "https://github.com/rewiring-nz/nz-solar-potential/blob/main/"
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"}
 PUBLIC_PAGES = {"rooftop-solar.html", "preview.html", "data-explorer.html",
-                "pipeline.html", "index.html"}
+                "build-maps.html", "index.html"}
 STYLE = """
 body{max-width:76ch;margin:2rem auto;padding:0 1rem;color:#202530;background:#fff;
 font:17px/1.6 system-ui,sans-serif}a{color:#175b98}nav{display:flex;flex-wrap:wrap;
@@ -125,7 +125,7 @@ def render_docs(root: Path) -> tuple[str, ...]:
             f"<title>{html.escape(title)} · NZ solar documentation</title>"
             f"<style>{STYLE}</style><body><nav aria-label=\"Site\">"
             f'<a href="{to_root}rooftop-solar.html">Rooftop solar</a>'
-            f'<a href="{to_root}pipeline.html">Build data</a>'
+            f'<a href="{to_root}build-maps.html">Build data</a>'
             f'<a href="{to_root}docs/index.html">Docs</a></nav><main>{body}</main>'
             "</body></html>\n"
         )

@@ -13,7 +13,7 @@ CLIMATE_FILES = tuple(sorted(p.relative_to(_ROOT).as_posix()
 
 FRONTEND_FILES = (
     "index.html", "rooftop-solar.html", "preview.html", "data-explorer.html",
-    "pipeline.html",
+    "build-maps.html",
     "economics.js", "bill_tool.js", "panel_editor.js", "context_menu.js", "workings.js",
     "generation.js", "sun_shadows.js", "buildings3d.js", "low_solar.js", "load_profiles.js",
     "video_export.js", "address_search.js", "home_cut.js",

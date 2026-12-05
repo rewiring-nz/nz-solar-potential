@@ -28,7 +28,7 @@ environment and LINZ API key. The Developer and Published targets also need
 ```
 
 It prints a link such as
-`http://127.0.0.1:8766/pipeline.html#token=…` and opens it. Options:
+`http://127.0.0.1:8766/build-maps.html#token=…` and opens it. Options:
 
 | Option | Meaning |
 | --- | --- |

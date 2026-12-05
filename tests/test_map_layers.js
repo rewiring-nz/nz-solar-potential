@@ -315,7 +315,7 @@
           restored.getNorth() >= original.getNorth() - .000001,
         "new viewport clipped the original map extent");
         const link = document.createElement("a");
-        link.href = "http://localhost:8765/pipeline.html";
+        link.href = "http://localhost:8765/build-maps.html";
         MapNavigation.bindLinks(destination, [link], null, href);
         assert(new URL(link.href).searchParams.get("mapbbox") ===
           new URL(href).searchParams.get("mapbbox"),

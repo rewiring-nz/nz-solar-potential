@@ -96,7 +96,7 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   macOS ("Python quit unexpectedly"). Area calculations and local layer-catalogue
   generation run in `tools/pipeline_webui/geo_worker.py`; a test in
   `tests/test_pipeline_web_data.py` checks this.
-  Package `tools/pipeline_webui/`; page `pipeline.html` (titled **Build data**).
+  Package `tools/pipeline_webui/`; page `build-maps.html` (titled **Build data**).
   The page is one tick-box tree, council › town › locality (LINZ
   `territorial_authority`, locality `major_name`, `suburb_locality`), whose
   rows show each area's state in place for the selected target; status
@@ -591,7 +591,7 @@ figure for the same thing. Code enforces this:
   reservation held by its caller, with exports delegated to a callback.
   The live fetcher uses its mapped-input preparation under the queue reservation.
 - `map_navigation.js` shares map extents through the links between
-  `pipeline.html` and `rooftop-solar.html`, fitting to the destination viewport.
+  `build-maps.html` and `rooftop-solar.html`, fitting to the destination viewport.
   The root loopback rooftop map uses local combined outputs by default;
   `?data=published` retains the configured deployment. Public pages and local
   release paths keep deployment-pinned data. The helper is a public frontend
