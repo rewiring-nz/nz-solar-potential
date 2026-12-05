@@ -55,9 +55,11 @@ def snap(label, layouts=None):
     cases = _cases()
     want = {int(c["id"]) for c in cases}
     found = {}
-    # the case's own region first, then any other region that holds it
+    # the case's own region first, then any other region that holds it; a
+    # locality id is three folders deep (council/town/suburb), so the search
+    # goes down the tree (a one-level search found none of Cashmere's roofs)
     order = sorted({c.get("region") for c in cases if c.get("region")}) + \
-        sorted(p.parent.name for p in base.glob("*/panel_layouts.geojson"))
+        sorted(p.parent.relative_to(base).as_posix() for p in base.rglob("panel_layouts.geojson"))
     seen = set()
     for reg in order:
         f = base / reg / "panel_layouts.geojson"
