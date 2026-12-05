@@ -359,6 +359,20 @@ _READING_SHIFTS = []
 
 
 def _point_faces_lead(building_id):
+    """True when the build takes the faces from the returns before the
+    local reader's reading (roof_partition.selected_doc).
+
+    With SOLAR_STUDENT_LEADS=1 the reader's reading comes first, so the roof
+    is built from it and its drawing moves by its slide. Cashmere, 5 Dec
+    2026: this asked only whether point faces exist, so 2,514 of 3,234
+    reader roofs were built from the reading and drawn by the outline's
+    lean instead. Harmless while a reading's slide was its drawing shift;
+    read with the roof's own lean (SOLAR_READ_LEAN) the slide is 0.3 to
+    1.2 m, and the faces were drawn that far off the photo (owner's blind
+    review, 5 Dec: "outline misaligned", v99 over the candidate on lines
+    11 to 3)."""
+    if os.environ.get("SOLAR_STUDENT_LEADS", "0") == "1":
+        return False
     from src.point_roof import POINT_FACES_DIR, USE_POINT_ROOF
     return USE_POINT_ROOF and (POINT_FACES_DIR / f"{building_id}.json").exists()
 
