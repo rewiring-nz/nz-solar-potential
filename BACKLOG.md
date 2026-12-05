@@ -674,14 +674,21 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     carries the old shift and is not to be published; the layout stages
     that sample the photo by the drawing shift (`src/demolished.py`,
     heat map) ran with it too.
-  - *Second blind review sent, not yet answered (5 Dec).* The same 20
-    roofs on the map's tiles, each version moved by its own corrected
-    drawing shift (the way `tools/cases_sheet.py` draws). Agent's calls
-    first: v99 2, candidate 3, same 15, at low confidence
-    (`data/blind_check/cash_lean2_5dec_calls.json`). On four viewed large,
-    the candidate still sits about half a metre off the roof where the
-    lean is large, which would mean the lean is wrong there, not only
-    drawn wrong: for the owner's verdict.
+  - *Owner's second blind review, 5 Dec: drawn as the map draws it, the
+    candidate leads on outline and lines.* The same 20 roofs on the map's
+    tiles, each version moved by its own corrected drawing shift. Outline
+    candidate 8, v99 5, same 6, unsure 1; lines 9, 5, 5, 1; obstructions
+    6, 5, 8, 1; panels 6, 7, 6, 1 (first review, drawn wrong: lines 3 to
+    11). Among the 8 roofs that lost 5 or more panels, lines went to the
+    candidate 5 to 2: fewer panels on better lines. Notes: "both
+    terrible", "both are bad", "both not good" on three. The agent's
+    calls agreed on 4 to 8 of 19 an aspect, so its eye decides nothing
+    here. 9 to 5 on 20 roofs is a lead, not a verdict to ship on.
+  - *Next (building, 5 Dec 09:39Z).* The candidate rebuilt with the
+    drawing fix as `cash_hybrid3` (`~/hy4.sh`, log `~/hy4.log`; same
+    readings, `~/student_faces_hybrid2`), so the stages that sample the
+    photo and the emitted shift are right; then a fresh blind set of 30
+    homes drawn the same way.
   - *Open.* `tools/cases_sheet.py snap --layouts` reads `image_shift.json`
     only, so the case sheets of the candidate sent on 5 Dec are drawn
     without the reading's slide; why the control differs from v99 on 798
