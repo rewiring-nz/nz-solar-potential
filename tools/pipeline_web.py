@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Open the pipeline web panel: pick areas on a map, see estimates, run builds.
+"""Open the local rooftop map or pipeline web panel, or the published site.
 
-    python3 tools/pipeline_web.py [--port 8766] [--no-open-browser]
+    python3 tools/pipeline_web.py [--rooftop | --build-map | --published]
 
 See docs/data-maintainers/web-pipeline.md.
 """

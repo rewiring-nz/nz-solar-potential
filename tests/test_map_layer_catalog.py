@@ -218,11 +218,7 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         assert outlines[0]["properties"]["linz_layer"] == 7
         assert outlines[0]["properties"]["extent_kind"] == "council_crop_boundary"
         assert len(outlines[0]["geometry"]["coordinates"][0]) == 4
-        outline_tiles = layers["source-council-outline-tiles:council"]
-        assert outline_tiles["representation"] == "vector-tiles"
-        assert outline_tiles["sourceLayer"] == "council_buildings"
-        assert outline_tiles["minzoom"] == 13 and outline_tiles["maxzoom"] == 16
-        assert outline_tiles["render_role"] == "render-cache"
+        assert not any(layer_id.startswith("source-council-outline-tiles:") for layer_id in layers)
         assert {feature["properties"]["status"] for feature in subsets} == {"cached_subset"}
         derived = layers["derived-solar-potential"]
         assert derived["representation"] == "vector"

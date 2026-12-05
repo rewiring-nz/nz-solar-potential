@@ -52,6 +52,7 @@ from tools.pipeline_webui.common import DATA, ROOT, git_short
 from tools.pipeline_webui.jobs import JobError, JobManager, TERMINAL
 
 DEFAULT_PORT = 8766
+PUBLISHED_URL = "https://rewiring-nz.github.io/nz-solar-potential/"
 MAX_BODY = 64 * 1024
 STREAM_POLL_S = 0.5
 STREAM_MAX_S = 6 * 3600
@@ -636,6 +637,14 @@ def _interrupt(signum, frame):
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
+    pages = parser.add_mutually_exclusive_group()
+    pages.add_argument("--rooftop", dest="page", action="store_const", const="rooftop",
+                       help="open the local rooftop map (default)")
+    pages.add_argument("--build-map", dest="page", action="store_const", const="build-map",
+                       help="open the local Build data page")
+    pages.add_argument("--published", dest="page", action="store_const", const="published",
+                       help="open the published site without starting a local server")
+    parser.set_defaults(page="rooftop")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT,
                         help=f"loopback port (default {DEFAULT_PORT}; 0 picks a free one)")
     parser.add_argument("--python", default=sys.executable,
@@ -647,6 +656,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--release-root", type=Path,
                         help="local release storage (default: data/local_releases)")
     args = parser.parse_args(argv)
+    if args.page == "published":
+        print(f"Published site: {PUBLISHED_URL}", flush=True)
+        if not args.no_open_browser and not webbrowser.open(PUBLISHED_URL):
+            print("Could not open a browser; open the link above.", file=sys.stderr)
+            return 1
+        return 0
     render_docs(ROOT)
     app = App(secrets.token_urlsafe(24), python=args.python,
               staging_root=args.staging_root, release_root=args.release_root)
@@ -656,13 +671,23 @@ def main(argv: list[str] | None = None) -> int:
         print(port_in_use_message(args.port, exc), file=sys.stderr)
         return 1
     port = server.server_address[1]
-    url = f"http://127.0.0.1:{port}/build-maps.html#token={app.token}"
-    print(f"Pipeline web panel: {url}", flush=True)
+    base = f"http://127.0.0.1:{port}"
+    build_url = f"{base}/build-maps.html#token={app.token}"
+    rooftop_url = f"{base}/rooftop-solar.html#token={app.token}"
+    url = build_url if args.page == "build-map" else rooftop_url
+    print(f"Local rooftop map: {rooftop_url}", flush=True)
+    print(f"Pipeline web panel: {build_url}", flush=True)
     print("Anyone with this link can start builds on this computer and on the shared VM.",
           "Ctrl+C stops the panel; running builds are cancelled first and queued ones dropped.",
           flush=True)
-    if not args.no_open_browser:
-        webbrowser.open(url)
+    missing = [name for name in ("buildings.pmtiles", "building_cells.pmtiles",
+                                 "panel_layouts.pmtiles", "heatmap_tiles/meta.json")
+               if not (app.data / name).is_file()]
+    if missing:
+        print("Local combined map data missing: " + ", ".join(missing) +
+              ". Build and combine regions to show these layers.", flush=True)
+    if not args.no_open_browser and not webbrowser.open(url):
+        print("Could not open a browser; open a link above.", file=sys.stderr, flush=True)
     # A panel started in the background ignores SIGINT; make `kill` and Ctrl+C both
     # take the shutdown path below, which cancels running builds.
     signal.signal(signal.SIGINT, signal.default_int_handler)

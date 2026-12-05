@@ -113,12 +113,10 @@ retention, capability limits and recovery.
   token-authenticated pipeline API, or by the loopback preview server
   (`tools/pipeline_serve.py`) at `GET /data/local_map_layers.json`, which is
   computed per request and never written to `data/`. Local council GeoPackages
-  remain source/calculation caches; `tools/build_council_render_cache.py`
-  derives viewport-scaled z13–z16 PMTiles under the ignored pipeline-web cache.
-  A catalogue entry includes source version, export identity, render time and
-  archive size, and is omitted when that signature no longer matches its
-  source. Council crop polygons are small GeoJSON source-coverage shapes;
-  individual building outlines use PMTiles. Raster tile/header extents remain
+  remain source/calculation caches. Council crop polygons are small GeoJSON
+  source-coverage shapes; there are no separate council building-outline display
+  caches. Build data lists source layers that its own workflow can acquire or
+  prepare. Raster tile/header extents remain
   rectangular because they describe assets rather than vector geometry. Neither
   local source catalogue is published with map data; `tools/deploy_from_vm.sh`
   pulls `map_layers.json` only when the VM's served set has one. Footprint

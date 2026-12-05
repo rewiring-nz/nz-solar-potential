@@ -4,6 +4,8 @@ Run: .venv/bin/python tests/test_pipeline_web_server.py
 """
 
 import http.client
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -22,6 +24,7 @@ from test_pipeline_web_jobs import _manager
 from tools.pipeline_webui import estimate as E
 from tools.pipeline_webui import region_status as RS
 from tools.pipeline_webui.server import App, make_server, port_in_use_message
+from tools.pipeline_webui import server as web_server
 
 TOKEN = "test-token-abc"
 
@@ -254,6 +257,43 @@ def test_port_in_use_message_says_how_to_stop_an_old_panel():
     assert "--port 8767" in unknown and "kill" not in unknown
 
 
+def test_launcher_page_selection():
+    class FakeServer:
+        server_address = ("127.0.0.1", 54321)
+        def serve_forever(self):
+            pass
+        def server_close(self):
+            pass
+
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        app = App(TOKEN, data=Path(tmp) / "data")
+        for option, expected in (([], "rooftop-solar.html"),
+                                 (["--rooftop"], "rooftop-solar.html"),
+                                 (["--build-map"], "build-maps.html")):
+            output = io.StringIO()
+            with (patch.object(web_server, "render_docs"),
+                  patch.object(web_server, "App", return_value=app),
+                  patch.object(web_server, "make_server", return_value=FakeServer()),
+                  patch.object(web_server.webbrowser, "open", return_value=True) as opened,
+                  patch.object(web_server.signal, "signal"),
+                  contextlib.redirect_stdout(output)):
+                assert web_server.main(option) == 0
+            assert opened.call_args.args[0] == f"http://127.0.0.1:54321/{expected}#token={TOKEN}"
+            assert "buildings.pmtiles" in output.getvalue()
+            assert "build-maps.html#token=" in output.getvalue()
+
+        with (patch.object(web_server, "App") as app_factory,
+              patch.object(web_server.webbrowser, "open", return_value=True) as opened,
+              contextlib.redirect_stdout(io.StringIO())):
+            assert web_server.main(["--published"]) == 0
+            opened.assert_called_once_with(web_server.PUBLISHED_URL)
+            app_factory.assert_not_called()
+        with (patch.object(web_server.webbrowser, "open") as opened,
+              contextlib.redirect_stdout(io.StringIO())):
+            assert web_server.main(["--published", "--no-open-browser"]) == 0
+            opened.assert_not_called()
+
+
 def test_staging_web_workflow():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         server, c = _serve(Path(tmp))
@@ -474,6 +514,7 @@ if __name__ == "__main__":
     test_api_end_to_end()
     test_static_files_keep_pipeline_serve_rules()
     test_port_in_use_message_says_how_to_stop_an_old_panel()
+    test_launcher_page_selection()
     test_staging_web_workflow()
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
     test_staging_task_history_keeps_active_and_orders_by_finish_time()

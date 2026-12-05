@@ -2,6 +2,15 @@
   "use strict";
   const loopback = hostname => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
 
+  function capturePipelineToken(location, storage, history) {
+    if (!loopback(location.hostname) || location.pathname !== "/rooftop-solar.html") return false;
+    const match = /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash);
+    if (!match) return false;
+    storage.setItem("pipelineToken", match[1]);
+    history.replaceState(null, "", location.pathname + location.search);
+    return true;
+  }
+
   function viewFromURL(href) {
     const url = new URL(href);
     const value = url.searchParams.get("mapbbox");
@@ -68,7 +77,7 @@
     };
   }
 
-  const api = { viewFromURL, linkFor, bindLinks, dataSettings };
+  const api = { capturePipelineToken, viewFromURL, linkFor, bindLinks, dataSettings };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MapNavigation = api;
 })(globalThis);

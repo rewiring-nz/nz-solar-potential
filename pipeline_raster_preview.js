@@ -21,7 +21,6 @@
     if (entry.id === "source-council-areas") return 60;
     if (entry.id === "source-dsm" || entry.id === "source-imagery") return 50;
     if (entry.id === "source-reference-imagery") return 40;
-    if (entry.id.startsWith("source-council-outline-tiles:")) return 30;
     if (entry.id === "source-lidar") return 20;
     if (entry.id === "source-terrain-dem") return -10;
     return 0;

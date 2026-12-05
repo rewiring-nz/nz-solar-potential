@@ -1,6 +1,26 @@
 "use strict";
 const N = typeof require === "function" ? require("../map_navigation.js") : globalThis.MapNavigation;
 function assert(value, message) { if (!value) throw new Error(message); }
+const stored = {};
+const storage = { setItem: (key, value) => { stored[key] = value; } };
+let replaced;
+const fakeHistory = { replaceState: (_state, _title, url) => { replaced = url; } };
+const fakeLocation = { hostname: "127.0.0.1", pathname: "/rooftop-solar.html",
+  search: "?mapbbox=1,2,3,4", hash: "#token=test-token_abc" };
+assert(N.capturePipelineToken(fakeLocation, storage, fakeHistory), "local token not captured");
+assert(stored.pipelineToken === "test-token_abc" && replaced === "/rooftop-solar.html?mapbbox=1,2,3,4",
+  "token not stored or fragment not removed");
+for (const other of [
+  { ...fakeLocation, hostname: "example.org" },
+  { ...fakeLocation, pathname: "/local-releases/x/rooftop-solar.html" },
+  { ...fakeLocation, hash: "#status" },
+  { ...fakeLocation, hash: "#token=bad&other=x" },
+]) {
+  stored.pipelineToken = "unchanged";
+  replaced = null;
+  assert(!N.capturePipelineToken(other, storage, fakeHistory), "unexpected token captured");
+  assert(stored.pipelineToken === "unchanged" && replaced === null, "unrelated page or fragment modified");
+}
 const map = {
   getBounds: () => ({ getWest: () => 172.68, getSouth: () => -43.52,
     getEast: () => 172.71, getNorth: () => -43.50 }),

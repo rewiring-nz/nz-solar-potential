@@ -24,14 +24,37 @@ environment and LINZ API key. The Developer and Published targets also need
 ([team access](team-access.md)) and the GitHub CLI for your preview alias.
 
 ```bash
-.venv/bin/python tools/pipeline_web.py
+./solar-map.sh                 # local rooftop map
+./solar-map.sh --build-map     # Build data
+./solar-map.sh --published     # live site, no local server
 ```
 
-It prints a link such as
-`http://127.0.0.1:8766/build-maps.html#token=…` and opens it. Options:
+The wrapper uses the project's `.venv`; `.venv/bin/python tools/pipeline_web.py`
+accepts the same options. The local server prints links to both pages and opens
+the rooftop map by default. Follow its **Map Builder** link in the same tab to
+open Build data with the server's token. The token is removed from the address
+bar and kept in that tab's session storage. To open Build data in a separate
+tab, use the token-bearing link printed by the server. Anyone with either
+printed link can start builds, including chargeable cloud builds after the
+panel's approval; keep the links private.
+
+The rooftop map reads combined local outputs, not the published data. The
+launcher warns if its combined building, cell or layout tiles or heatmap
+metadata are missing;
+build and combine regions to populate them. Build data lists available local
+source and analysis datasets and reports catalogue warnings in its layer
+legend. A cached dataset's presence does not guarantee its coverage or
+integrity. External browser libraries and basemaps need network access; the
+launcher does not check their availability. Select **Outlines & obstructions**
+on the rooftop map to show obstructions.
+
+Options:
 
 | Option | Meaning |
 | --- | --- |
+| `--rooftop` | Open the local rooftop map (default). |
+| `--build-map` | Open the local Build data page. |
+| `--published` | Open the live site without starting a local server. |
 | `--port N` | Listen on another loopback port (default 8766; the map preview uses 8765). |
 | `--python PATH` | Interpreter for pipeline runs (default: the one running the panel). |
 | `--no-open-browser` | Print the link without opening it. |
@@ -663,22 +686,16 @@ reference imagery, and the 8 m national DEM. The regional bare-earth DEM is
 discovered in survey metadata but is not fetched, so it is not listed. Source
 and derived entries are functional layers rather than a
 checkbox for every region or run. Build-region extents, council source
-coverage, cached individual building outlines, LiDAR, DSM, aerial imagery,
+coverage, LiDAR, DSM, aerial imagery,
 reference imagery and the 8 m national DEM have separate source entries when
 available. Council source coverage uses the simplified territorial-authority
 crop polygon cached with the export; older exports without that geometry retain
 a clearly labelled GeoPackage metadata extent. It is not a display of the
 individual cached building features.
 
-Run `python tools/build_council_render_cache.py [council]` to derive viewport-scaled
-building polygons from cached council GeoPackages. The derived PMTiles are a
-render cache under `data/pipeline_web/cache/render/council-outlines/`; the
-GeoPackage remains the source and calculation cache. The command validates
-source export id, LINZ layer version and file size, reuses unchanged outputs, and
-uses GDAL and Tippecanoe to produce z13–z16 tiles. Actual building outlines are
-therefore loaded only for visible tiles, rather than transferring a council-wide
-GeoJSON document. The catalogue omits stale render caches and reports a rebuild
-hint.
+Build data lists source layers that can be acquired or prepared through its own
+workflow. Separate council building-outline display caches are not listed; the
+underlying council GeoPackages remain the source and calculation cache.
 
 Asset extents are still rectangles because they describe tile or file headers,
 not feature coverage. A cached extent is drawn as a faint fill with a dashed

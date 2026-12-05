@@ -83,7 +83,13 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   `--mode cloud --profile <name>` uses a per-developer VM; `--cloud` runs a
   VM lifecycle action. See [docs/data-maintainers/quickstart-cloud.md](docs/data-maintainers/quickstart-cloud.md).
 - `tools/pipeline_serve.py`: local preview server with PMTiles byte ranges.
-- `tools/pipeline_web.py`: local web panel (#12) with a Local / Developer /
+- `solar-map.sh` wraps `tools/pipeline_web.py`: opens the local rooftop map
+  by default (`--rooftop`), Build data with `--build-map`, or the live site
+  without a server with `--published`. The local server prints both
+  token-bearing links; rooftop-first navigation stores the token in the tab's
+  session storage for Build data. It warns when combined map tiles or heatmap
+  metadata are missing.
+  The local web panel (#12) has a Local / Developer /
   Published target toggle: choose LINZ localities, estimate (cloud targets add
   an NZD cost, not a spending cap), typed `yes`, queued builds in a local lane
   and a cloud lane (shared VM), live log, cancel. Developer runs
@@ -512,11 +518,11 @@ figure for the same thing. Code enforces this:
   cached national DSM asset inventory, so WFS/STAC are not repeated on every
   estimate. WFS remains a first-use fallback for uncached boundaries and
   council exports, not the steady-state estimate path.
-- Council exports additionally cache a simplified WGS84 crop polygon. Individual
-  cached outlines for map display come from z13–z16 PMTiles derived by
-  `tools/build_council_render_cache.py`; the GeoPackage remains the source and
-  calculation cache. Render-cache entries are used only while export id, LINZ
-  layer version and source size match (`src/map_layer_catalog.py`).
+- Council exports additionally cache a simplified WGS84 crop polygon. The
+  GeoPackage remains the source and calculation cache; the map shows its council
+  coverage, not separate cached building-outline display tiles
+  (`src/map_layer_catalog.py`). Build data source layers must be obtainable
+  through the page's acquisition and preparation workflow.
 - LINZ WFS fetches use WFS 1.0.0 with `typeName` and `maxFeatures`; 2.0.0
   returned empty results.
 - Regional DSM, DEM, LiDAR-index and aerial-photo layers are discovered from

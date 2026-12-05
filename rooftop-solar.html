@@ -4,9 +4,13 @@
 <meta charset="UTF-8"><link rel="icon" href="favicon.svg" type="image/svg+xml">
 <title>NZ rooftop solar potential — pilot preview</title>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<script src="map_navigation.js"></script>
+<script>
+  MapNavigation.capturePipelineToken(location, sessionStorage, history);
+  window.addEventListener("hashchange", () => MapNavigation.capturePipelineToken(location, sessionStorage, history));
+</script>
 <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
 <script src="map_layers.js"></script>
-<script src="map_navigation.js"></script>
 <script src="https://unpkg.com/pmtiles@4.5.0/dist/pmtiles.js"></script>
 <!-- Per-deployment settings (which town this site opens on). Local, synchronous
      and deliberately NOT shared between the two repos -- see site-config.js. -->
