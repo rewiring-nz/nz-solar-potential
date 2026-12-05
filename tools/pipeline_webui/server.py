@@ -336,6 +336,8 @@ class WebHandler(RangeHandler):
                 return 202, app.artifacts.start("verify_staged", artifact_id(parts[1]))
         if head == "operations" and method == "GET":
             if len(parts) == 1:
+                if (query.get("view") or [""])[0] == "tasks":
+                    return 200, {"operations": app.artifacts.task_operations()}
                 return 200, {"operations": app.artifacts.cloud_operations()}
             if len(parts) == 2:
                 return 200, app.artifacts.get(parts[1])

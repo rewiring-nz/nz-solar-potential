@@ -1,7 +1,7 @@
 # Build data
 
 The local **Build data** workspace is one list of areas beside a map. Tick
-areas, build them, follow the queue and stage the results without leaving
+areas, build them, follow tasks and stage the results without leaving
 the list: each row's status updates in place. Advanced, rarely used settings
 (the national area catalogue, local staging, local releases and retention) are on
 the **⚙ Config** page. A target toggle at the top picks where the work
@@ -377,9 +377,9 @@ published as complete coverage.
 
 ### Queue and jobs
 
-The **Queue** and **Jobs** panels sit over the map.
+The **Tasks** and **History** panels sit over the map.
 
-- **Queue**: each lane's running and waiting jobs, titled by locality rather
+- **Tasks**: each build lane's running and waiting jobs, titled by locality rather
   than job ID. Submitting two regions creates two jobs; submitting two grid
   cells creates two jobs, rather than one grouped selection. Jobs from a
   submission are added together in order (grid cells in row/column ID order)
@@ -400,14 +400,22 @@ The **Queue** and **Jobs** panels sit over the map.
   the map shows its parent locality. Expanding an area's row also shows its
   attempts, with links to their job details. Use **Details / log** to open a
   completed job's report and log view. Completed jobs are shown only in
-  **Jobs** so each job appears in one stage at a time.
-- **Jobs**: completed job history, newest first. Like the queue, each job is
+  **History** so each job appears in one stage at a time. Local and remote
+  staging pushes appear separately from the build lanes: they are operations,
+  not jobs waiting in those lanes. Staging shows **idle** when no push is
+  running. Starting a push opens Tasks and its staging card; progress then
+  appears there rather than in the selection bar. Local staging reports copied and verified
+  areas; remote staging reports artifacts uploaded or checked for the current
+  area and phase. A phase bar can reach its end before the whole push finishes.
+  Preparation and local verification without counts are indeterminate.
+- **History**: completed builds and staging pushes, newest first. Like the build
+  queue, each job is
   one line (areas, duration, finish time, target if not local, and status);
   select it to expand, then **Details / log** for per-area status, report
   links and the live log. **Cancel** stops a running build; finished areas
   are kept.
 
-Queue cards refresh every five seconds and use the same progress calculation
+Task cards refresh every five seconds. Build cards use the same progress calculation
 as job details. Completed and deliberately skipped stages advance progress,
 weighted by historical stage durations when available; interrupted, failed
 and unrun stages do not count as complete. Percentages can remain still
@@ -491,10 +499,11 @@ minutes; a build can only start from the estimate that was shown.
   the same staging ID reuses matching objects. Gcloud runs per object, so a
   large number of objects can take minutes.
 
-  The remote staging history shows live upload and verification counts plus
-  success, failure and interruption, and reconnects after reload. It is the
-  latest 50 operations recorded by this checkout under
-  `data/pipeline_web/artifact_operations/`, not a bucket inventory. Resolve a
+  Tasks shows live upload and verification counts; History shows success,
+  failure and interruption. Both reconnect after reload. Staging records are
+  the latest 50 finished local and remote pushes recorded by this checkout under
+  `data/pipeline_web/artifact_operations/`, not a bucket inventory. History
+  shows up to 50 recent builds and pushes combined. Resolve a
   failure, then select the current area again and upload. Local retention does
   not set cloud expiry or delete cloud objects; cloud cleanup is not
   implemented. Remote staging does not assemble, approve, activate, switch a

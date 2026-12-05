@@ -104,7 +104,7 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   colours the map. Search, fixed filters and sorts are pure logic in
   `pipeline_tree.js` (`tests/test_pipeline_tree.js`); a sticky selection bar
   offers Build…, Push to local staging, Push to remote staging, Cancel queued
-  and Clear; **Queue** and **Jobs** sit over the map. Catalogue refresh,
+  and Clear; **Tasks** and **History** sit over the map. Catalogue refresh,
   local staging and local releases are on the **⚙ Config** view. The tree comes
   from a prebuilt national catalogue
   (`python -m tools.pipeline_webui.national_catalog`, about 80 s, 3,227
@@ -144,7 +144,8 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   last. Retained objects continue to incur storage cost. This operation does not build,
   assemble, approve, activate, change a preview pointer or publish to the
   served tiles bucket. The panel shows live upload and verification counts and
-  the latest 50 locally recorded push outcomes; this is not a bucket inventory.
+  the latest 50 finished local and remote staging operations alongside build
+  history; this is not a bucket inventory.
   Local retention controls do not apply to cloud objects. No cloud cleanup is implemented.
 - **Local releases** in Build data (`tools/local_releases.py`) assemble verified
   complete staged regions into ignored `data/local_releases/` (`--release-root`).
@@ -166,8 +167,11 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
 - The web queue and job details share stage-weighted progress
   (`tools/pipeline_webui/jobs.py`, `pipeline_progress.js`). Only success
   reaches 100%; cloud runs without stage telemetry remain indeterminate.
-  Queue polling is every five seconds. The Queue section shows active and
-  waiting work; terminal jobs appear once in the newest-first Jobs history.
+  Polling is every five seconds. Tasks shows active and waiting builds in
+  separate lanes and local or remote staging pushes separately, with an idle
+  staging heading; starting a push opens its task card.
+  History combines terminal builds and pushes newest first. Staging bars
+  measure areas or artifacts within the current phase, not whole-task progress.
   Disconnected views retain last-known cards with a warning instead of
   displaying stale progress as live.
 - The web pipeline's build dialog can split localities into a bounding-box

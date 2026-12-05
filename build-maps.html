@@ -118,9 +118,9 @@
   .qrow[open] > summary::before { content: "▾"; }
   .qrow > summary:hover { background: #f8fafc; }
   .qrow .qname { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .qrow .qsum { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .qrow .qsum { color: var(--muted); font-size: 11px; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .qrow.running .qname, .qrow.build-plan .qname { font-weight: 600; }
-  .qbody { padding: 2px 6px 8px 16px; background: #fafbfc; }
+  .qbody { padding: 2px 6px 8px 16px; background: #fafbfc; overflow-wrap: anywhere; }
   .build-plan[hidden] { display: none; }
   .build-plan .qbody { display: grid; gap: 8px; padding: 8px 10px 10px 16px; }
   .build-plan fieldset { border: 1px solid var(--line); border-radius: 6px; min-width: 0; }
@@ -215,11 +215,12 @@
       <button class="small" id="dsm-refresh" type="button">Refresh DSM metadata</button></div>
     <div id="activity">
       <details class="stage" id="stage-queue">
-        <summary>Queue <span id="queue-count"></span></summary>
+        <summary>Tasks <span id="queue-count"></span></summary>
         <div class="stage-body">
-          <p class="muted">Running and waiting work. Local and cloud builds run in separate lanes;
-            developer and published builds share the one VM.</p>
+          <p class="muted">Running and waiting builds and staging pushes. Local and cloud builds run in separate lanes;
+            developer and published builds share the one VM. Staging runs separately.</p>
           <div id="queue-updates" class="warn" role="status"></div>
+          <div id="task-updates" class="warn" role="status"></div>
           <div id="map-action-status" class="warn" role="status"></div>
           <details class="qrow build-plan" id="build-dialog" hidden>
             <summary>
@@ -273,13 +274,15 @@
             </div>
           </details>
           <div id="queue-list"></div>
+          <div id="task-list"></div>
         </div>
       </details>
       <details class="stage" id="stage-jobs">
-        <summary>Jobs <span id="job-count"></span></summary>
+        <summary>History <span id="job-count"></span></summary>
         <div class="stage-body">
           <div id="job-detail"></div>
-          <h3>Recent completed jobs</h3>
+          <h3>Recent completed tasks</h3>
+          <div id="history-updates" class="warn" role="status"></div>
           <div id="job-list"></div>
         </div>
       </details>
@@ -308,11 +311,7 @@
       <p><button class="small" id="staging-refresh">Refresh</button></p>
       <div id="staging-status" role="status" aria-live="polite"></div>
       <div id="staging-list"></div>
-      <div id="cloud-push-status" role="status" aria-live="polite"></div>
-      <details open>
-        <summary>Remote staging history (this checkout)</summary>
-        <div id="cloud-push-history"></div>
-      </details>
+      <p class="muted">Staging progress and recent outcomes are shown in Tasks and History on the map.</p>
       <p class="muted"><b>Remote retention:</b> cloud submissions are retained and may incur ongoing storage and transfer charges. No cloud cleanup or expiry is configured by this panel.</p>
     </div>
   </details>

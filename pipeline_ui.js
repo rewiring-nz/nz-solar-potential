@@ -74,7 +74,6 @@
   let queueLoading = false;
   let queueInitialized = false;
   let queueUpdatedAt = null;
-  let jobsSignature = null;
 
   async function api(path, opts = {}) {
     const headers = { "X-Pipeline-Token": token };
@@ -102,57 +101,91 @@
   function showView() {
     const config = location.hash === "#config";
     document.body.classList.toggle("config", config);
-    if (config) { loadCatalogInfo(); loadStaging(); loadCloudOperations(); }
+    if (config) { loadCatalogInfo(); loadStaging(); loadStagingTasks(); }
     else setTimeout(() => map.resize(), 0);
   }
 
   // Staging copies local emitted outputs (data/out), independently of target.
   let artifactBusy = false;
   let cloudRunning = false;
-  let cloudHistoryLoading = false;
+  let stagingTasksLoading = false;
+  let stagingTasksRevision = 0;
+  let stagingTasks = [];
+  let stagingTasksInitialized = false;
+  let stagingUpdatedAt = null;
+  const collapsedStagingTasks = new Set();
+  const openHistoryTasks = new Set();
+  let historyJobs = [];
+  let stagingRenderSignature = null;
   let currentStaged = [];
   let cloudUploadSummary = null;
   let releaseState = null;
   let releaseRecords = [];
-  async function loadCloudOperations() {
-    if (!writable || cloudHistoryLoading) return;
-    cloudHistoryLoading = true;
+  async function loadStagingTasks() {
+    if (!writable || stagingTasksLoading) return;
+    stagingTasksLoading = true;
+    const revision = stagingTasksRevision;
     try {
-      const {operations} = await api("operations");
-      cloudRunning = operations.some((operation) => operation.status === "running");
-      $("cloud-push-history").innerHTML = operations.length ? operations.map((operation) => {
-        const ids = (operation.value && operation.value.staging_ids) || [];
-        const totalBytes = operation.value && operation.value.upload_summary && operation.value.upload_summary.bytes;
-        let detail = operation.error || "";
-        if (operation.status === "running") {
-          if (operation.phase === "verifying_local") detail = "Verifying local staged copy";
-          else if (operation.phase === "uploading") detail = `Uploading: ${operation.uploaded_artifacts || 0} of ${operation.artifact_count || 0} artifacts`;
-          else if (operation.phase === "verifying_remote") detail = `Verifying cloud copy (${operation.verification_step === "before_manifest" ? "before manifest" : "final check"}): ${operation.verified_artifacts || 0} of ${operation.artifact_count || 0} artifacts`;
-          else detail = "Starting cloud push";
-          if (operation.staging_id) detail += ` · ${operation.staging_id}`;
-        } else if (operation.status === "succeeded") {
-          detail = ((operation.result && operation.result.submissions) || []).map((item) => item.region_id || item.submission_id).join(", ") + ": verified; not deployed";
-        } else {
-          detail += " Resolve the error, then retry the same staged version; matching uploaded objects are reused.";
-        }
-        return `<div class="item"><b class="${operation.status === "failed" || operation.status === "interrupted" ? "block" : ""}">${esc(operation.status)}</b> · ${esc(operation.started_at || "unknown time")}
-          <div>${esc(detail)}</div><div class="muted">${totalBytes == null ? "" : `${fmtGb(totalBytes / 1_000_000_000)} · `}${esc(ids.length)} area(s)</div>
-          <div class="muted">Last update: ${esc(operation.finished_at || operation.progress_at || operation.started_at || "unknown")}</div></div>`;
-      }).join("") : '<p class="muted">No cloud pushes recorded in this checkout.</p>';
-      const latest = operations[0];
-      const message = cloudRunning ? "Cloud push in progress." : latest
-        ? `Latest cloud push ${latest.status}${latest.error ? `: ${latest.error}` : "."}` : "";
-      if ($("cloud-push-status").textContent !== message) $("cloud-push-status").textContent = message;
-      $("act-cloud-status").textContent = cloudRunning ? cloudProgress(operations.find((item) => item.status === "running"))
-        : latest && ["failed", "interrupted"].includes(latest.status)
-          ? `Latest remote staging upload ${latest.status}: ${latest.error || "check Config for details."}`
-          : latest && latest.status === "succeeded" ? "Latest remote staging upload verified; it was not deployed." : "";
+      const {operations} = await api("operations?view=tasks");
+      if (revision !== stagingTasksRevision) return;
+      stagingTasks = operations;
+      const cloud = operations.filter((operation) => operation.action === "cloud_submit");
+      cloudRunning = cloud.some((operation) => operation.status === "running");
+      stagingUpdatedAt = new Date().toLocaleTimeString();
+      $("task-updates").textContent = "";
+      $("task-list").dataset.stale = "false";
+      renderStagingTasks();
+      renderHistory();
     } catch (error) {
-      $("cloud-push-status").textContent = `Cloud push status unavailable: ${error.message}. Showing last known history; reconnecting.`;
+      if (revision !== stagingTasksRevision) return;
+      $("task-updates").textContent = `Staging updates disconnected. ${stagingUpdatedAt ? `Showing last known state from ${stagingUpdatedAt}. ` : ""}${error.message}`;
+      $("task-list").dataset.stale = "true";
     } finally {
-      cloudHistoryLoading = false;
+      stagingTasksLoading = false;
       releaseButtons();
+      if (revision !== stagingTasksRevision) loadStagingTasks();
     }
+  }
+
+  function updateTaskCount() {
+    const active = stagingTasks.filter((task) => task.status === "running").length;
+    const total = queueJobs.length + active;
+    $("queue-count").textContent = total ? `(${total})` : "";
+  }
+
+  function renderStagingTasks() {
+    const active = stagingTasks.filter((task) => task.status === "running");
+    const container = $("task-list");
+    const signature = JSON.stringify(active);
+    if (signature === stagingRenderSignature) { updateTaskCount(); return; }
+    stagingRenderSignature = signature;
+    const focused = document.activeElement;
+    const focusedRow = focused && container.contains(focused) && focused.closest("[data-staging-task]");
+    const focusedId = focusedRow && focusedRow.dataset.stagingTask;
+    container.innerHTML = PipelineProgress.renderStagingLane(active, collapsedStagingTasks);
+    if (focusedId) {
+      const replacement = [...container.querySelectorAll("[data-staging-task]")]
+        .find((row) => row.dataset.stagingTask === focusedId);
+      if (replacement) replacement.querySelector("summary").focus({preventScroll: true});
+    }
+    if (!stagingTasksInitialized && active.length) $("stage-queue").open = true;
+    stagingTasksInitialized = true;
+    updateTaskCount();
+  }
+  $("task-list").addEventListener("toggle", (event) => {
+    const row = event.target.closest && event.target.closest("[data-staging-task]");
+    if (!row || row !== event.target) return;
+    if (row.open) collapsedStagingTasks.delete(row.dataset.stagingTask);
+    else collapsedStagingTasks.add(row.dataset.stagingTask);
+  }, true);
+
+  function showStartedStagingTask(operation) {
+    stagingTasksRevision++;
+    collapsedStagingTasks.delete(operation.operation_id);
+    stagingTasks = [operation, ...stagingTasks.filter((task) => task.operation_id !== operation.operation_id)];
+    $("stage-queue").open = true;
+    renderStagingTasks();
+    loadStagingTasks();
   }
 
   function cloudProgress(operation) {
@@ -238,7 +271,6 @@
                   ? `Current local staging set updated with ${(operation.result.regions || []).length} area(s).`
                 : `${label[1]} ${operation.region_id || ""} ${operation.staging_id}: ${fmtInt(operation.artifact_count)} artifacts, ${fmtInt(operation.bytes)} bytes.`
             : `${operation.status}: ${operation.error || "Operation did not complete."}`;
-        if (operation.action === "stage_batch") $("act-notes").textContent = statusElement.textContent;
         if (operation.result && operation.action.startsWith("release_")) renderReleaseResult(operation);
         if (operation.failed_release_id) {
           $("release-result").innerHTML = '<button class="small" id="release-failure-log">Read assembly log</button><pre id="release-log" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';
@@ -293,6 +325,7 @@
         across ${summary.staging.length} area(s) to private GCS staging?</p>
         <p>Destination: <code>${esc(summary.destination)}</code><br>
         ${summary.staging.map((item) => `${esc(item.region_id)} · ${(item.bytes / 1_000_000_000).toFixed(2)} GB`).join("<br>")}</p>`;
+      $("act-cloud-status").textContent = "";
       $("cloud-confirm-dialog").showModal();
     } catch (error) {
       cloudUploadSummary = null;
@@ -303,7 +336,7 @@
   $("cloud-confirm-cancel").addEventListener("click", () => {
     cloudUploadSummary = null;
     $("cloud-confirm-dialog").close();
-    $("act-cloud-status").textContent = "Remote staging upload cancelled.";
+    $("act-cloud-status").textContent = "";
   });
 
   $("cloud-confirm-upload").addEventListener("click", async () => {
@@ -314,12 +347,13 @@
     releaseButtons();
     $("act-cloud-status").textContent = "Starting remote staging upload…";
     try {
-      await api("staging/cloud-submit", {method: "POST", body: {
+      const operation = await api("staging/cloud-submit", {method: "POST", body: {
         staging_ids: ids, upload_confirmed: true,
       } });
       cloudRunning = true;
       cloudUploadSummary = null;
-      await loadCloudOperations();
+      $("act-cloud-status").textContent = "";
+      showStartedStagingTask(operation);
     } catch (error) {
       $("act-cloud-status").textContent = `Remote staging upload not started: ${error.message}`;
     } finally {
@@ -1318,15 +1352,7 @@
   async function waitForOperation(id) {
     for (;;) {
       const op = await api(`operations/${encodeURIComponent(id)}`);
-      $("act-notes").textContent = op.status === "running"
-        ? `Updating local staging set: ${op.completed_regions || 0} of ${op.region_count || 0} areas` +
-          (op.region_id ? ` · ${op.region_id}` : "") + "…"
-        : op.status === "succeeded" ? `Current local staging set updated with ${(op.result.regions || []).length} area(s).`
-          : `${op.status}: ${op.error || "Local staging did not complete."}`;
-      if (op.status !== "running") {
-        if (op.status !== "succeeded") throw new Error(op.error || op.status);
-        return op;
-      }
+      if (op.status !== "running") return op;
       await sleep(750);
     }
   }
@@ -1346,21 +1372,26 @@
     if (!regions.length) return;
     pushing = true;
     artifactBusy = true;
+    $("act-notes").textContent = skippedText ? `Skipped: ${skippedText}.` : "";
     renderActions();
+    let started = false;
     try {
       const operation = await api("staging", {method: "POST", body: {regions: regions.map((leaf) => leaf.id)}});
+      started = true;
       sessionStorage.setItem("artifactOperation", operation.operation_id);
+      showStartedStagingTask(operation);
       await waitForOperation(operation.operation_id);
-      if (skippedText) $("act-notes").textContent += ` Skipped: ${skippedText}.`;
-      $("act-notes").innerHTML = `${esc($("act-notes").textContent)} The current set is visible in <a href="#config">Config</a>.`;
     } catch (error) {
-      $("act-notes").textContent = `Local staging batch failed; the current set was not switched: ${error.message}`;
+      $("act-notes").textContent = started
+        ? `Could not follow local staging; it may still be running. Check Tasks and History: ${error.message}`
+        : `Local staging was not started: ${error.message}`;
     } finally {
       pushing = false;
       artifactBusy = false;
       renderActions();
       statusSignature = "";
       loadStatus();
+      loadStagingTasks();
       if (location.hash === "#config") loadStaging();
     }
   });
@@ -1729,9 +1760,8 @@
       rasterLayersCheckedAt = Date.now();
       loadLayers();
     }
-    const total = Object.values(lanes).reduce((n, l) =>
-      n + (l.work_items || l.jobs || []).length, 0);
-    $("queue-count").textContent = total ? "(" + total + ")" : "";
+    const total = queueJobs.length + stagingTasks.filter((task) => task.status === "running").length;
+    updateTaskCount();
     if (!queueInitialized) {
       $("stage-queue").open = total > 0;
       queueInitialized = true;
@@ -1781,31 +1811,46 @@
 
   // ---- job history and detail ----------------------------------------
   const openHistoryJobs = new Set();
+  let historyRenderSignature = null;
   async function loadJobs() {
     let res;
     try { res = await api("jobs"); } catch (e) {
-      jobsSignature = null;
-      $("job-list").innerHTML = `<p class="block">${esc(e.message)}</p>`;
+      $("history-updates").textContent = `Build history unavailable; showing last known results: ${e.message}`;
       return;
     }
-    const history = res.jobs
+    $("history-updates").textContent = "";
+    historyJobs = res.jobs
       .filter((j) => ["succeeded", "failed", "cancelled", "interrupted"].includes(j.status))
       .sort((a, b) => String(b.finished || b.created || "").localeCompare(String(a.finished || a.created || "")));
-    const signature = history.map((j) => `${j.job_id}:${j.status}:${j.finished || ""}`).join("|");
-    if (signature === jobsSignature) return;
-    jobsSignature = signature;
+    renderHistory();
+  }
+  function renderHistory() {
+    const tasks = stagingTasks.filter((task) => task.status !== "running");
+    const signature = JSON.stringify([historyJobs, tasks]);
+    if (signature === historyRenderSignature) return;
+    historyRenderSignature = signature;
+    const history = [
+      ...historyJobs.map((job) => ({time: job.finished || job.created || "", job})),
+      ...tasks.map((task) => ({time: task.finished_at || task.started_at || "", task})),
+    ].sort((a, b) => String(b.time).localeCompare(String(a.time)));
     $("job-count").textContent = history.length ? `(${history.length})` : "";
-    $("job-list").innerHTML = history.slice(0, 50).map((j) =>
-      PipelineProgress.renderQueueCard(j, false, false, undefined, openHistoryJobs.has(j.job_id))
-    ).join("") || "<p class='muted'>No completed jobs yet.</p>";
+    $("job-list").innerHTML = history.slice(0, 50).map((entry) => entry.job
+      ? PipelineProgress.renderQueueCard(entry.job, false, false, undefined, openHistoryJobs.has(entry.job.job_id))
+      : PipelineProgress.renderStagingCard(entry.task, openHistoryTasks.has(entry.task.operation_id))
+    ).join("") || "<p class='muted'>No completed tasks yet.</p>";
     $("job-list").querySelectorAll("[data-job]").forEach((el) => el.addEventListener("click", () => showJob(el.dataset.job)));
     $("job-list").querySelectorAll("[data-map-region]").forEach((button) =>
       button.addEventListener("click", () => showAreaOnMap(button.dataset.mapRegion)));
   }
   $("job-list").addEventListener("toggle", (e) => {
     const row = e.target.closest && e.target.closest("[data-qjob]");
-    if (!row || row !== e.target) return;
-    if (row.open) openHistoryJobs.add(row.dataset.qjob); else openHistoryJobs.delete(row.dataset.qjob);
+    if (row && row === e.target) {
+      if (row.open) openHistoryJobs.add(row.dataset.qjob); else openHistoryJobs.delete(row.dataset.qjob);
+    }
+    const task = e.target.closest && e.target.closest("[data-staging-task]");
+    if (task && task === e.target) {
+      if (task.open) openHistoryTasks.add(task.dataset.stagingTask); else openHistoryTasks.delete(task.dataset.stagingTask);
+    }
   }, true);
   $("stage-jobs").addEventListener("toggle", () => {
     if ($("stage-jobs").open) loadJobs();
@@ -1938,8 +1983,8 @@
       loadGeometry();
       const artifactOperation = sessionStorage.getItem("artifactOperation");
       if (artifactOperation) followOperation(artifactOperation);
-      loadCloudOperations();
-      setInterval(loadCloudOperations, QUEUE_POLL_MS);
+      loadStagingTasks();
+      setInterval(loadStagingTasks, QUEUE_POLL_MS);
       loadJobs();
       loadQueue();
       setInterval(() => { loadQueue(); loadStatus(); }, QUEUE_POLL_MS);

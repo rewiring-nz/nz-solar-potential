@@ -1,5 +1,9 @@
 # Backlog
 
+Build data now groups active builds and local/remote staging pushes under
+Tasks, with completed outcomes in History. Staging progress reports measured
+area or per-phase artifact counts, not a whole-push completion estimate.
+
 Build data now removes orphaned queue-owned region locks when both the recorded
 worker PID and process group have stopped. The health check performs the same
 serialized recovery as a conflicting queued build; live, incomplete and

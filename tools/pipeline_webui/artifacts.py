@@ -62,13 +62,21 @@ class Artifacts:
         return record
 
     def cloud_operations(self) -> list[dict]:
+        return self.task_operations({"cloud_submit"})
+
+    def task_operations(self, actions: set[str] | None = None) -> list[dict]:
+        actions = actions or {"stage", "stage_batch", "cloud_submit"}
         records = []
         for path in self.operations.glob("*.json"):
             record = read_json(path)
-            if isinstance(record, dict) and record.get("action") == "cloud_submit":
+            if isinstance(record, dict) and record.get("action") in actions:
                 records.append(record)
-        records.sort(key=lambda record: str(record.get("started_at") or ""), reverse=True)
-        return records[:50]
+        active = [record for record in records if record.get("status") == "running"]
+        finished = [record for record in records if record.get("status") != "running"]
+        active.sort(key=lambda record: str(record.get("started_at") or ""), reverse=True)
+        finished.sort(key=lambda record: str(record.get("finished_at") or record.get("started_at") or ""),
+                      reverse=True)
+        return active + finished[:50]
 
     def current_staging(self) -> list[dict]:
         items = self.staging.current_list()

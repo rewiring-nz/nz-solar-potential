@@ -414,6 +414,11 @@ def test_cloud_submission_requires_summary_and_explicit_upload_confirmation():
             assert history["operations"][0]["operation_id"] == operation["operation_id"]
             assert history["operations"][0]["verified_artifacts"] == 1
             assert c.request("GET", "/api/operations", token=None)[0] == 403
+            code, tasks = c.request("GET", "/api/operations?view=tasks")
+            assert code == 200
+            assert {item["operation_id"] for item in tasks["operations"]} == {
+                started["operation_id"], operation["operation_id"]}
+            assert c.request("GET", "/api/operations?view=tasks", token=None)[0] == 403
 
             emitted = app.artifacts.staging.stage("pilot")
             newer = emitted["staging_id"]
@@ -445,6 +450,25 @@ def test_cloud_submission_requires_summary_and_explicit_upload_confirmation():
             server.shutdown()
             server.server_close()
 
+def test_staging_task_history_keeps_active_and_orders_by_finish_time():
+    from tools.pipeline_webui.artifacts import Artifacts
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        artifacts = Artifacts(Path(tmp) / "data")
+        artifacts.operations.mkdir(parents=True, exist_ok=True)
+        for index in range(52):
+            record = {"operation_id": f"{index:032x}", "action": "stage_batch",
+                      "status": "succeeded", "started_at": f"{52-index:03}",
+                      "finished_at": f"{index:03}"}
+            (artifacts.operations / f"{index:032x}.json").write_text(json.dumps(record))
+        active = {"operation_id": "f" * 32, "action": "cloud_submit",
+                  "status": "running", "started_at": "000"}
+        (artifacts.operations / ("f" * 32 + ".json")).write_text(json.dumps(active))
+        (artifacts.operations / ("e" * 32 + ".json")).write_text(json.dumps({
+            "operation_id": "e" * 32, "action": "release_create", "status": "succeeded"}))
+        tasks = artifacts.task_operations()
+        assert len(tasks) == 51 and tasks[0]["operation_id"] == active["operation_id"]
+        assert [item["finished_at"] for item in tasks[1:]] == [f"{i:03}" for i in range(51, 1, -1)]
+
 
 if __name__ == "__main__":
     test_api_end_to_end()
@@ -452,4 +476,5 @@ if __name__ == "__main__":
     test_port_in_use_message_says_how_to_stop_an_old_panel()
     test_staging_web_workflow()
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
+    test_staging_task_history_keeps_active_and_orders_by_finish_time()
     print("pipeline web server tests passed")

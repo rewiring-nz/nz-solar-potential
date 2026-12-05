@@ -105,5 +105,45 @@ html = P.renderQueueCard({ ...job, regions: ["<script>"], current_stage: "<img>"
   preview_url: "javascript:alert(1)", reports: [{ region: "<img>", url: "//evil.test" }] }, true, true);
 assert.doesNotMatch(html, /<script>|<img>|javascript:|href="\/\/evil/);
 assert.match(html, /&lt;img&gt;/);
+
+const staging = { operation_id: "local", action: "stage_batch", status: "running",
+  value: { regions: ["x/y/one", "x/y/two"] }, phase: "staging",
+  region_id: "x/y/two", completed_regions: 1, region_count: 2 };
+assert.match(P.renderStagingLane([], new Set()), /Staging <span class="muted">· idle<\/span>/);
+html = P.renderStagingLane([staging], new Set());
+assert.match(html, /Staging <span class="muted">· running separately<\/span>/);
+assert.match(html, /data-staging-task="local" open>/);
+assert.doesNotMatch(P.renderStagingLane([staging], new Set(["local"])), /data-staging-task="local" open>/);
+html = P.renderStagingCard(staging, true);
+assert.match(html, /Push to local staging/);
+assert.match(html, /1 of 2 areas/);
+assert.match(html, /<progress max="2" value="1"/);
+assert.match(html, /Progress for this phase, not the whole task/);
+assert.match(html, /Current area: x\/y\/two/);
+html = P.renderStagingCard({ ...staging, completed_regions: 2 }, true);
+assert.match(html, /value="2"/);
+assert.doesNotMatch(html, /Local staging set updated/);
+
+const upload = { operation_id: "remote", action: "cloud_submit", status: "running",
+  value: { upload_summary: { staging: [{ staging_id: "id", region_id: "x/y/one" }] } },
+  staging_id: "id", phase: "uploading", uploaded_artifacts: 2, artifact_count: 5 };
+html = P.renderStagingCard(upload, true);
+assert.match(html, /Uploading artifacts for this area · 2 of 5 artifacts/);
+assert.match(html, /<progress max="5" value="2"/);
+assert.match(html, /Current area 1 of 1: x\/y\/one/);
+html = P.renderStagingCard({ ...upload, phase: "verifying_remote", verification_step: "final",
+  verified_artifacts: 1 }, true);
+assert.match(html, /Final remote artifact check · 1 of 5 artifacts/);
+assert.match(html, /<progress max="5" value="1"/);
+html = P.renderStagingCard({ ...upload, phase: "verifying_local" }, true);
+assert.match(html, /<progress max="100"\s+aria-label/);
+assert.doesNotMatch(html, / value=/);
+html = P.renderStagingCard({ ...upload, status: "succeeded" }, false);
+assert.match(html, /not approved or deployed/);
+assert.doesNotMatch(html, /<progress/);
+html = P.renderStagingCard({ ...upload, status: "failed", error: "<img>" }, false);
+assert.match(html, /&lt;img&gt;/);
+assert.match(html, /retry the same staged version/);
+assert.doesNotMatch(html, /<img>|<progress/);
 console.log("pipeline progress presentation tests passed");
 globalThis.pipelineProgressTestsPassed = true;

@@ -156,7 +156,67 @@
           `<a href="${safeLink(r.url)}" target="_blank" rel="noopener">${esc(regionTitle(r.region))} report</a>`).join("")}
       </div></div></details>`;
   }
-  const api = { finishedLabel, jobTitle, matchingJobsForRegion, queueSummary, renderAreaTitles, renderProgress, renderQueueCard };
+  function renderStagingCard(operation, open) {
+    const cloud = operation.action === "cloud_submit";
+    const title = cloud ? "Push to remote staging" : "Push to local staging";
+    const value = operation.value || {};
+    const staged = (value.upload_summary && value.upload_summary.staging) || [];
+    const regions = cloud
+      ? staged.map(item => item.region_id).filter(Boolean)
+      : operation.action === "stage" ? [value] : (value.regions || []);
+    const currentIndex = cloud ? staged.findIndex(item => item.staging_id === operation.staging_id) : -1;
+    const current = currentIndex >= 0 ? staged[currentIndex] : null;
+    let detail = "Preparing";
+    let count = null;
+    let total = null;
+    if (operation.phase === "staging") {
+      detail = "Copying and verifying local areas";
+      count = operation.completed_regions;
+      total = operation.region_count;
+    } else if (operation.phase === "verifying_local") {
+      detail = "Verifying local staged copy";
+    } else if (operation.phase === "uploading") {
+      detail = "Uploading artifacts for this area";
+      count = operation.uploaded_artifacts;
+      total = operation.artifact_count;
+    } else if (operation.phase === "verifying_remote") {
+      detail = operation.verification_step === "before_manifest"
+        ? "Checking remote artifacts before manifest" : "Final remote artifact check";
+      count = operation.verified_artifacts;
+      total = operation.artifact_count;
+    }
+    const measurable = Number.isFinite(count) && Number.isFinite(total) && total > 0 && count >= 0 && count <= total;
+    const running = operation.status === "running";
+    const bar = running ? `<progress max="${measurable ? total : 100}"${measurable ? ` value="${count}"` : ""}
+      aria-label="${esc(detail)}"></progress>` : "";
+    const phaseCount = measurable ? ` · ${count} of ${total} ${cloud ? "artifacts" : "areas"}` : "";
+    const currentRegion = current ? current.region_id : operation.region_id;
+    const size = cloud && value.upload_summary && fmtGb(value.upload_summary.bytes / 1e9);
+    const done = operation.status === "succeeded"
+      ? cloud ? "Verified in remote staging; not approved or deployed." : "Local staging set updated; not deployed."
+      : operation.error || (running ? "" : "Operation did not complete.");
+    const when = finishedLabel({ finished: operation.finished_at, created: operation.started_at });
+    return `<details class="qrow ${esc(operation.status)}" data-staging-task="${esc(operation.operation_id)}"${open ? " open" : ""}>
+      <summary><span class="qname">${esc(title)}</span>
+        <span class="qsum">${esc(running ? detail + phaseCount : when)}</span>
+        <span class="pill ${esc(operation.status)}">${esc(operation.status)}</span></summary>
+      <div class="qbody">
+        ${regions.length ? `<div>${esc(regions.join(", "))}</div>` : ""}
+        ${size ? `<div class="muted">Selected staged files: ${esc(size)}</div>` : ""}
+        ${running ? `<div class="job-progress"><div>${esc(detail + phaseCount)}</div>
+          ${currentRegion ? `<div class="muted">Current area${currentIndex >= 0 ? ` ${currentIndex + 1} of ${staged.length}` : ""}: ${esc(currentRegion)}</div>` : ""}
+          ${bar}<div class="muted">${measurable ? "Progress for this phase, not the whole task." : "Progress not yet measurable."}</div></div>` : ""}
+        ${done ? `<div class="${operation.status === "succeeded" ? "muted" : "block"}">${esc(done)}</div>` : ""}
+        ${cloud && !running && operation.status !== "succeeded" ? '<div class="muted">Resolve the error and retry the same staged version; matching uploaded objects are reused.</div>' : ""}
+        <div class="muted">Last update: ${esc(operation.finished_at || operation.progress_at || operation.started_at || "unknown")}</div>
+      </div></details>`;
+  }
+  function renderStagingLane(active, collapsed) {
+    return `<div class="lane"><h3>Staging <span class="muted">· ${active.length ? "running separately" : "idle"}</span></h3>${
+      active.map((task) => renderStagingCard(task, !collapsed.has(task.operation_id))).join("")
+    }</div>`;
+  }
+  const api = { finishedLabel, jobTitle, matchingJobsForRegion, queueSummary, renderAreaTitles, renderProgress, renderQueueCard, renderStagingCard, renderStagingLane };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipelineProgress = api;
 })(globalThis);
