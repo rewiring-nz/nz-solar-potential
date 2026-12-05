@@ -43,7 +43,8 @@ SURVEY_EDGE = os.environ.get("SOLAR_LINE_READER_SURVEY_EDGE", "0") == "1"
 # shift, which is empty for a region read before it was built. On: the lean
 # of the roof's own point faces in the photo (register_imagery.read_shifts,
 # with the measurement and the reason), the drawing shift where a roof has
-# no point faces or where the returns do not back the lean (lean_holds).
+# no point faces or where the returns do not back the lean (lean_holds:
+# the roof is then read both ways, twice the reading time).
 READ_LEAN = os.environ.get("SOLAR_READ_LEAN", "0") == "1"
 _W = {}
 
@@ -70,21 +71,60 @@ def returns_inside(edge, pts):
     return int(shapely.contains_xy(edge, pts[:, 0], pts[:, 1]).sum())
 
 
-def lean_holds(edge, pts_lean, pts_before):
-    """True when the edge read with the roof's lean holds at least as many of
-    the roof's returns as it would with the shift used before.
+PLANE_SHARE_SLACK = 0.02
 
-    THE RULE. The lean is kept only where it lays the returns inside the
-    edge the reader found in the photo. THE MEASUREMENT (Cashmere, 5 Dec):
-    on the four roofs reported for one row of panels where two fit, the lean
-    put 1.3 to 2.1% more returns inside the edge; on #2006321, where the
-    lean (0.67 m, sharpness 2.0) was wrong, 3.2% fewer, and its faces then
-    hung 0.6 m over the south wall, which the fitter kept clear as an edge
-    drop (58 panels to 28). The same edge counted at both positions agrees
-    in sign with two separate readings on all 10 roofs checked. THE REASON.
-    A lean measured from weak photo edges can be wrong, and the returns are
-    the only check on it that does not come from the photo."""
-    return returns_inside(edge, pts_lean) >= returns_inside(edge, pts_before)
+
+def plane_share(faces, pts):
+    """Share of the faces' area whose returns lie on one plane, by the
+    build's own test (roof_partition: a robust plane, then the dominant
+    plane where that holds under SELECTED_MIN_PLANE_INLIER)."""
+    from src import roof_partition as rp
+    tot = good = 0.0
+    for p in faces:
+        if p.is_empty or p.geom_type != "Polygon" or p.area < 1:
+            continue
+        tot += p.area
+        sub = rp._points_in(p, pts)
+        if len(sub) < rp.MIN_POINTS_PER_FACE:
+            continue
+        pl = rp._fit_plane_robust(sub)
+        if pl is None:
+            continue
+        fr = rp._inlier_fraction(sub, pl)
+        if fr < rp.SELECTED_MIN_PLANE_INLIER:
+            pl = rp._dominant_plane(sub) or pl
+            fr = rp._inlier_fraction(sub, pl)
+        good += p.area * fr
+    return good / tot if tot else 0.0
+
+
+def lean_holds(lean_read, before_read):
+    """True when the returns back the roof read with its lean at least as
+    well as the same roof read with the shift used before. Each argument is
+    (edge, faces, returns as laid for that reading).
+
+    THE RULE. The lean is kept only where its reading holds at least as many
+    returns inside its edge, and its faces lie on planes over no less of
+    their area (PLANE_SHARE_SLACK). THE MEASUREMENT (Cashmere, 5 Dec, 3,234
+    roofs read both ways). Returns inside the edge: on the four roofs
+    reported for one row of panels where two fit the lean held 1.3 to 2.1%
+    more; on #2006321, where the lean (0.67 m, sharpness 2.0) was wrong,
+    fewer, and its faces hung 0.6 m over the south wall (58 panels to 28);
+    839 roofs fail this test. Planes: #2101366 passed the first test by 8
+    returns of 245 with a lean 0.57 m off, its faces fell from 65% on plane
+    to 44% and the build left both north faces bare; 211 of the 2,395 roofs
+    that pass the first test fail this one. The lean's own faces laid at
+    both positions do not stand in for the second reading: they showed 129
+    of the 339 roofs whose planes got worse. THE REASON. A lean measured
+    from weak photo edges can be wrong, and the returns are the only check
+    on it that does not come from the photo."""
+    (e1, f1, p1), (e0, f0, p0) = lean_read, before_read
+    if e1 is None:
+        return False
+    if e0 is None:
+        return True
+    return (returns_inside(e1, p1) >= returns_inside(e0, p0)
+            and plane_share(f1, p1) >= plane_share(f0, p0) - PLANE_SHARE_SLACK)
 
 
 def _read(geom, P, sx, sy):
@@ -138,12 +178,14 @@ def _one(job):
         sx, sy = (lean or [dx, dy])[:2]
         faces, lines, note, edge = _read(geom, P, sx, sy)
         used = "lean" if lean else "drawing"
-        if lean and (sx, sy) != (dx, dy) and (
-                edge is None or not lean_holds(edge, P + np.array([sx, sy, 0.0]), P + np.array([dx, dy, 0.0]))):
-            # the returns do not back the lean: read as before the switch
-            sx, sy = dx, dy
-            faces, lines, note, edge = _read(geom, P, sx, sy)
-            used = "drawing, lean set aside"
+        if lean and (sx, sy) != (dx, dy):
+            # read both ways; the lean stays only where the returns back it
+            before = _read(geom, P, dx, dy)
+            if not lean_holds((edge, faces, P + np.array([sx, sy, 0.0])),
+                              (before[3], before[0], P + np.array([dx, dy, 0.0]))):
+                sx, sy = dx, dy
+                faces, lines, note, edge = before
+                used = "drawing, lean set aside"
         if not faces:
             return bid, 0
         ring = lambda q: [[round(x - sx, 2), round(y - sy, 2)] for x, y in q.exterior.coords]

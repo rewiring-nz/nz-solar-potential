@@ -25,9 +25,27 @@ def _roof_points():
 
 def test_the_lean_holds_when_it_lays_more_returns_inside_the_edge():
     P = _roof_points()
-    edge = box(0.5, 0.5, 10.5, 8.5)          # the roof as the photo shows it: 0.5 m up and right
-    assert L.lean_holds(edge, P + [0.5, 0.5, 0], P)
-    assert not L.lean_holds(box(0, 0, 10, 8), P + [0.5, 0.5, 0], P)
+    shown = box(0.5, 0.5, 10.5, 8.5)         # the roof as the photo shows it: 0.5 m up and right
+    here = box(0, 0, 10, 8)
+    assert L.lean_holds((shown, [shown], P + [0.5, 0.5, 0]), (shown, [shown], P))
+    assert not L.lean_holds((here, [here], P + [0.5, 0.5, 0]), (here, [here], P))
+
+
+def test_the_lean_is_set_aside_when_its_faces_lie_on_planes_less_well():
+    P = _roof_points()
+    P[:, 2] = 5.0 - 0.5 * np.abs(P[:, 0] - 5.0)          # a gable, ridge at x = 5
+    halves = [box(0, 0, 5, 8), box(5, 0, 10, 8)]
+    wide = box(0, 0, 11.5, 8)
+    # read with a lean of 1.5 m the ridge line is still drawn at x = 5, so
+    # one face runs over the ridge of the moved returns; every return is
+    # inside the edge both ways, and only the planes tell them apart
+    crossed = [box(0, 0, 5, 8), box(5, 0, 11.5, 8)]
+    moved = P + [1.5, 0, 0]
+    assert L.returns_inside(wide, moved) == L.returns_inside(box(0, 0, 10, 8), P)
+    assert L.plane_share(halves, P) > 0.95
+    assert L.plane_share(crossed, moved) < L.plane_share(halves, P) - L.PLANE_SHARE_SLACK
+    assert not L.lean_holds((wide, crossed, moved), (box(0, 0, 10, 8), halves, P))
+    assert L.lean_holds((box(0, 0, 10, 8), halves, P), (wide, crossed, moved))
 
 
 class _Cloud:
@@ -60,7 +78,7 @@ def _run(photo_roof, lean):
 
 def test_a_lean_the_returns_back_is_kept_and_the_faces_moved_back_by_it():
     calls, doc = _run(box(0.5, 0.5, 10.5, 8.5), [0.5, 0.5])
-    assert calls == [(0.5, 0.5)]
+    assert calls == [(0.5, 0.5), (0.0, 0.0)]            # read both ways
     assert doc["shift"] == [-0.5, -0.5] and doc["read_with"] == "lean"
     assert min(x for x, _ in doc["outline"]) == 0.0      # back on the returns
 
