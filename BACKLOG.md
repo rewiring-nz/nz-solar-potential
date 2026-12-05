@@ -684,11 +684,20 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     terrible", "both are bad", "both not good" on three. The agent's
     calls agreed on 4 to 8 of 19 an aspect, so its eye decides nothing
     here. 9 to 5 on 20 roofs is a lead, not a verdict to ship on.
-  - *Next (building, 5 Dec 09:39Z).* The candidate rebuilt with the
-    drawing fix as `cash_hybrid3` (`~/hy4.sh`, log `~/hy4.log`; same
-    readings, `~/student_faces_hybrid2`), so the stages that sample the
-    photo and the emitted shift are right; then a fresh blind set of 30
-    homes drawn the same way.
+  - *Rebuilt with the drawing fix (`cash_hybrid3`, 5 Dec 11:17Z).* Same
+    readings (`~/student_faces_hybrid2`), commit d6804928. Panel counts
+    equal `cash_hybrid2` on every one of the 3,632 roofs (117,799 panels,
+    739 roofs under 0.9 confidence, 315 lost 5 or more against v99, 682
+    gained 5 or more): the fix moves where a roof is drawn, not what is
+    built. The second review's pictures therefore showed this build.
+  - *Third blind set, awaiting the owner (6 Dec).* 30 homes (60 to 350 m2
+    of faces in both versions, seed 613, none held back, none from the
+    first two sets): 10 that lost 5 or more panels, 10 that gained 5 or
+    more, 10 that moved less. Drawn on the map's tiles, each version by
+    its own drawing shift. Page
+    https://claude.ai/artifact/S3nhdZRg7cTdfeErEZieUV; the agent's calls
+    (v99 7, candidate 5, same 18) and the answer key are in
+    `data/blind_check/` on the Mac (`cash_lean3_6dec`).
   - *Fixed.* `tools/cases_sheet.py snap --layouts` read `image_shift.json`
     only, so the case sheets of the candidate sent on 5 Dec were drawn
     without the reading's slide. It now takes `drawing_shifts` of the kept
