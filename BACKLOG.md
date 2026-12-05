@@ -526,7 +526,7 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 ## Roof lines
 
 - **One row of panels where two fit: the reader was reading without each
-  roof's photo shift (5 Dec 2026, open: candidate build running).** Reported
+  roof's photo shift (5 Dec 2026, open: the fix helps the reported roofs and drops faces on others; not shipped).** Reported
   on four Cashmere roofs (cases #2029283 9 Karitane Drive, #2085445 58
   Rossmore Terrace, #5139741 49 Holliss Avenue, #2132247 37 Holliss Avenue).
   - *Cause.* The reader traces on the map's photo with the returns laid over
@@ -559,6 +559,33 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     (Cashmere in about 30 s), and the fixed `tools/vm_idle_stop.sh` is the
     VM's `startup-script` metadata and installed on the running VM: the next
     check logged `busy=16`.
+  - *Candidate built (`cash_readlean`), not good enough to review.* Against
+    v99 over Cashmere's 3,632 buildings: panels 112,931 to 118,250, roofs
+    with more panels 1,570, with fewer 1,117 (437 lost 5 or more, 10 lost
+    all, mostly small roofs under trees), unchanged 945; roofs under 0.9
+    confidence 1,045 to 680. The four reported roofs in the region build:
+    57 to 74, 29 to 40, 24 to 32, 16 to 19. Losses do not follow the shift:
+    about a third of roofs lose panels in every band of sharpness and of
+    shift size. Six of the biggest losers re-read without the switch and
+    built alone, panels with the switch against without: #2132565 41 / 69,
+    #2104218 45 / 71, #2006321 and #1976302 also fewer, #2146764 and
+    #2147240 not explained by the switch alone. On #2132565 and #2104218,
+    both roofs of several flat-pitched slabs at different heights, the
+    reading with the switch has one face fewer (a whole slab unread) and
+    its lines sit over a metre off the photo: one shift a building, the
+    lean at the mean line height, does not fit slabs at different heights.
+    Renders read by the agent only.
+  - *VM state.* `data/regions` and `data/out` for Cashmere are back at
+    `pub_v99_cashmere`. `data/student_faces` held the switch-on readings
+    after the candidate run; they are kept in `~/student_faces_readlean`
+    and Cashmere is being read again without the switch
+    (`~/reread_off.sh`, log `~/reread_off.log`), because a later Cashmere
+    build would otherwise take the switch-on readings unasked.
+    `reader_build.sh` overwrites the readings in place and
+    `keep_regions.sh` does not keep them: a test read needs its own copy.
+  - *Next.* Three losers first (#2132565, #2104218, #2006321): why a slab
+    goes unread with the shift, and whether the shift should be per face
+    height or the read should fall back to no shift when it loses a face.
   - *Open.* 37 Holliss Avenue's north face; the share of Cashmere roofs
     carrying the placement warning (36% in v98) before and after; the same
     read for Hillcrest, Somerfield and Island Bay; Wanaka and Hawea, where
