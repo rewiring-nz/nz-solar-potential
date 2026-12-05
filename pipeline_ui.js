@@ -1,6 +1,6 @@
 // Build data panel (build-maps.html). Talks to tools/pipeline_web.py on
 // loopback. The per-launch token arrives in the URL fragment, is kept in
-// sessionStorage and removed from the address bar.
+// localStorage for this browser origin and removed from the address bar.
 //
 // One area tree (council > town > locality, plus grid cells while a gridded
 // build is open) whose rows update in place; a selection bar acts on the
@@ -21,16 +21,27 @@
     published: { label: "Published", start: "Build, gate and publish" },
   };
 
-  const tokenMatch = location.hash.match(/token=([A-Za-z0-9_-]+)/);
-  if (tokenMatch) {
-    sessionStorage.setItem("pipelineToken", tokenMatch[1]);
-    history.replaceState(null, "", location.pathname + location.search);
+  let storageError = false;
+  function stored(key) {
+    try { return localStorage.getItem(key); }
+    catch (error) { storageError = true; console.error("Browser storage unavailable:", error); return null; }
   }
-  const token = sessionStorage.getItem("pipelineToken") || "";
-  // Opening a new link in the same tab changes only the fragment, which does not reload the page.
+  function store(key, value) {
+    try { localStorage.setItem(key, value); }
+    catch (error) { storageError = true; console.error("Browser storage unavailable:", error); }
+  }
+  try { MapNavigation.capturePipelineToken(location, { setItem: (key, value) => localStorage.setItem(key, value) }, history); }
+  catch (error) { storageError = true; console.error("Could not save the local Build data session:", error); }
+  let token = stored("pipelineToken") || "";
+  let authVersion = 0;
+  let pollingStarted = false;
   window.addEventListener("hashchange", () => {
-    if (/token=[A-Za-z0-9_-]+/.test(location.hash)) location.reload();
-    else showView();
+    if (/^#token=[A-Za-z0-9_-]+$/.test(location.hash)) {
+      try { MapNavigation.capturePipelineToken(location, { setItem: (key, value) => localStorage.setItem(key, value) }, history); }
+      catch (error) { storageError = true; console.error("Could not save the local Build data session:", error); }
+      reconnect(stored("pipelineToken") || "");
+    }
+    showView();
   });
 
   const $ = (id) => document.getElementById(id);
@@ -51,7 +62,7 @@
 
   let writable = false;
   let maxRegions = 25;
-  let target = TARGETS[localStorage.getItem("pipelineTarget")] ? localStorage.getItem("pipelineTarget") : "local";
+  let target = TARGETS[stored("pipelineTarget")] ? stored("pipelineTarget") : "local";
   let catalog = null;           // national catalogue, or null when not built yet
   let status = { regions: {}, grids: {}, calibration: null };
   let statusSignature = "";
@@ -71,12 +82,15 @@
   let recentQueueJobs = [];
   let stream = null;
   let shownJob = null;
+  let jobRequest = 0;
   let queueLoading = false;
   let queueInitialized = false;
   let queueUpdatedAt = null;
 
   async function api(path, opts = {}) {
-    const headers = { "X-Pipeline-Token": token };
+    if (opts.method === "POST" && !writable) throw new Error("Not connected; the request was not sent.");
+    const requestToken = token;
+    const headers = { "X-Pipeline-Token": requestToken };
     if (opts.body !== undefined) headers["Content-Type"] = "application/json";
     const res = await fetch("/api/" + path, {
       method: opts.method || "GET", headers,
@@ -87,6 +101,10 @@
     if (!res.ok) {
       const err = new Error((data && data.error) || res.status + " " + res.statusText);
       err.status = res.status;
+      if (res.status === 403 && requestToken === token &&
+          data && data.error && data.error.startsWith("missing or wrong token")) {
+        invalidateAuth();
+      }
       throw err;
     }
     return data;
@@ -354,7 +372,7 @@
   function setTarget(name) {
     const changed = name !== target;
     target = name;
-    localStorage.setItem("pipelineTarget", name);
+    store("pipelineTarget", name);
     document.querySelectorAll("#targets button").forEach((b) => b.classList.toggle("active", b.dataset.target === name));
     Object.keys(TARGETS).forEach((t) => document.body.classList.toggle("target-" + t, t === name));
     if (changed) {
@@ -736,12 +754,16 @@
 
   // ---- tree data -------------------------------------------------------
   async function loadCatalog() {
+    const version = authVersion;
     try {
-      catalog = await api("catalog");
+      const next = await api("catalog");
+      if (version !== authVersion) return;
+      catalog = next;
       $("catalog-meta").textContent = `${fmtInt(catalog.regions.length)} localities`;
       $("catalog-meta").title = "National catalogue built " + fmtDate(catalog.built_at) + " UTC";
       if ($("banner").dataset.catalog) { banner(""); delete $("banner").dataset.catalog; }
     } catch (e) {
+      if (version !== authVersion || e.status === 403) return;
       catalog = null;
       $("catalog-meta").textContent = "";
       if (e.status === 404) {
@@ -755,8 +777,10 @@
 
   async function loadStatus() {
     if (!writable) return;
+    const version = authVersion;
     let next;
     try { next = await api("catalog/status"); } catch (e) { return; }
+    if (version !== authVersion) return;
     const signature = JSON.stringify(next);
     if (signature === statusSignature) return;
     statusSignature = signature;
@@ -1043,8 +1067,8 @@
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { query = $("q").value.trim(); render(); }, 150);
   });
-  $("sort").value = localStorage.getItem("pipelineSort") || "geo";
-  $("sort").addEventListener("change", () => { localStorage.setItem("pipelineSort", $("sort").value); render(); });
+  $("sort").value = stored("pipelineSort") || "geo";
+  $("sort").addEventListener("change", () => { store("pipelineSort", $("sort").value); render(); });
   $("collapse-all").addEventListener("click", () => { expanded.clear(); openDetail.clear(); render(); });
   $("select-matching").addEventListener("click", () => {
     const leaves = [...tree.leaves.values()].filter((l) => !(l.children && l.children.length) && visible(l))
@@ -1305,6 +1329,8 @@
   }
 
   async function estimateBuild() {
+    if (!writable) return;
+    build.sessionChanged = false;
     const revision = ++buildRevision;
     const current = () => revision === buildRevision && build;
     $("start-btn").disabled = true;
@@ -1456,7 +1482,7 @@
       (errors.length || blocked ? "Blocked" : "No startable jobs");
     $("start-btn").textContent = TARGETS[target].start;
     const yes = $("cost-yes");
-    const update = () => { $("start-btn").disabled = !jobs ||
+    const update = () => { $("start-btn").disabled = !writable || !build || build.sessionChanged || !jobs ||
       (target !== "local" && (!yes || yes.value.trim().toLowerCase() !== "yes")); };
     if (yes) yes.addEventListener("input", update);
     update();
@@ -1470,7 +1496,8 @@
   }
 
   async function queueBuild() {
-    if (!build || !build.estimates || build.queueing) return;
+    if (!writable || !build || build.sessionChanged || !build.estimates || build.queueing) return;
+    const queueAuthVersion = authVersion;
     const ok = build.estimates.filter((e) => !(e.blockers || []).length);
     const accepted = (($("cost-yes") || {}).value || "").trim().toLowerCase() === "yes";
     if (!ok.length || (target !== "local" && !accepted)) return;
@@ -1501,6 +1528,7 @@
     }
     for (const [index, est] of (target === "developer" && candidateEligible ? [] : ok.entries())) {
       try {
+        if (queueAuthVersion !== authVersion) throw new Error("Session changed; review and estimate again before building.");
         const res = await api("jobs", { method: "POST", body: {
           estimate_id: est.estimate_id,
           include_imagery: est.options.include_imagery,
@@ -1525,7 +1553,7 @@
         build.estimates = failed;
       }
       $("estimate").insertAdjacentHTML("beforeend", errors.map((e) => `<p class="block">${esc(e)}</p>`).join(""));
-      $("start-btn").disabled = false;
+      $("start-btn").disabled = !!(build && build.sessionChanged);
     } else {
       closeBuild();
     }
@@ -1672,6 +1700,7 @@
   });
 
   async function showJob(jobId) {
+    const request = ++jobRequest;
     $("stage-jobs").open = true;
     $("stage-jobs").scrollIntoView({ behavior: "smooth", block: "nearest" });
     shownJob = jobId;
@@ -1679,10 +1708,10 @@
     $("job-detail").innerHTML = `<div id="job-updates" class="warn" role="status"></div><div id="job-summary"></div><div id="log"></div>`;
     let job;
     try { job = await api("jobs/" + encodeURIComponent(jobId)); } catch (e) {
-      if (shownJob === jobId) $("job-summary").innerHTML = `<p class="block">${esc(e.message)}</p>`;
+      if (shownJob === jobId && request === jobRequest) $("job-summary").innerHTML = `<p class="block">${esc(e.message)}</p>`;
       return;
     }
-    if (shownJob !== jobId) return;
+    if (shownJob !== jobId || request !== jobRequest) return;
     renderJob(job);
     const log = $("log");
     let lines = [];
@@ -1774,24 +1803,68 @@
   }
 
   // ---- start-up --------------------------------------------------------
-  async function init() {
+  function interruptBuild() {
+    if (!build) return;
+    buildRevision++;
+    build.autoQueue = false;
+    build.sessionChanged = true;
+    $("start-btn").disabled = true;
+    $("imagery-preview-refresh").disabled = true;
+    $("build-foot-note").textContent = "Session changed. Close and reopen Build to estimate again.";
+  }
+
+  function invalidateAuth() {
+    authVersion++;
+    writable = false;
+    jobRequest++;
+    if (stream) { stream.close(); stream = null; }
+    interruptBuild();
+    banner("This session's token is out of date. Open the new link printed by <code>python3 tools/pipeline_web.py</code>.");
+    $("server-info").textContent = "Not connected";
+    render();
+  }
+
+  window.addEventListener("storage", (event) => {
+    if (event.key !== "pipelineToken" && event.key !== null) return;
+    reconnect(stored("pipelineToken") || "");
+  });
+
+  function reconnect(next) {
+    if (next === token && !storageError) return;
+    token = next;
+    authVersion++;
+    writable = false;
+    jobRequest++;
+    if (stream) { stream.close(); stream = null; }
+    interruptBuild();
+    render();
+    init(authVersion);
+  }
+
+  async function init(version = authVersion) {
     try {
       const health = await fetch("/api/health").then((r) => r.json());
+      if (version !== authVersion) return;
       maxRegions = health.max_regions || maxRegions;
-      if (!token) {
+      if (storageError) {
+        banner("Browser storage is unavailable. Allow storage for this local site and reopen the server's link.");
+      } else if (!token) {
         banner("Read-only: open the link printed by <code>python3 tools/pipeline_web.py</code> to list areas and start builds.");
       } else {
         await api("jobs");  // verifies the token
+        if (version !== authVersion) return;
         writable = true;
         if (!health.linz_key) banner("No LINZ API key found (environment, .env or Secret Manager): estimates for new areas will fail.");
         else if (Object.keys(health.workspace_lock_errors || {}).length) banner(
           "A build lock could not be verified safely. Inspect the running processes and lock owner before restarting this area.");
         else if (health.workspace_lock) banner("Another build owns a lock in this checkout; conflicting area builds wait until it ends.");
+        else banner("");
       }
       const lanes = health.active_jobs || {};
       $("server-info").textContent = `Local server · code ${health.git || "?"}` +
         (lanes.local ? " · local job running" : "") + (lanes.cloud ? " · cloud job running" : "");
     } catch (e) {
+      if (version !== authVersion) return;
       banner(e.status === 403
         ? "This link's token is out of date (the server was restarted). Open the new link it printed."
         : "Read-only: the panel server is not running. Start it with <code>python3 tools/pipeline_web.py</code>.");
@@ -1801,14 +1874,20 @@
     showView();
     if (writable) {
       await loadStatus();
+      if (version !== authVersion || !writable) return;
       await loadCatalog();
+      if (version !== authVersion || !writable) return;
       loadGeometry();
       loadStagingTasks();
-      setInterval(loadStagingTasks, QUEUE_POLL_MS);
       loadJobs();
       loadQueue();
-      setInterval(() => { loadQueue(); loadStatus(); }, QUEUE_POLL_MS);
-      setInterval(() => { loadVm(false); loadRemote(false); }, VM_POLL_MS);
+      if (shownJob) showJob(shownJob);
+      if (!pollingStarted) {
+        pollingStarted = true;
+        setInterval(loadStagingTasks, QUEUE_POLL_MS);
+        setInterval(() => { if (writable) { loadQueue(); loadStatus(); } }, QUEUE_POLL_MS);
+        setInterval(() => { loadVm(false); loadRemote(false); }, VM_POLL_MS);
+      }
     } else {
       render();
     }

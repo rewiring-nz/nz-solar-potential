@@ -40,11 +40,21 @@ environment and LINZ API key. The Developer and Published targets also need
 The wrapper uses the project's `.venv`; `.venv/bin/python tools/pipeline_web.py`
 accepts the same options. The local server prints links to both pages and opens
 the rooftop map by default. Follow its **Map Builder** link in the same tab to
-open Build data with the server's token. The token is removed from the address
-bar and kept in that tab's session storage. To open Build data in a separate
-tab, use the token-bearing link printed by the server. Anyone with either
-printed link can start builds, including chargeable cloud builds after the
-panel's approval; keep the links private.
+open Build data with the server's token. Opening either printed link saves the
+token in browser local storage and removes it from the address bar. Other tabs
+in the same browser profile and exact origin (host and port) can then open
+Build data without the link. A different profile, private session, host or
+port needs its own link. Local storage retains the token until it is replaced
+or cleared; the server rejects it after a restart. Starting the wrapper again
+opens a new link and replaces it; with `--no-open-browser`, open the new printed
+link yourself. Open Build data tabs reconnect when the token changes. Selections
+stay in place, but an open build plan must be estimated again; it is not
+automatically submitted.
+
+Anyone with either printed link, access to that browser storage or scripts
+running on the local server's origin can use the panel, including starting
+chargeable cloud builds after the panel's approval. Keep the links private and
+use a trusted browser profile.
 
 The rooftop map reads combined local outputs, not the published data. The
 launcher warns if its combined building, cell or layout tiles or heatmap
@@ -770,7 +780,10 @@ timing is stored in
 - The panel listens on `127.0.0.1` only and answers only a localhost
   `Host` header. It never serves dotfiles such as `.env`.
 - Every API call needs the per-launch token in the printed link. Anyone
-  with that link can start builds on this computer, so do not share it.
+  with that link or access to the browser's local-origin storage can start
+  builds on this computer, so do not share it. The token remains readable by
+  scripts on that origin until replaced or storage is cleared, though it
+  stops working when the server restarts.
 - Build requests must come from the panel's own page as JSON.
 - The LINZ key stays on the server. Locality requests go through it, and
   errors name only the failure type.
@@ -785,6 +798,7 @@ The panel is not a hosted service; it runs on your computer with your
 | Symptom | Fix |
 | --- | --- |
 | "Read-only: the panel server is not running" | Start `tools/pipeline_web.py` and open the link it prints. |
+| "Browser storage is unavailable" | Allow browser storage for the local server's origin and reopen its printed link. |
 | "Cannot listen on 127.0.0.1:8766 (Address already in use)" | If the message names an earlier pipeline panel, run the `kill <pid>` it prints ([Start it](#start-it)). If another program holds the port, start the panel with `--port N` or `--port 0`. |
 | "This link's token is out of date" | The panel was restarted; open the new link. |
 | "No LINZ API key found" | Set `LINZ_API_KEY` as in [local setup](local-setup.md). |

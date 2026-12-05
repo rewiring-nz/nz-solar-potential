@@ -3,11 +3,15 @@
   const loopback = hostname => ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
 
   function capturePipelineToken(location, storage, history) {
-    if (!loopback(location.hostname) || location.pathname !== "/rooftop-solar.html") return false;
+    if (!loopback(location.hostname) ||
+        !["/rooftop-solar.html", "/build-maps.html"].includes(location.pathname)) return false;
     const match = /^#token=([A-Za-z0-9_-]+)$/.exec(location.hash);
     if (!match) return false;
-    storage.setItem("pipelineToken", match[1]);
-    history.replaceState(null, "", location.pathname + location.search);
+    try {
+      storage.setItem("pipelineToken", match[1]);
+    } finally {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
     return true;
   }
 

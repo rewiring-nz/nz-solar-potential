@@ -86,9 +86,10 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
 - `solar-map.sh` wraps `tools/pipeline_web.py`: opens the local rooftop map
   by default (`--rooftop`), Build data with `--build-map`, or the live site
   without a server with `--published`. The local server prints both
-  token-bearing links; rooftop-first navigation stores the token in the tab's
-  session storage for Build data. It warns when combined map tiles or heatmap
-  metadata are missing.
+  token-bearing links; either root page stores the token in browser local
+  storage for tabs on the same origin. Scripts on that origin can read it.
+  A restart invalidates the old token; opening the new link updates open tabs.
+  It warns when combined map tiles or heatmap metadata are missing.
   The local web panel (#12) has a Local / Developer /
   Published target toggle: choose LINZ localities, estimate (cloud targets add
   an NZD cost, not a spending cap), typed `yes`, queued builds in a local lane

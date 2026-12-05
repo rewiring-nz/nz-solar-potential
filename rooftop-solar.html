@@ -6,8 +6,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script src="map_navigation.js"></script>
 <script>
-  MapNavigation.capturePipelineToken(location, sessionStorage, history);
-  window.addEventListener("hashchange", () => MapNavigation.capturePipelineToken(location, sessionStorage, history));
+  function captureLocalToken() {
+    try { MapNavigation.capturePipelineToken(location, { setItem: (key, value) => localStorage.setItem(key, value) }, history); }
+    catch (error) { console.error("Could not save the local Build data session:", error); }
+  }
+  captureLocalToken();
+  window.addEventListener("hashchange", captureLocalToken);
 </script>
 <script src="https://unpkg.com/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
 <script src="map_layers.js"></script>

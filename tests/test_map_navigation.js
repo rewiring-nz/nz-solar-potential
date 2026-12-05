@@ -10,6 +10,10 @@ const fakeLocation = { hostname: "127.0.0.1", pathname: "/rooftop-solar.html",
 assert(N.capturePipelineToken(fakeLocation, storage, fakeHistory), "local token not captured");
 assert(stored.pipelineToken === "test-token_abc" && replaced === "/rooftop-solar.html?mapbbox=1,2,3,4",
   "token not stored or fragment not removed");
+assert(N.capturePipelineToken({ ...fakeLocation, pathname: "/build-maps.html", hash: "#token=new-token" },
+  storage, fakeHistory), "Build data token not captured");
+assert(stored.pipelineToken === "new-token" && replaced === "/build-maps.html?mapbbox=1,2,3,4",
+  "new server token did not replace the shared session");
 for (const other of [
   { ...fakeLocation, hostname: "example.org" },
   { ...fakeLocation, pathname: "/local-releases/x/rooftop-solar.html" },
@@ -20,6 +24,14 @@ for (const other of [
   replaced = null;
   assert(!N.capturePipelineToken(other, storage, fakeHistory), "unexpected token captured");
   assert(stored.pipelineToken === "unchanged" && replaced === null, "unrelated page or fragment modified");
+}
+replaced = null;
+try {
+  N.capturePipelineToken(fakeLocation, { setItem() { throw new Error("blocked"); } }, fakeHistory);
+  throw new Error("storage failure not surfaced");
+} catch (error) {
+  assert(error.message === "blocked", "unexpected storage error");
+  assert(replaced === "/rooftop-solar.html?mapbbox=1,2,3,4", "token left in address after storage failure");
 }
 const map = {
   getBounds: () => ({ getWest: () => 172.68, getSouth: () => -43.52,
