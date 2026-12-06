@@ -200,12 +200,19 @@ class Artifacts:
             record.update(status="failed", error=f"Unexpected operation error ({type(exc).__name__})")
         finally:
             record["finished_at"] = now()
+            # The finished record and the cleared busy flag change together:
+            # a client that reads "failed"/"succeeded" from the record file and
+            # at once stages, summarises or starts again must not be refused as
+            # "already being staged". Readers of `current` take this lock, so
+            # once the file shows the outcome they wait until it is cleared.
             try:
-                write_json_atomic(self.operations / f"{record['operation_id']}.json", record)
-            finally:
                 with self.lock:
-                    self.busy = False
-                    self.current = None
+                    try:
+                        write_json_atomic(self.operations / f"{record['operation_id']}.json", record)
+                    finally:
+                        self.busy = False
+                        self.current = None
+            finally:
                 # Staged and live state feed the tree and map colours.
                 from tools.pipeline_webui import region_status
                 region_status.invalidate()
