@@ -554,6 +554,51 @@ def test_developer_records_verified_source_snapshot_without_vm_calls():
         assert RSC.load(m.data) == previous
 
 
+def test_developer_staging_jobs_capture_candidate_and_require_verified_result():
+    from tools import developer_staging as ds
+    from tools.pipeline_webui import region_status, remote_source_catalog as transfer
+
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _cloud_manager(Path(tmp))
+        candidate, staging_id, digest = "a" * 32, "b" * 32, "c" * 64
+        snapshot = {"version": 1, "candidate_id": candidate, "bucket": "gs://test",
+                    "destination": "gs://test/submissions/<staging-id>/",
+                    "staging": [{"region_id": "a", "staging_id": staging_id,
+                                 "manifest_sha256": digest, "bytes": 20, "artifact_count": 1}]}
+        lines = [f"CANDIDATE_ID={candidate}"] + transfer.encode(snapshot, ds.CHUNK, ds.END)
+        script = "; ".join(f"print({('[QS-06] ' + line)!r})" for line in lines)
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [py, "-c", script]
+        built = _wait(m, m.start(_cloud_estimate("developer", "a")))
+        assert built["developer_staging_snapshot"] == snapshot
+        selected = m.developer_staging_summary(["a"])
+        assert selected["summary"]["candidate_id"] == candidate
+        result = {"submissions": [{"region_id": "a", "staging_id": staging_id,
+                                   "source_manifest_sha256": digest, "status": "complete"}]}
+        result_lines = transfer.encode(result, ds.RESULT_CHUNK, ds.RESULT_END)
+        script = "; ".join(f"print({('[QS-06] ' + line)!r})" for line in result_lines)
+        staged = _wait(m, m.start_developer_staging(selected["summary"], {"cost_nzd": "5"}))
+        assert staged["status"] == "succeeded" and staged["staging_result"] == result
+        handoff = json.loads((m._job_dir(staged["job_id"]) / "developer-upload.json").read_text())
+        assert handoff == {"upload_confirmed": True, "summary": selected["summary"]}
+        assert all(item.get("job_id") != staged["job_id"]
+                   for item in region_status.attempts(m.data, runs={}, jobs=m.list()).get("a", []))
+        script = "print('missing upload result')"
+        failed = _wait(m, m.start_developer_staging(selected["summary"], {"cost_nzd": "5"}))
+        assert failed["status"] == "failed"
+        assert "verified submissions" in failed["error"]
+        wrong = {"submissions": [{**result["submissions"][0], "staging_id": "d" * 32}]}
+        script = "; ".join(f"print({line!r})" for line in
+                           transfer.encode(wrong, ds.RESULT_CHUNK, ds.RESULT_END))
+        failed = _wait(m, m.start_developer_staging(selected["summary"], {"cost_nzd": "5"}))
+        assert failed["status"] == "failed" and "different submissions" in failed["error"]
+        script = "; ".join(f"print({line!r})" for line in
+                           [f"CANDIDATE_ID={'d' * 32}"] + transfer.encode(snapshot, ds.CHUNK, ds.END))
+        mismatch = _wait(m, m.start(_cloud_estimate("developer", "a")))
+        assert mismatch["status"] == "succeeded"
+        assert "developer_staging_snapshot" not in mismatch
+        assert "staging snapshot" in mismatch["developer_staging_warning"]
+
+
 def test_developer_cloud_job_persists_approved_plan_for_transfer():
     from src.raster_source_selection import survey_requests
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -771,6 +816,7 @@ if __name__ == "__main__":
                  test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner,
                  test_cloud_lane_runs_beside_local_and_records_outputs,
                  test_developer_records_verified_source_snapshot_without_vm_calls,
+                 test_developer_staging_jobs_capture_candidate_and_require_verified_result,
                  test_developer_cloud_job_persists_approved_plan_for_transfer,
                  test_developer_selection_runs_once_and_records_candidate_preview,
                  test_developer_job_passes_pinned_sources_to_launcher,

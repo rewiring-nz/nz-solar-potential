@@ -152,6 +152,8 @@ def attempts(data: Path = DATA, runs: dict | None = None, jobs: list | None = No
     by_run: dict[str, dict] = {}
     out: dict[str, list[dict]] = {}
     for job in jobs:
+        if job.get("operation") == "developer_staging":
+            continue
         options = {"job_id": job.get("job_id"), "target": job.get("target"),
                    "include_imagery": job.get("include_imagery"),
                    "paid_referee": job.get("paid_referee")}

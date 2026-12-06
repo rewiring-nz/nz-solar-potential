@@ -74,19 +74,26 @@ def validate(value: object) -> dict:
 
 
 def lines(catalog: dict) -> list[str]:
-    raw = json.dumps(snapshot(catalog), separators=(",", ":"), allow_nan=False).encode()
+    return encode(snapshot(catalog), CHUNK, END)
+
+
+def encode(value: dict, chunk_marker: str, end_marker: str) -> list[str]:
+    raw = json.dumps(value, separators=(",", ":"), allow_nan=False).encode()
     if len(raw) > MAX_JSON:
         raise ValueError("Developer source catalogue is too large")
     compressed = zlib.compress(raw)
     if len(compressed) > MAX_COMPRESSED:
         raise ValueError("Developer source catalogue is too large to transfer")
     encoded = base64.b64encode(compressed).decode("ascii")
-    return [CHUNK + encoded[i:i + 128] for i in range(0, len(encoded), 128)] + [
-        END + hashlib.sha256(raw).hexdigest()]
+    return [chunk_marker + encoded[i:i + 128] for i in range(0, len(encoded), 128)] + [
+        end_marker + hashlib.sha256(raw).hexdigest()]
 
 
 class Collector:
-    def __init__(self) -> None:
+    def __init__(self, chunk_marker: str = CHUNK, end_marker: str = END, validator=validate) -> None:
+        self.chunk_marker = chunk_marker
+        self.end_marker = end_marker
+        self.validator = validator
         self.chunks: list[str] = []
         self.length = 0
         self.digest: str | None = None
@@ -94,16 +101,16 @@ class Collector:
 
     def accept(self, line: str) -> None:
         text = re.sub(r"^\[QS-\d+\] ", "", line.strip())
-        if text.startswith(CHUNK):
-            chunk = text[len(CHUNK):]
+        if text.startswith(self.chunk_marker):
+            chunk = text[len(self.chunk_marker):]
             if (self.digest is not None or not re.fullmatch(r"[A-Za-z0-9+/=]{1,128}", chunk)
                     or self.length + len(chunk) > 4 * ((MAX_COMPRESSED + 2) // 3)):
                 self.error = "invalid or oversized Developer source catalogue"
                 return
             self.chunks.append(chunk)
             self.length += len(chunk)
-        elif text.startswith(END):
-            digest = text[len(END):]
+        elif text.startswith(self.end_marker):
+            digest = text[len(self.end_marker):]
             if self.digest is not None or not re.fullmatch(r"[a-f0-9]{64}", digest):
                 self.error = "invalid Developer source catalogue digest"
             else:
@@ -126,7 +133,7 @@ class Collector:
                 raise ValueError("invalid or oversized Developer source catalogue")
             if hashlib.sha256(raw).hexdigest() != self.digest:
                 raise ValueError("Developer source catalogue checksum differs")
-            return validate(json.loads(raw))
+            return self.validator(json.loads(raw))
         except (ValueError, zlib.error, UnicodeError) as exc:
             raise ValueError(f"Cannot decode Developer source catalogue: {exc}") from exc
 

@@ -73,7 +73,7 @@ if ! command -v gcloud >/dev/null 2>&1; then
   exit 1
 fi
 
-REGIONS=""; FETCH=0; PUBLISH=0; REVIEWED=""; KEEP=0; MODE=""; REF=main; PREVIEW_USER=""; REFEREE=""; INTERACTIVE=0; INCLUDE_IMAGERY=1; SURVEY_OVERRIDES_B64=""; DISABLE_POINTCLOUD=0; CANDIDATE_SELECTION_ID=""; DEVELOPER_HANDOFF=""; DEVELOPER_HANDOFF_SHA256=""
+REGIONS=""; FETCH=0; PUBLISH=0; REVIEWED=""; KEEP=0; MODE=""; REF=main; PREVIEW_USER=""; REFEREE=""; INTERACTIVE=0; INCLUDE_IMAGERY=1; SURVEY_OVERRIDES_B64=""; DISABLE_POINTCLOUD=0; CANDIDATE_SELECTION_ID=""; DEVELOPER_HANDOFF=""; DEVELOPER_HANDOFF_SHA256=""; DEVELOPER_UPLOAD=""; DEVELOPER_UPLOAD_SHA256=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --regions)      REGIONS="$2"; shift 2 ;;
@@ -93,6 +93,8 @@ while [ $# -gt 0 ]; do
     --survey-overrides-b64) SURVEY_OVERRIDES_B64="$2"; shift 2 ;;
     --developer-handoff) DEVELOPER_HANDOFF="$2"; shift 2 ;;
     --developer-handoff-sha256) DEVELOPER_HANDOFF_SHA256="$2"; shift 2 ;;
+    --developer-upload) DEVELOPER_UPLOAD="$2"; shift 2 ;;
+    --developer-upload-sha256) DEVELOPER_UPLOAD_SHA256="$2"; shift 2 ;;
     --no-pointcloud)   DISABLE_POINTCLOUD=1; shift ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
@@ -118,6 +120,13 @@ if [ -n "$DEVELOPER_HANDOFF" ] || [ -n "$DEVELOPER_HANDOFF_SHA256" ]; then
   [ -n "$PREVIEW_USER" ] && [ -f "$DEVELOPER_HANDOFF" ] \
     && printf '%s' "$DEVELOPER_HANDOFF_SHA256" | grep -Eq '^[a-f0-9]{64}$' || {
     echo "Developer handoff requires a preview, a file and its SHA-256 digest."; exit 2;
+  }
+fi
+if [ -n "$DEVELOPER_UPLOAD" ] || [ -n "$DEVELOPER_UPLOAD_SHA256" ]; then
+  [ -n "$PREVIEW_USER" ] && [ -z "$DEVELOPER_HANDOFF" ] && [ "$PUBLISH" -eq 0 ] \
+    && [ -f "$DEVELOPER_UPLOAD" ] \
+    && printf '%s' "$DEVELOPER_UPLOAD_SHA256" | grep -Eq '^[a-f0-9]{64}$' || {
+    echo "Developer upload requires a preview user, a file and its SHA-256 digest."; exit 2;
   }
 fi
 case "$REGIONS" in *[!a-z0-9_/\ -]*) echo "region ids are LINZ locality ids <council>/<town>/<suburb> (lower-case letters, digits, - and /) or legacy names (lower-case letters, digits and _)"; exit 2 ;; esac
@@ -178,10 +187,12 @@ VM_USER="${VM_USER:-j}" SYNC_VM="$VM" SYNC_ZONE="$ZONE" SYNC_PROJECT="$PROJECT" 
   tools/sync_vm.sh --ref "$REF" || exit 1
 
 REMOTE_HANDOFF=""
-if [ -n "$DEVELOPER_HANDOFF" ]; then
+if [ -n "$DEVELOPER_HANDOFF" ] || [ -n "$DEVELOPER_UPLOAD" ]; then
+  TRANSFER_FILE="$DEVELOPER_HANDOFF"
+  [ -n "$DEVELOPER_UPLOAD" ] && TRANSFER_FILE="$DEVELOPER_UPLOAD"
   REMOTE_HANDOFF="/tmp/solar-developer-handoff-$(python3 -c 'import uuid; print(uuid.uuid4().hex)').json"
   gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone="$ZONE" \
-    "$DEVELOPER_HANDOFF" "$TARGET:$REMOTE_HANDOFF" || {
+    "$TRANSFER_FILE" "$TARGET:$REMOTE_HANDOFF" || {
     echo "ERROR: could not transfer the approved Developer source plan."; exit 1;
   }
 fi
@@ -199,7 +210,10 @@ if [ "$INCLUDE_IMAGERY" -eq 0 ]; then
   steps="$steps SOLAR_DEMOLISHED=0 SOLAR_SELECTED_FACES=0"
 fi
 REMOTE_LOG=remote_build.log
-if [ -n "$PREVIEW_USER" ]; then
+if [ -n "$DEVELOPER_UPLOAD" ]; then
+  REMOTE_LOG="remote_developer_upload.$(python3 -c 'import uuid; print(uuid.uuid4().hex)').log"
+  steps="$steps && bash tools/developer_workspace.sh --upload --handoff \"$REMOTE_HANDOFF\" --sha256 \"$DEVELOPER_UPLOAD_SHA256\""
+elif [ -n "$PREVIEW_USER" ]; then
   [ -n "$REGIONS" ] || { echo "Developer builds require explicit regions"; exit 2; }
   REMOTE_LOG="remote_developer_build.$(python3 -c 'import uuid; print(uuid.uuid4().hex)').log"
   steps="$steps && bash tools/developer_workspace.sh --regions \"$REGIONS\" --user \"$PREVIEW_USER\""
@@ -211,7 +225,9 @@ else
   [ $FETCH -eq 1 ] && steps="$steps && .venv/bin/python src/fetch_regions.py $REGIONS"
   steps="$steps && bash src/run_district_build.sh $MODE${REGIONS:+ --regions \"$REGIONS\"}"
 fi
-SSH "rm -f ~/$REMOTE_LOG; nohup bash -c '($steps) >> ~/$REMOTE_LOG 2>&1; echo REMOTE_BUILD_RC=\$? >> ~/$REMOTE_LOG' >/dev/null 2>&1 &"
+cleanup=""
+[ -n "$REMOTE_HANDOFF" ] && cleanup="; rm -f -- \"$REMOTE_HANDOFF\""
+SSH "rm -f ~/$REMOTE_LOG; nohup bash -c '($steps) >> ~/$REMOTE_LOG 2>&1; rc=\$?$cleanup; echo REMOTE_BUILD_RC=\$rc >> ~/$REMOTE_LOG' >/dev/null 2>&1 &"
 echo "  started: $steps"
 seen=0
 while :; do
@@ -229,6 +245,11 @@ n=$(SSH "wc -l < ~/$REMOTE_LOG" | tr -dc 0-9); n=${n:-0}
 if [ "$n" -gt "$seen" ]; then SSH "sed -n '$((seen+1)),${n}p' ~/$REMOTE_LOG" | cut -c1-220; fi
 rc=$(SSH "grep '^REMOTE_BUILD_RC=' ~/$REMOTE_LOG | tail -1 | cut -d= -f2" | tr -dc 0-9)
 [ "${rc:-1}" = 0 ] || { echo "BUILD FAILED (rc=$rc) -- nothing published"; exit 1; }
+if [ -n "$DEVELOPER_UPLOAD" ]; then
+  marker=$(SSH "grep -q '^DEV_STAGE_RESULT_END=' ~/$REMOTE_LOG && echo verified")
+  [ "$marker" = verified ] || { echo "UPLOAD FAILED -- missing verified submission result"; exit 1; }
+  exit 0
+fi
 if [ -n "$PREVIEW_USER" ]; then
   gate_marker=$(SSH "grep -q '^GATE_RESULT=not-run$' ~/$REMOTE_LOG && echo verified")
   [ "$gate_marker" = verified ] || { echo "PREVIEW FAILED -- missing production-comparison status"; exit 1; }

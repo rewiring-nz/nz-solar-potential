@@ -504,6 +504,44 @@ def test_cloud_submission_requires_summary_and_explicit_upload_confirmation():
             server.shutdown()
             server.server_close()
 
+def test_developer_staging_requires_both_approvals_and_exact_snapshot():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        server, c = _serve(Path(tmp))
+        app = server.app
+        snapshot = {"version": 1, "candidate_id": "a" * 32, "bucket": "gs://test",
+                    "destination": "gs://test/submissions/<staging-id>/",
+                    "staging": [{"region_id": "pilot", "staging_id": "b" * 32,
+                                 "manifest_sha256": "c" * 64, "bytes": 42, "artifact_count": 1}]}
+        app.jobs._save({"job_id": "abc", "target": "developer", "status": "succeeded",
+                        "created": "2026-01-01", "finished": "2026-01-02",
+                        "developer_staging_snapshot": snapshot})
+        cost = {"cost_nzd": "10", "cost_text": "not a spending cap"}
+        try:
+            with patch.object(app.cloud, "cost", return_value=cost), \
+                    patch.object(app.cloud, "developer_blockers", return_value=([], "me")), \
+                    patch.object(app.jobs, "start_developer_staging", return_value="queued") as start:
+                body = {"regions": ["pilot"]}
+                assert c.request("POST", "/api/staging/developer-summary", body, token=None)[0] == 403
+                status, result = c.request("POST", "/api/staging/developer-summary", body)
+                assert status == 200 and result["summary"]["bytes"] == 42
+                selection = {key: value for key, value in result.items() if key != "cloud"}
+                submit = {**body, "selection": selection, "cloud": cost,
+                          "upload_confirmed": True, "vm_cost_confirmation": "yes"}
+                assert c.request("POST", "/api/staging/developer-submit",
+                                 {**submit, "upload_confirmed": False})[0] == 400
+                assert c.request("POST", "/api/staging/developer-submit",
+                                 {**submit, "vm_cost_confirmation": "Yes"})[0] == 400
+                assert c.request("POST", "/api/staging/developer-submit",
+                                 {**submit, "cloud": {**cost, "cost_nzd": "1"}})[0] == 409
+                assert c.request("POST", "/api/staging/developer-submit",
+                                 {**submit, "selection": {**selection, "job_id": "other"}})[0] == 409
+                assert not start.called
+                assert c.request("POST", "/api/staging/developer-submit", submit)[0] == 202
+                start.assert_called_once_with(selection["summary"], cost)
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 def test_direct_cloud_staging_confirms_current_build_without_local_staging():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -788,6 +826,7 @@ if __name__ == "__main__":
     test_launcher_page_selection()
     test_staging_web_workflow()
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
+    test_developer_staging_requires_both_approvals_and_exact_snapshot()
     test_direct_cloud_staging_confirms_current_build_without_local_staging()
     test_finished_operation_frees_its_regions_before_its_outcome_is_readable()
     test_release_readiness_checks_staged_inputs_without_claiming_live_identity()

@@ -1321,12 +1321,18 @@ def _shared_preview_cost(config: dict[str, Any]) -> tuple[Decimal, str]:
 def _confirm_shared_cloud_cost(
     config: dict[str, Any], log: CloudQuickstartLog, assume_yes: bool = False,
 ) -> str:
+    if config.get("developer_upload"):
+        from tools.pipeline_webui.cloud import MAX_VM_HOURS
+        config = {**config, "preview_cost_model": {**config["preview_cost_model"],
+                                                   "vm_hours": str(MAX_VM_HOURS)}}
     estimate, basis = _shared_preview_cost(config)
     estimate_text = f"{estimate:.2f}"
+    action = (f"upload the selected Developer candidate regions {config['regions']} to private staging"
+              if config.get("developer_upload") else
+              f"build region(s) {config['regions']} on the shared VM and publish a public preview without a production comparison")
     log.detail(
         4,
-        f"This action will build region(s) {config['regions']} on the shared VM "
-        f"and publish a public preview without a production comparison. Calculated estimate: NZD ${estimate_text} "
+        f"This action will use the shared VM to {action}. Calculated estimate: NZD ${estimate_text} "
         f"({basis}). Actual charges can be higher, especially if runtime or public "
         "downloads exceed these assumptions; this is not a spending cap.",
     )
@@ -1355,6 +1361,9 @@ def _run_shared_cloud_build(
     if config.get("developer_handoff"):
         command.extend(["--developer-handoff", config["developer_handoff"],
                         "--developer-handoff-sha256", config["developer_handoff_sha256"]])
+    if config.get("developer_upload"):
+        command.extend(["--developer-upload", config["developer_upload"],
+                        "--developer-upload-sha256", config["developer_upload_sha256"]])
     from src import region_ids
     if any(region_ids.is_locality_id(r) for r in region.split()):
         # A locality's inputs are fetched on the VM (src/fetch_regions.py,
@@ -1389,6 +1398,8 @@ def _run_shared_cloud_build(
         raise RuntimeError(
             f"shared build workflow exited with status {status}; inspect the numbered log."
         )
+    if config.get("developer_upload"):
+        return "Developer candidate upload completed; no preview or production release was changed.", None
     expected_url = (
         f"https://storage.googleapis.com/{config['preview_bucket'][5:]}/devel/"
         f"{config['preview_user']}/rooftop-solar.html"
@@ -1882,6 +1893,10 @@ def _argument_parser(default_area: str) -> argparse.ArgumentParser:
                         help="approved Developer source plan file for a shared cloud build")
     parser.add_argument("--developer-handoff-sha256",
                         help="SHA-256 of the approved Developer source plan file")
+    parser.add_argument("--developer-upload",
+                        help="confirmed Developer staging upload handoff file")
+    parser.add_argument("--developer-upload-sha256",
+                        help="SHA-256 of the Developer staging upload handoff")
     parser.add_argument("--no-pointcloud", action="store_true",
                         help="disable point-cloud acquisition in a shared cloud build")
     parser.add_argument("--regional-only", action="store_true",
@@ -1918,6 +1933,8 @@ def main() -> int:
     args = parser.parse_args()
     if bool(args.developer_handoff) != bool(args.developer_handoff_sha256):
         parser.error("--developer-handoff and --developer-handoff-sha256 must be supplied together")
+    if bool(args.developer_upload) != bool(args.developer_upload_sha256):
+        parser.error("--developer-upload and --developer-upload-sha256 must be supplied together")
     if args.candidate_selection_id and args.mode != "cloud":
         parser.error("--candidate-selection-id is a shared cloud Build data hand-off")
     selected_profile_name = (
@@ -1935,6 +1952,18 @@ def main() -> int:
             parser.error(f"cannot read Developer handoff: {exc}")
         if digest != args.developer_handoff_sha256:
             parser.error("Developer handoff digest differs; estimate again")
+    if args.developer_upload:
+        if (args.mode != "cloud" or selected_profile_name or args.cloud not in (None, "build")
+                or args.developer_handoff or args.paid_referee):
+            parser.error("--developer-upload requires a shared cloud operation without a build or paid referee")
+        if not re.fullmatch(r"[a-f0-9]{64}", args.developer_upload_sha256):
+            parser.error("invalid Developer upload digest")
+        try:
+            digest = hashlib.sha256(Path(args.developer_upload).read_bytes()).hexdigest()
+        except OSError as exc:
+            parser.error(f"cannot read Developer upload handoff: {exc}")
+        if digest != args.developer_upload_sha256:
+            parser.error("Developer upload handoff digest differs; review upload again")
     if (args.interactive and args.mode == "cloud" and not selected_profile_name
             and args.cloud in (None, "build")):
         parser.error("--interactive is unavailable for isolated developer builds, which do not run the live gate")
@@ -2028,6 +2057,8 @@ def main() -> int:
                     values["no_pointcloud"] = args.no_pointcloud
                     values["developer_handoff"] = args.developer_handoff
                     values["developer_handoff_sha256"] = args.developer_handoff_sha256
+                    values["developer_upload"] = args.developer_upload
+                    values["developer_upload_sha256"] = args.developer_upload_sha256
                     if action == "build":
                         values["preview_user"] = _github_alias()
                     description = (
@@ -2055,8 +2086,8 @@ def main() -> int:
                 def confirm_shared_cost() -> str:
                     if action == "build":
                         approval = _confirm_shared_cloud_cost(shared, log, args.yes)
-                        shared["paid_referee"] = _decide_paid_referee(
-                            args, len(shared["regions"].split()))
+                        shared["paid_referee"] = (False if args.developer_upload else _decide_paid_referee(
+                            args, len(shared["regions"].split())))
                         shared["include_imagery"] = args.include_imagery
                         shared["interactive"] = args.interactive
                         return f"{approval.rstrip('.')}; {_referee_note(shared['paid_referee'])}"
@@ -2075,7 +2106,8 @@ def main() -> int:
                     )
                 else:
                     build_result = log.step(
-                        6, "Build and publish developer preview",
+                        6, ("Upload Developer candidate to staging" if args.developer_upload
+                            else "Build and publish developer preview"),
                         lambda: _run_shared_cloud_build(shared, shared["regions"], log),
                     )
                     if build_result is None:
@@ -2085,6 +2117,9 @@ def main() -> int:
                         result, preview_url = build_result
                 print(f"Cloud quickstart log: {log.path}", flush=True)
                 if action == "build" and result is not None:
+                    if args.developer_upload:
+                        print(result, flush=True)
+                        return 0
                     if not preview_url:
                         raise RuntimeError(
                             "shared build succeeded without returning a developer preview URL."

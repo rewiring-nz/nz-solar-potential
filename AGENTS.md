@@ -161,7 +161,12 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   without the original source manifest cannot be imported. Build data Config
   imports pinned cloud submissions after confirmation, captures selected local
   areas and assembles local mixed-source candidates from frozen copies.
-  The web panel does not upload Developer-VM output, and cloud candidate
+  For Developer, it selects up to 100 regions from the newest matching saved
+  candidate snapshot. The user approves the full spot-VM lifetime cost estimate
+  with typed `yes` and separately confirms Upload; the cloud lane serialises the
+  operation. The VM rechecks the candidate, frozen copies and confirmed
+  destination before upload. Cancelling may leave an upload running on an
+  already-running VM. This path has offline tests only; cloud candidate
   promotion is not implemented. See the web-pipeline guide for recovery.
 - The local staging and release interfaces remain available through
   `tools/regional_staging.py` and `tools/local_releases.py`, preserving existing

@@ -198,6 +198,60 @@ def test_developer_candidate_upload_is_bound_to_frozen_staging():
         else:
             raise AssertionError("a local candidate was accepted as Developer output")
 
+def test_developer_panel_snapshot_and_upload_revalidate_the_confirmed_copy():
+    from tools import developer_staging as ds
+    from tools.pipeline_webui import remote_source_catalog as transfer
+    from tools.regional_staging import manifest_hash
+
+    with tempfile.TemporaryDirectory() as tmp:
+        staging, identifier, cloud, runner = _fixture(tmp)
+        candidate_id = "a" * 32
+        document = {"target": "developer", "regions": ["pilot"],
+                    "region_builds": {"pilot": {"staging_id": identifier,
+                        "manifest_sha256": manifest_hash(staging.root / identifier)}}}
+
+        class Candidate:
+            def verify(self, value):
+                assert value == candidate_id
+                return document
+
+        candidates = Candidate()
+        snapshot = ds.snapshot(candidates, cloud, candidate_id)
+        lines = transfer.encode(snapshot, ds.CHUNK, ds.END)
+        collector = transfer.Collector(ds.CHUNK, ds.END, ds.validate_snapshot)
+        for line in lines:
+            collector.accept("[QS-06] " + line)
+        assert collector.result() == snapshot
+        selection = ds.selection(snapshot, ["pilot"])
+        for change in ({"upload_confirmed": False, "summary": selection},
+                       {"upload_confirmed": True, "summary": {**selection, "bytes": selection["bytes"] + 1}},
+                       {"upload_confirmed": True, "summary": {**selection, "destination": "gs://other/"}}):
+            try:
+                ds.upload(change, candidates, cloud)
+            except ArtifactError:
+                pass
+            else:
+                raise AssertionError("unapproved or changed upload accepted")
+        document["region_builds"]["pilot"]["manifest_sha256"] = "0" * 64
+        try:
+            ds.upload({"upload_confirmed": True, "summary": selection}, candidates, cloud)
+        except ArtifactError:
+            pass
+        else:
+            raise AssertionError("changed candidate accepted")
+        assert runner.calls == []
+        document["region_builds"]["pilot"]["manifest_sha256"] = selection["staging"][0]["manifest_sha256"]
+        result = ds.upload({"upload_confirmed": True, "summary": selection}, candidates, cloud)
+        assert result["submissions"][0]["status"] == "complete"
+        broken = transfer.Collector(ds.CHUNK, ds.END, ds.validate_snapshot)
+        broken.accept(lines[0])
+        try:
+            broken.result()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("incomplete staging snapshot accepted")
+
 
 def test_server_checksum_and_unexpected_objects_are_rejected():
     with tempfile.TemporaryDirectory() as tmp:
@@ -375,6 +429,7 @@ if __name__ == "__main__":
     test_interrupted_upload_resumes_and_remote_mismatch_is_rejected()
     test_local_corruption_prevents_any_upload()
     test_developer_candidate_upload_is_bound_to_frozen_staging()
+    test_developer_panel_snapshot_and_upload_revalidate_the_confirmed_copy()
     test_server_checksum_and_unexpected_objects_are_rejected()
     test_import_verified_submission_without_changing_current_selection()
     test_import_rejects_partial_or_corrupted_submission()

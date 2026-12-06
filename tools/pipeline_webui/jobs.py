@@ -435,6 +435,37 @@ class JobManager:
         self._enqueue([job])
         return job["job_id"]
 
+    def developer_staging_summary(self, regions: list[str]) -> dict:
+        from tools.developer_staging import selection
+
+        if (not isinstance(regions, list) or not regions or len(regions) > 100
+                or any(not isinstance(region, str) for region in regions)
+                or len(set(regions)) != len(regions)):
+            raise JobError("Select between one and 100 distinct Developer regions")
+        for job in self.list():
+            if (job.get("target") != "developer" or job.get("status") != "succeeded"
+                    or not job.get("developer_staging_snapshot")):
+                continue
+            try:
+                return {"summary": selection(job["developer_staging_snapshot"], regions),
+                        "captured_at": job.get("finished"), "job_id": job["job_id"]}
+            except ValueError as exc:
+                if "same Developer candidate" not in str(exc):
+                    raise JobError(str(exc), 409) from exc
+        raise JobError("No saved Developer candidate contains these areas; build them together first", 409)
+
+    def start_developer_staging(self, summary: dict, cloud: dict) -> str:
+        regions = [row["region_id"] for row in summary["staging"]]
+        estimate = {"target": "developer", "regions": [{"region": region} for region in regions],
+                    "options": {"paid_referee": False}, "cloud": cloud}
+        job = self._prepare_job(estimate, False, True)
+        job["operation"] = "developer_staging"
+        job["developer_staging_summary"] = summary
+        job["approved"]["upload_confirmed"] = True
+        job["approved"]["vm_cost_confirmation"] = "yes"
+        self._enqueue([job])
+        return job["job_id"]
+
     def start_batch(self, estimate: dict, paid_referee: bool = False,
                     cloud_cost_acknowledged: bool = False, workers: int = 1) -> list[str]:
         """Queue one independently cancellable job per estimated area, in order."""
@@ -1219,10 +1250,15 @@ class JobManager:
 
     def _run_cloud(self, lane: Lane, job: dict) -> None:
         from tools.pipeline_webui import remote_source_catalog
+        from tools import developer_staging
 
         job_dir = self._job_dir(job["job_id"])
         run = job["runs"][0]
         source_catalog = remote_source_catalog.Collector()
+        stage_snapshot = remote_source_catalog.Collector(
+            developer_staging.CHUNK, developer_staging.END, developer_staging.validate_snapshot)
+        stage_result = remote_source_catalog.Collector(
+            developer_staging.RESULT_CHUNK, developer_staging.RESULT_END, lambda value: value)
         self._begin(job)
         try:
             with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
@@ -1235,13 +1271,16 @@ class JobManager:
                         job["candidate"]["status"] = "building"
                     run["started"] = _now()
                     self._save(job)
-                    log.write(f"\n=== {job['target']} build on the shared VM: "
+                    action = "staging upload" if job.get("operation") == "developer_staging" else "build"
+                    log.write(f"\n=== {job['target']} {action} on the shared VM: "
                               f"{' '.join(job['regions'])} ===\n")
                     log.flush()
 
                     def on_line(line):
                         if job["target"] == "developer":
                             source_catalog.accept(line)
+                            stage_snapshot.accept(line)
+                            stage_result.accept(line)
                         before = (job.get("preview_url"), job.get("gate_result"),
                                   job.get("published_version"), job.get("candidate"))
                         parse_cloud_line(line, job)
@@ -1258,6 +1297,13 @@ class JobManager:
                             job["target"], self.python, job["regions"], job["paid_referee"])
                     if not job.get("include_imagery", True):
                         cmd.append("--no-imagery")
+                    if job.get("operation") == "developer_staging":
+                        handoff_path = (job_dir / "developer-upload.json").resolve()
+                        write_json_atomic(handoff_path, {
+                            "upload_confirmed": True, "summary": job["developer_staging_summary"]})
+                        digest = hashlib.sha256(handoff_path.read_bytes()).hexdigest()
+                        cmd.extend(["--developer-upload", str(handoff_path),
+                                    "--developer-upload-sha256", digest])
                     if job.get("developer_plans") is not None:
                         handoff = {
                             "version": 1, "regions": job["regions"],
@@ -1288,7 +1334,19 @@ class JobManager:
                     code = self._stream(self._launch(lane, cmd, log, env), log, on_line)
                     with self.lock:
                         lane.process = None
-                    if job["target"] == "developer" and code == 0 and not lane.cancel_requested:
+                    if job.get("operation") == "developer_staging" and code == 0 and not lane.cancel_requested:
+                        result = stage_result.result()
+                        if not isinstance(result, dict) or not isinstance(result.get("submissions"), list):
+                            raise ValueError("Developer upload returned no verified submissions")
+                        expected = {(row["region_id"], row["staging_id"], row["manifest_sha256"])
+                                    for row in job["developer_staging_summary"]["staging"]}
+                        actual = {(item.get("region_id"), item.get("staging_id"), item.get("source_manifest_sha256"))
+                                  for item in result["submissions"] if isinstance(item, dict)
+                                  and item.get("status") == "complete"}
+                        if actual != expected or len(result["submissions"]) != len(expected):
+                            raise ValueError("Developer upload returned different submissions")
+                        job["staging_result"] = result
+                    elif job["target"] == "developer" and code == 0 and not lane.cancel_requested:
                         try:
                             catalog = source_catalog.result()
                             if catalog is None:
@@ -1299,11 +1357,23 @@ class JobManager:
                             job["source_catalogue_warning"] = str(exc)
                             log.write(f"WARNING: Developer source catalogue unavailable: {exc}\n")
                             log.flush()
+                        try:
+                            snapshot = stage_snapshot.result()
+                            if snapshot is None or snapshot["candidate_id"] != (job.get("candidate") or {}).get("candidate_id"):
+                                raise ValueError("the build did not return its Developer staging snapshot")
+                            job["developer_staging_snapshot"] = snapshot
+                        except (OSError, ValueError) as exc:
+                            job["developer_staging_warning"] = str(exc)
+                            log.write(f"WARNING: Developer staging unavailable: {exc}\n")
+                            log.flush()
                     run["exit_code"] = code
                     run["finished"] = _now()
                     run["status"] = ("cancelled" if lane.cancel_requested
                                      else "succeeded" if code == 0 else "failed")
             job["status"] = run["status"] if run["status"] != "queued" else "cancelled"
+            if job.get("operation") == "developer_staging" and job["status"] == "cancelled":
+                job["error"] = ("The VM upload may still be running if the VM was already on; "
+                                "check the VM and cloud staging before retrying.")
             if job.get("candidate") and job["candidate"].get("status") != "succeeded":
                 job["candidate"]["status"] = (
                     "succeeded" if job["status"] == "succeeded"
@@ -1311,7 +1381,13 @@ class JobManager:
                     else "cancelled" if job["status"] == "cancelled" else "failed")
         except Exception as exc:
             job["status"] = "failed"
-            job["error"] = f"job runner failed ({type(exc).__name__})"
+            if job.get("operation") == "developer_staging":
+                run["status"] = "failed"
+                run["finished"] = _now()
+                job["error"] = (str(exc) if isinstance(exc, ValueError)
+                                else f"Developer staging job failed ({type(exc).__name__}); see log")
+            else:
+                job["error"] = f"job runner failed ({type(exc).__name__})"
         finally:
             self._finish(job)
 

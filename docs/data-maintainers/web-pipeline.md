@@ -166,9 +166,9 @@ stays open until you close it.
 - Every whole-locality selection automatically finishes as one immutable
   selected-set candidate when all selected locality tasks succeed. Grid cells
   are build pieces and must be combined into a whole locality first.
-- **Push to cloud staging** uploads selected local builds after an explicit
-  confirmation; see [Cloud staging and local recovery](#cloud-staging-and-local-recovery).
-  Every selected region must be eligible. Developer-VM output is not yet supported.
+- **Push to cloud staging** uploads selected local builds or frozen Developer
+  candidate regions after confirmation; see [Cloud staging and local recovery](#cloud-staging-and-local-recovery).
+  Every selected region must be eligible.
 - **Cancel queued** removes the selection's waiting jobs.
 - **Clear** unticks everything.
 
@@ -577,6 +577,21 @@ minutes; a build can only start from the estimate that was shown.
 
 ### Cloud staging and local recovery
 
+For Developer, select up to 100 whole regions in the same successful Developer
+candidate and choose **Push to cloud staging**. The newest saved matching
+candidate among the latest 50 jobs is shown with its ID, snapshot time, verified byte count and private
+destination. Older jobs without a snapshot cannot be uploaded from the panel;
+build a new candidate. The snapshot can be stale: the VM verifies the
+candidate, each frozen copy and the confirmed destination and byte counts again
+before upload. The dialog shows a VM estimate using the full spot-VM lifetime
+allowance; it is not a spending cap. Type `yes` to approve VM use and select
+**Upload** to confirm the storage and transfer charge warning. The upload runs
+in the shared cloud queue and does not build, change the preview or publish.
+Results and source-manifest hashes are in the job record. This path has offline
+tests only; no real VM upload has been verified. Cancelling stops the local
+monitor and stops the VM only if the launcher started it. If the VM was already
+running, its upload can continue; check the VM and cloud staging before retrying.
+
 Select up to 100 whole local regions whose latest local build succeeded and
 which have no queued or running local job covering them or their grid cells.
 **Push to cloud staging** checks the emitted files and shows their byte count,
@@ -589,14 +604,14 @@ Region locks prevent coordinated builds during copying; active uploads also
 prevent queueing those regions in this panel.
 
 Tasks and History show this checkout's upload results, not a bucket inventory.
-Partial uploads may remain and incur charges; a retry creates new objects.
+Partial uploads may remain and incur charges. A Local retry creates new
+objects; a Developer retry reuses and verifies the candidate's submission IDs.
 Cloud cleanup is not implemented. A crash can leave `cloud-upload-*` temporary
 directories under `data/pipeline_web/artifact_operations/`; after confirming
 the owning operation and process have stopped, remove only the abandoned
 directory. Inspect regional and lifecycle lock owners before recovering stale
-locks. Uploading does not build, assemble a candidate or publish. The page
-does not upload Developer-VM output; cloud candidate assembly and production
-promotion are not implemented.
+locks. Uploading does not build, assemble a candidate or publish. Cloud-hosted
+candidate assembly and production promotion are not implemented.
 
 An operator can submit frozen staging copies from either machine with
 `tools/cloud_staging_cli.py upload <staging-id> [<staging-id> ...]`.

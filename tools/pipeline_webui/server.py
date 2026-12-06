@@ -317,6 +317,22 @@ class WebHandler(RangeHandler):
                              "cloud_destination": app.artifacts.cloud_staging.root}
             if parts == ["staging", "cloud-import"] and method == "POST":
                 return 202, app.artifacts.start("cloud_import", body)
+            if parts in (["staging", "developer-summary"], ["staging", "developer-submit"]) and method == "POST":
+                selected = app.jobs.developer_staging_summary(body.get("regions"))
+                cost = app.cloud.cost("developer-staging", None)
+                blockers, _ = app.cloud.developer_blockers()
+                if blockers:
+                    raise HttpError(409, " ".join(blockers))
+                if parts[-1] == "developer-summary":
+                    return 200, {**selected, "cloud": cost}
+                if body.get("upload_confirmed") is not True:
+                    raise HttpError(400, "Confirm the upload in the batch summary")
+                if body.get("vm_cost_confirmation") != "yes":
+                    raise HttpError(400, "Type yes to approve the displayed VM cost")
+                if body.get("selection") != selected or body.get("cloud") != cost:
+                    raise HttpError(409, "The candidate or VM estimate changed; review the upload again")
+                job_id = app.jobs.start_developer_staging(selected["summary"], cost)
+                return 202, {"job_id": job_id, "status": "queued"}
             if parts in (["staging", "build-summary"], ["staging", "build-submit"]) and method == "POST":
                 regions = body.get("regions")
                 try:

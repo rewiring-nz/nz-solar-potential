@@ -362,7 +362,13 @@
   <div class="head" id="cloud-confirm-title">Confirm cloud staging upload</div>
   <div class="body">
     <div id="cloud-confirm-summary" role="status" aria-live="polite"></div>
-    <p class="muted">A temporary local copy requires additional disk space. Remote objects, including partial uploads, are retained and may incur storage and transfer charges. A retry creates new objects. This does not publish or activate anything.</p>
+    <p class="muted" id="cloud-confirm-warning"></p>
+    <div id="cloud-confirm-vm" hidden>
+      <p id="cloud-confirm-cost"></p>
+      <p class="muted" id="cloud-confirm-cost-basis"></p>
+      <label for="cloud-confirm-yes">Type yes to approve using the billable VM:</label>
+      <input id="cloud-confirm-yes" type="text" autocomplete="off">
+    </div>
   </div>
   <div class="foot">
     <button class="small" id="cloud-confirm-cancel" type="button">Cancel</button>

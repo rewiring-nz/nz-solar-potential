@@ -68,6 +68,7 @@
       `<progress max="100"${known || job.status === "succeeded" ? ` value="${percent}"` : ""}
         aria-label="${esc(label)}"></progress>`;
     const stage = done ? job.status.charAt(0).toUpperCase() + job.status.slice(1) :
+      job.operation === "developer_staging" ? "Uploading to cloud staging" :
       job.current_stage || "Preparing build";
     const area = job.area_number && (job.regions || []).length > 1 ?
       ` · Area ${esc(job.area_number)} of ${job.regions.length}` : "";
@@ -145,7 +146,7 @@
       </summary>
       <div class="qbody">
       <h3 class="job-area-titles">${renderAreaTitles(job)}</h3>
-      <div class="muted job-id">${esc(targetName)}${batchNote} · ${esc(job.job_id)}</div>
+      <div class="muted job-id">${esc(targetName)}${job.operation === "developer_staging" ? " · cloud staging upload" : ""}${batchNote} · ${esc(job.job_id)}</div>
       ${renderProgress(job, now)}
       ${estimate ? `<div class="muted">${esc(estimate)}</div>` : ""}
       ${cost ? `<div class="muted">${cost}</div>` : ""}

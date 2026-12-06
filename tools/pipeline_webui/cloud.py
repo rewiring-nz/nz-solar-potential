@@ -130,18 +130,23 @@ class Cloud:
     def cost(self, target: str, estimated_seconds: float | None) -> dict:
         cfg = dict(self.config())
         model = dict(cfg["preview_cost_model"])
-        hours = self.vm_hours(estimated_seconds)
+        hours = MAX_VM_HOURS if target == "developer-staging" else self.vm_hours(estimated_seconds)
         model["vm_hours"] = str(hours)
         cfg["preview_cost_model"] = model
         amount, basis = _pipeline_module()._shared_preview_cost(cfg)
-        basis = (f"{basis} VM hours: {hours} (estimated build time x {HOURS_MARGIN}, "
-                 f"between {MIN_VM_HOURS} and {MAX_VM_HOURS}; the spot VM stops itself "
-                 f"after {MAX_VM_HOURS} hours).")
+        if target == "developer-staging":
+            basis = (f"{basis} VM hours: {hours} (conservative allowance for upload; "
+                     f"the spot VM stops itself after {MAX_VM_HOURS} hours).")
+        else:
+            basis = (f"{basis} VM hours: {hours} (estimated build time x {HOURS_MARGIN}, "
+                     f"between {MIN_VM_HOURS} and {MAX_VM_HOURS}; the spot VM stops itself "
+                     f"after {MAX_VM_HOURS} hours).")
         if target == "published":
             basis += (" A published build writes to the production tiles bucket instead "
                       "of the preview bucket; storage there is of similar size.")
-        text = (f"Estimated Google Cloud cost: up to NZD {amount} for this "
-                f"{'production publish' if target == 'published' else 'developer preview'} "
+        action = ("production publish" if target == "published" else
+                  "Developer staging upload" if target == "developer-staging" else "developer preview")
+        text = (f"Estimated Google Cloud cost: up to NZD {amount} for this {action} "
                 f"on {cfg['project']}/{cfg['zone']}/{cfg['vm']}. {COST_WARNING}")
         return {"cost_nzd": str(amount), "cost_basis": basis, "cost_text": text,
                 "vm_hours": hours}

@@ -22,4 +22,8 @@ if [ -f "$source/.env" ] && [ ! -e "$workspace/.env" ]; then
   ln -s "$source/.env" "$workspace/.env"
 fi
 cd "$workspace"
+if [ "${1:-}" = "--upload" ]; then
+  shift
+  exec .venv/bin/python tools/developer_staging.py "$@"
+fi
 exec .venv/bin/python tools/developer_build.py "$@"

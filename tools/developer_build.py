@@ -133,6 +133,23 @@ def build(regions: list[str], user: str, selection_id: str | None,
          f"data/council_candidates/candidates/{identifier}/site"],
         cwd=ROOT, check=True,
     )
+    from tools import developer_staging
+    from tools.artifact_common import ArtifactError
+    from tools.cloud_staging import CloudStaging
+    from tools.council_candidates import CouncilCandidateStore
+    from tools.regional_staging import StagingStore
+    from tools.pipeline_webui import remote_source_catalog
+    try:
+        import config
+        staging = StagingStore(ROOT / "data")
+        cloud = CloudStaging(staging, config.CLOUD_SHARED_BUILD["artifact_staging_bucket"],
+                             config.CLOUD_SHARED_BUILD["preview_cost_model"])
+        snapshot = developer_staging.snapshot(
+            CouncilCandidateStore(ROOT / "data", staging=staging), cloud, identifier)
+        for line in remote_source_catalog.encode(snapshot, developer_staging.CHUNK, developer_staging.END):
+            print(line, flush=True)
+    except (ArtifactError, OSError, TypeError, KeyError, ValueError) as exc:
+        print(f"WARNING: Developer staging snapshot was not captured: {exc}", file=sys.stderr, flush=True)
     from tools.pipeline_webui import geo_worker, remote_source_catalog
     try:
         catalog = geo_worker.run(["catalog", str(ROOT / "data")], timeout=900)

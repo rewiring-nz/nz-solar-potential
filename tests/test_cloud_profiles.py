@@ -592,6 +592,16 @@ class CloudProfileTests(unittest.TestCase):
         self.assertIn("--interactive", command)
         self.assertIn("preview was published", result[0])
 
+    def test_developer_upload_launcher_does_not_require_preview(self) -> None:
+        command, result = self._shared_build(
+            "DEV_STAGE_RESULT_END=" + "a" * 64 + "\n",
+            developer_upload="/tmp/approved.json", developer_upload_sha256="b" * 64)
+        self.assertIn("--developer-upload", command)
+        self.assertIn("--developer-upload-sha256", command)
+        self.assertNotIn("--paid-referee", command)
+        self.assertIsNone(result[1])
+        self.assertIn("no preview or production release was changed", result[0])
+
     def test_github_alias_uses_authenticated_cli_login(self) -> None:
         completed = cloud_pipeline.subprocess.CompletedProcess(
             args=["gh", "api", "user"], returncode=0, stdout="Alice\n", stderr="",

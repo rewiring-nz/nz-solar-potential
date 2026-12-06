@@ -267,27 +267,47 @@
 
   function cloudPushButtons() {
     const leaves = selectedLeaves();
-    const refused = leaves.map((leaf) => [leaf, stageRefusal(leaf)]).find(([, reason]) => reason);
+    const refused = target === "local"
+      ? leaves.map((leaf) => [leaf, stageRefusal(leaf)]).find(([, reason]) => reason)
+      : leaves.map((leaf) => [leaf, leaf.kind === "cell" ? "grid cell" : null]).find(([, reason]) => reason);
     $("act-cloud-stage").disabled = !writable || artifactBusy || cloudRunning ||
-      target !== "local" || !leaves.length || leaves.length > 100 || !!refused;
-    $("act-cloud-stage").title = target !== "local"
-      ? "Cloud staging from the developer VM is not yet available; switch to Local for local builds."
+      !["local", "developer"].includes(target) || !leaves.length || leaves.length > 100 || !!refused;
+    $("act-cloud-stage").title = target === "published"
+      ? "Select Local or Developer builds to upload to private staging."
       : leaves.length > 100 ? "Select at most 100 areas."
       : refused ? `${refused[0].name}: ${refused[1]}.`
+      : target === "developer" ? "Upload frozen regions from a Developer candidate."
       : "Upload selected completed local builds to private cloud staging.";
   }
 
+  let cloudUploadTarget = null;
   $("act-cloud-stage").addEventListener("click", async () => {
     if ($("act-cloud-stage").disabled) return;
     artifactBusy = true;
     cloudPushButtons();
     try {
       const regions = selectedLeaves().map((leaf) => leaf.id);
-      cloudUploadSummary = await api("staging/build-summary", {method: "POST", body: {regions}});
+      const requestedTarget = target;
+      const response = await api(requestedTarget === "developer" ? "staging/developer-summary" : "staging/build-summary",
+                                     {method: "POST", body: {regions}});
+      if (target !== requestedTarget) throw new Error("Target changed; review the upload again.");
+      cloudUploadTarget = requestedTarget;
+      cloudUploadSummary = response;
+      const summary = requestedTarget === "developer" ? cloudUploadSummary.summary : cloudUploadSummary;
       $("cloud-confirm-summary").innerHTML =
-        `<p>${esc(fmtInt(cloudUploadSummary.staging.length))} areas · ${esc(fmtInt(cloudUploadSummary.artifact_count))} files · ${esc(fmtInt(cloudUploadSummary.bytes))} bytes</p>` +
-        `<p>Destination: <code>${esc(cloudUploadSummary.destination)}</code></p>` +
-        cloudUploadSummary.staging.map((row) => `<div>${esc(row.region_id)} · ${esc(fmtInt(row.bytes))} bytes</div>`).join("");
+        (requestedTarget === "developer" ? `<p>Developer candidate <code>${esc(summary.candidate_id)}</code> · snapshot from ${esc(cloudUploadSummary.captured_at || "unknown time")} (rechecked on the VM before upload)</p>` : "") +
+        `<p>${esc(fmtInt(summary.staging.length))} areas · ${esc(fmtInt(summary.artifact_count))} files · ${esc(fmtInt(summary.bytes))} bytes</p>` +
+        `<p>Destination: <code>${esc(summary.destination)}</code></p>` +
+        summary.staging.map((row) => `<div>${esc(row.region_id)} · ${esc(fmtInt(row.bytes))} bytes</div>`).join("");
+      $("cloud-confirm-warning").textContent = (requestedTarget === "local" ? "A temporary local copy requires additional disk space. " : "") +
+        "Remote objects, including partial uploads, are retained and may incur storage and transfer charges. " +
+        (requestedTarget === "local" ? "A retry creates new objects. " : "A retry reuses and verifies the candidate's submission IDs. ") +
+        "This does not publish or activate anything." +
+        (requestedTarget === "developer" ? " Cancelling may not stop an upload on an already-running VM." : "");
+      $("cloud-confirm-vm").hidden = requestedTarget !== "developer";
+      $("cloud-confirm-yes").value = "";
+      $("cloud-confirm-cost").textContent = requestedTarget === "developer" ? cloudUploadSummary.cloud.cost_text : "";
+      $("cloud-confirm-cost-basis").textContent = requestedTarget === "developer" ? cloudUploadSummary.cloud.cost_basis : "";
       $("cloud-confirm-dialog").showModal();
     } catch (error) {
       $("act-cloud-status").textContent = `Cannot prepare upload: ${error.message}`;
@@ -302,14 +322,25 @@
     artifactBusy = true;
     $("cloud-confirm-upload").disabled = true;
     try {
-      const operation = await api("staging/build-submit", {method: "POST", body: {
-        regions: cloudUploadSummary.staging.map((row) => row.region_id),
-        upload_summary: cloudUploadSummary, upload_confirmed: true,
-      }});
-      cloudRunning = true;
+      let operation;
+      if (cloudUploadTarget === "developer") {
+        const {cloud, ...selection} = cloudUploadSummary;
+        operation = await api("staging/developer-submit", {method: "POST", body: {
+          regions: selection.summary.staging.map((row) => row.region_id),
+          selection, cloud, vm_cost_confirmation: $("cloud-confirm-yes").value,
+          upload_confirmed: true,
+        }});
+      } else {
+        operation = await api("staging/build-submit", {method: "POST", body: {
+          regions: cloudUploadSummary.staging.map((row) => row.region_id),
+          upload_summary: cloudUploadSummary, upload_confirmed: true,
+        }});
+        cloudRunning = true;
+      }
       $("cloud-confirm-dialog").close();
-      $("act-cloud-status").textContent = "Cloud staging started; follow progress in Queue.";
-      showStartedStagingTask(operation);
+      $("act-cloud-status").textContent = "Cloud staging queued; follow progress in Queue.";
+      if (cloudUploadTarget === "developer") { loadQueue(); showJob(operation.job_id); }
+      else showStartedStagingTask(operation);
     } catch (error) {
       $("cloud-confirm-summary").textContent = `Upload not started: ${error.message}`;
     } finally {
@@ -1917,6 +1948,9 @@
         ${candidate.candidate_id ? ` · ${esc(candidate.candidate_id)}` : ""}
         ${candidate.error ? `<div class="block">${esc(candidate.error)}</div>` : ""}</div>` : ""}
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
+      ${job.developer_staging_warning ? `<div class="warn">Developer staging unavailable: ${esc(job.developer_staging_warning)}</div>` : ""}
+      ${job.operation === "developer_staging" ? `<div>Developer staging upload · candidate ${esc(job.developer_staging_summary.candidate_id)}</div>` : ""}
+      ${job.staging_result ? job.staging_result.submissions.map((item) => `<div>${esc(item.region_id)} · submission ${esc(item.submission_id)} · ${esc(item.status)}</div>`).join("") : ""}
       ${(job.planning_warnings || []).map((warning) => `<div class="warn">${esc(warning)}</div>`).join("")}
       ${running && writable ? `<button class="small" id="cancel-btn">${job.status === "queued" ? "Remove from queue" : "Cancel"}</button>` : ""}
       ${job.candidate_preview_url ? `<p><a href="${esc(job.candidate_preview_url)}" target="_blank" rel="noopener">Open the pinned candidate map</a></p>` : ""}
