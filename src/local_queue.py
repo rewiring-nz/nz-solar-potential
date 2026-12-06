@@ -252,7 +252,9 @@ class Coordinator:
             self.server.timeout = 1
             self.server.daemon_threads = True
             descriptor = self.directory / ".connection.json"
-            descriptor.touch(mode=0o600, exist_ok=True)
+            # Written only by atomic replace (mode 0600 from creation): clients
+            # wait for the file to exist and read it at once, so it must never
+            # exist empty or half-written.
             atomic_json(descriptor, {"url": f"http://127.0.0.1:{self.server.server_port}", "token": self.token})
             descriptor.chmod(0o600)
         except BaseException:
