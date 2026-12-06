@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -21,9 +22,82 @@ sys.path.insert(0, str(ROOT / "tests"))
 from tools.pipeline_webui import cloud as C
 from tools.pipeline_webui import estimate as E
 from tools.pipeline_webui import remote_catalog as RM
+from tools import developer_build
 
 LOCALITY = "queenstown-lakes-district/queenstown/frankton"
 GCS = RM.GCS
+
+
+def test_developer_uses_local_executor_and_candidate_before_preview():
+    identifier = "a" * 32
+    calls = []
+
+    def run(command, **kwargs):
+        calls.append(command)
+        if "tools/council_candidates.py" in command:
+            return subprocess.CompletedProcess(command, 0,
+                                               json.dumps({"candidate_id": identifier}), "")
+        return subprocess.CompletedProcess(command, 0, "", "")
+
+    with patch.object(developer_build.subprocess, "run", side_effect=run):
+        developer_build.build(["a", "b"], "tester", "selection-1", False, False)
+    assert len(calls) == 6
+    for command, region in zip(calls[:2], ("a", "b")):
+        assert command[1:3] == ["tools/pipeline.py", region]
+        assert "--regional-only" in command and "--no-preview-server" in command
+        assert "--no-imagery" in command and "--no-paid-referee" in command
+    assert calls[2][1:5] == ["tools/council_candidates.py", "create", "a", "b"]
+    assert calls[2][-2:] == ["--selection-id", "selection-1"]
+    assert all(call[1] == "tools/validate_quickstart_map.py" for call in calls[3:5])
+    assert calls[5][1] == "tools/publish_preview.py"
+    assert calls[5][-1].endswith(f"{identifier}/site")
+
+
+def test_developer_stops_before_preview_on_regional_failure():
+    with patch.object(developer_build.subprocess, "run",
+                      side_effect=subprocess.CalledProcessError(1, ["pipeline"])) as run:
+        try:
+            developer_build.build(["a", "b"], "tester", None, True, True)
+        except subprocess.CalledProcessError:
+            pass
+        else:
+            raise AssertionError("regional failure must stop the candidate and preview")
+    assert run.call_count == 1
+    assert "--paid-referee" in run.call_args.args[0]
+
+
+def test_developer_workspace_uses_separate_worktree():
+    with tempfile.TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        source = home / "solar-map"
+        source.mkdir()
+        env = dict(os.environ, HOME=str(home), GIT_AUTHOR_NAME="Test",
+                   GIT_AUTHOR_EMAIL="test@example.invalid", GIT_COMMITTER_NAME="Test",
+                   GIT_COMMITTER_EMAIL="test@example.invalid")
+        for command in (["git", "init"], ["git", "add", "tracked.txt"],
+                        ["git", "commit", "-m", "test"]):
+            if command[1] == "add":
+                (source / "tracked.txt").write_text("original")
+            subprocess.run(command, cwd=source, env=env, check=True, capture_output=True)
+        (source / ".venv/bin").mkdir(parents=True)
+        python = source / ".venv/bin/python"
+        python.write_text('#!/bin/sh\npwd > "$HOME/invoked-from"\nprintf "%s\\n" "$@" > "$HOME/invoked-args"\n')
+        python.chmod(0o755)
+        binaries = home / "bin"
+        binaries.mkdir()
+        flock = binaries / "flock"
+        flock.write_text("#!/bin/sh\nexit 0\n")
+        flock.chmod(0o755)
+        env["PATH"] = f"{binaries}{os.pathsep}{env['PATH']}"
+        subprocess.run(["bash", str(ROOT / "tools/developer_workspace.sh"),
+                        "--regions", "pilot", "--user", "tester"],
+                       env=env, check=True, capture_output=True, text=True)
+        workspace = home / "solar-developer"
+        assert Path((home / "invoked-from").read_text().strip()) == workspace
+        assert (workspace / ".venv").resolve() == (source / ".venv").resolve()
+        assert (source / "tracked.txt").read_text() == "original"
+        assert (home / "invoked-args").read_text().splitlines() == [
+            "tools/developer_build.py", "--regions", "pilot", "--user", "tester"]
 
 
 class FakeRunner:
@@ -438,7 +512,10 @@ def test_developer_selection_is_one_cloud_job_with_candidate_metadata():
 
 
 if __name__ == "__main__":
-    for test in (test_commands_never_publish_past_the_gate, test_output_parsing,
+    for test in (test_developer_uses_local_executor_and_candidate_before_preview,
+                 test_developer_stops_before_preview_on_regional_failure,
+                 test_developer_workspace_uses_separate_worktree,
+                 test_commands_never_publish_past_the_gate, test_output_parsing,
                  test_cost_hours_and_wording, test_vm_status_is_cached_and_reports_errors,
                  test_vm_status_failure_detail_and_single_describe,
                  test_publish_blockers, test_cloud_estimates, test_remote_catalog,

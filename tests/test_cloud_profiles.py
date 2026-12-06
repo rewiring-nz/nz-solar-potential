@@ -317,7 +317,7 @@ class CloudProfileTests(unittest.TestCase):
         self.assertIn("[QS-04] PASS Confirm estimated cloud cost: Human approval received;", log)
         self.assertIn("paid demolition referee approved", log)
         self.assertTrue(run_args[0]["paid_referee"])
-        self.assertIn("[QS-06] PASS Build, gate, and publish developer preview", log)
+        self.assertIn("[QS-06] PASS Build and publish developer preview", log)
         open_browser.assert_called_once_with(preview_url)
 
     def test_shared_build_publishes_and_opens_preview_by_default(self) -> None:
@@ -392,7 +392,7 @@ class CloudProfileTests(unittest.TestCase):
             "devel/alice/rooftop-solar.html"
         )
         process = MagicMock()
-        process.stdout = io.StringIO(f"PREVIEW_URL={expected_url}\n")
+        process.stdout = io.StringIO(f"GATE_RESULT=not-run\nPREVIEW_URL={expected_url}\n")
         process.wait.return_value = 0
         with tempfile.TemporaryDirectory() as log_dir:
             with (
@@ -407,7 +407,7 @@ class CloudProfileTests(unittest.TestCase):
         self.assertIn("--preview-user", command)
         self.assertEqual(command[command.index("--preview-user") + 1], "alice")
         self.assertEqual(result[1], expected_url)
-        self.assertIn("preview was published", result[0])
+        self.assertIn("production comparison was not run", result[0])
 
     def test_developer_command_forwards_pinned_sources_to_remote_build(self) -> None:
         from tools.pipeline_webui.cloud import cloud_command
@@ -420,6 +420,7 @@ class CloudProfileTests(unittest.TestCase):
         command.extend(["--survey-overrides-b64", encoded, "--no-pointcloud"])
         process = MagicMock()
         process.stdout = io.StringIO(
+            "GATE_RESULT=not-run\n"
             "PREVIEW_URL=https://storage.googleapis.com/rewiring-solar-previews/"
             "devel/alice/rooftop-solar.html\n")
         process.wait.return_value = 0

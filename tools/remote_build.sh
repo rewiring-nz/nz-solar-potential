@@ -8,12 +8,11 @@
 #   tools/remote_build.sh --yield-only --publish                   # the sun changed, not the roofs
 #   tools/remote_build.sh --regions queenstown-lakes-district/queenstown/sunshine-bay --fetch --preview-user alice
 #   tools/remote_build.sh --regions newtown --paid-referee       # approve the paid referee
-#   tools/remote_build.sh --regions newtown --preview-user alice --interactive  # ask at a failed gate
+#   tools/remote_build.sh --regions newtown --interactive         # ask at a failed district gate
 #
-# GATE: a failed gate never blocks a build-only run or a developer preview; it
-# prints "GATE WARNING" and continues so unattended runs scale. --interactive
-# stops and asks instead (and stops when there is no terminal). Production
-# --publish needs a passing gate or --reviewed "why" for reviewable flags.
+# GATE: a failed gate never blocks a build-only run; --interactive stops and
+# asks instead. Isolated developer selections do not run the live gate.
+# Production --publish needs a passing gate or --reviewed "why" for reviewable flags.
 # Missing published regions or a gate that could not run block production.
 # The script prints
 # GATE_RESULT=pass|flagged|not-run for callers (tools/pipeline.py).
@@ -107,6 +106,12 @@ done
 [ -n "$PREVIEW_USER" ] && ! printf '%s' "$PREVIEW_USER" | grep -Eq '^[A-Za-z0-9]([A-Za-z0-9-]{0,37}[A-Za-z0-9])?$' && {
   echo "--preview-user must be a 1-39 character alphanumeric/hyphen alias"; exit 2;
 }
+[ -n "$PREVIEW_USER" ] && [ "$INTERACTIVE" -eq 1 ] && {
+  echo "--interactive requires a live production comparison; isolated developer builds do not run that gate."; exit 2;
+}
+[ -n "$PREVIEW_USER" ] && [ -n "$MODE" ] && {
+  echo "--force and --yield-only are not supported for isolated developer builds."; exit 2;
+}
 case "$REGIONS" in *[!a-z0-9_/\ -]*) echo "region ids are LINZ locality ids <council>/<town>/<suburb> (lower-case letters, digits, - and /) or legacy names (lower-case letters, digits and _)"; exit 2 ;; esac
 
 # Decide the paid referee here, before any cloud call: the build on the VM runs
@@ -176,9 +181,19 @@ fi
 if [ "$INCLUDE_IMAGERY" -eq 0 ]; then
   steps="$steps SOLAR_DEMOLISHED=0 SOLAR_SELECTED_FACES=0"
 fi
-[ $FETCH -eq 1 ] && steps="$steps && .venv/bin/python src/fetch_regions.py $REGIONS"
-steps="$steps && bash src/run_district_build.sh $MODE${REGIONS:+ --regions \"$REGIONS\"}"
-SSH "rm -f ~/remote_build.log; nohup bash -c '($steps) >> ~/remote_build.log 2>&1; echo REMOTE_BUILD_RC=\$? >> ~/remote_build.log' >/dev/null 2>&1 &"
+REMOTE_LOG=remote_build.log
+if [ -n "$PREVIEW_USER" ]; then
+  [ -n "$REGIONS" ] || { echo "Developer builds require explicit regions"; exit 2; }
+  REMOTE_LOG="remote_developer_build.$(python3 -c 'import uuid; print(uuid.uuid4().hex)').log"
+  steps="$steps && bash tools/developer_workspace.sh --regions \"$REGIONS\" --user \"$PREVIEW_USER\""
+  [ -n "$CANDIDATE_SELECTION_ID" ] && steps="$steps --selection-id \"$CANDIDATE_SELECTION_ID\""
+  [ "$REFEREE" -eq 1 ] && steps="$steps --paid-referee"
+  [ "$INCLUDE_IMAGERY" -eq 0 ] && steps="$steps --no-imagery"
+else
+  [ $FETCH -eq 1 ] && steps="$steps && .venv/bin/python src/fetch_regions.py $REGIONS"
+  steps="$steps && bash src/run_district_build.sh $MODE${REGIONS:+ --regions \"$REGIONS\"}"
+fi
+SSH "rm -f ~/$REMOTE_LOG; nohup bash -c '($steps) >> ~/$REMOTE_LOG 2>&1; echo REMOTE_BUILD_RC=\$? >> ~/$REMOTE_LOG' >/dev/null 2>&1 &"
 echo "  started: $steps"
 seen=0
 while :; do
@@ -188,12 +203,25 @@ while :; do
   # would run the EXIT trap and stop a healthy build.
   [ -z "$s" ] && { echo "  (could not read VM status; retrying)"; continue; }
   [ "$s" = RUNNING ] || { echo "VM is $s -- preempted or stopped mid-build; run the same command again to resume"; exit 1; }
-  n=$(SSH "wc -l < ~/remote_build.log" | tr -dc 0-9); n=${n:-0}
-  if [ "$n" -gt "$seen" ]; then SSH "sed -n '$((seen+1)),${n}p' ~/remote_build.log" | cut -c1-220; seen=$n; fi
-  SSH "grep -q '^REMOTE_BUILD_RC=' ~/remote_build.log && echo done" | grep -q done && break
+  n=$(SSH "wc -l < ~/$REMOTE_LOG" | tr -dc 0-9); n=${n:-0}
+  if [ "$n" -gt "$seen" ]; then SSH "sed -n '$((seen+1)),${n}p' ~/$REMOTE_LOG" | cut -c1-220; seen=$n; fi
+  SSH "grep -q '^REMOTE_BUILD_RC=' ~/$REMOTE_LOG && echo done" | grep -q done && break
 done
-rc=$(SSH "grep '^REMOTE_BUILD_RC=' ~/remote_build.log | tail -1 | cut -d= -f2" | tr -dc 0-9)
+n=$(SSH "wc -l < ~/$REMOTE_LOG" | tr -dc 0-9); n=${n:-0}
+if [ "$n" -gt "$seen" ]; then SSH "sed -n '$((seen+1)),${n}p' ~/$REMOTE_LOG" | cut -c1-220; fi
+rc=$(SSH "grep '^REMOTE_BUILD_RC=' ~/$REMOTE_LOG | tail -1 | cut -d= -f2" | tr -dc 0-9)
 [ "${rc:-1}" = 0 ] || { echo "BUILD FAILED (rc=$rc) -- nothing published"; exit 1; }
+if [ -n "$PREVIEW_USER" ]; then
+  gate_marker=$(SSH "grep -q '^GATE_RESULT=not-run$' ~/$REMOTE_LOG && echo verified")
+  [ "$gate_marker" = verified ] || { echo "PREVIEW FAILED -- missing production-comparison status"; exit 1; }
+  preview_url=$(SSH "sed -n 's/^PREVIEW_URL=//p' ~/$REMOTE_LOG | tail -1")
+  lower_user=$(printf '%s' "$PREVIEW_USER" | tr '[:upper:]' '[:lower:]')
+  case "$preview_url" in
+    https://storage.googleapis.com/*/devel/"$lower_user"/rooftop-solar.html) ;;
+    *) echo "PREVIEW FAILED -- publisher returned an invalid preview URL"; exit 1 ;;
+  esac
+  exit 0
+fi
 
 echo "=== gate against live ==="
 SSH "cd ~/solar-map && .venv/bin/python tools/predeploy_check.py; echo GATE_RC=\$?" | tee /tmp/remote_gate.$$
@@ -227,34 +255,6 @@ if [ "$GATE_RESULT" != pass ]; then
 fi
 echo "GATE_RESULT=$GATE_RESULT"
 
-if [ -n "$PREVIEW_USER" ]; then
-  echo "=== publish temporary developer preview ==="
-  SITE_ARGS=""
-  if [ -n "$CANDIDATE_SELECTION_ID" ]; then
-    candidate_out=$(SSH "cd ~/solar-map && .venv/bin/python tools/council_candidates.py create $REGIONS --target developer --selection-id '$CANDIDATE_SELECTION_ID'") || {
-      echo "CANDIDATE FAILED -- the build completed, but the selected-set candidate was not created"
-      exit 1
-    }
-    CANDIDATE_ID=$(printf '%s\n' "$candidate_out" | python3 -c 'import json,sys; print(json.load(sys.stdin)["candidate_id"])') || {
-      echo "CANDIDATE FAILED -- the candidate publisher returned invalid JSON"
-      exit 1
-    }
-    printf 'CANDIDATE_ID=%s\n' "$CANDIDATE_ID"
-    SITE_ARGS="--site-dir data/council_candidates/candidates/$CANDIDATE_ID/site"
-  fi
-  preview_out=$(SSH "cd ~/solar-map && .venv/bin/python tools/publish_preview.py --user '$PREVIEW_USER' --regions '$REGIONS' $SITE_ARGS") || {
-    echo "PREVIEW FAILED -- the build completed, but the public preview was not updated"
-    exit 1
-  }
-  printf '%s\n' "$preview_out"
-  preview_url=$(printf '%s\n' "$preview_out" | sed -n 's/^PREVIEW_URL=//p' | tail -1)
-  lower_user=$(printf '%s' "$PREVIEW_USER" | tr '[:upper:]' '[:lower:]')
-  case "$preview_url" in
-    https://storage.googleapis.com/*/devel/"$lower_user"/rooftop-solar.html) ;;
-    *) echo "PREVIEW FAILED -- publisher returned an invalid preview URL"; exit 1 ;;
-  esac
-  echo "PREVIEW_URL=$preview_url"
-fi
 [ $PUBLISH -eq 1 ] || { echo "built and gated; re-run with --publish to publish"; exit 0; }
 
 echo "=== publish from the VM ==="

@@ -52,10 +52,10 @@ flowchart TB
 Cylinders are data, subroutine boxes are scripts or stages, the rounded node
 is the map. Per-region intermediates stay separate from the combined served
 set; no root-level merged solar-potential GeoJSON is required by the map.
-Outline-fit/repeated-roof precomputation and demolition screening are
-district-path additions; local and worker orchestration do not run them.
-Those builds can still read existing outline-fit/repeated-roof sidecars.
-The direct layout-to-derive edge represents paths without demolition screening.
+The shared per-region plan runs outline-fit/repeated-roof preparation and
+demolition screening in each build engine; switches and degraded inputs can
+still skip optional steps. The direct layout-to-derive edge represents paths
+without demolition screening.
 
 ## Module boundaries
 
@@ -144,8 +144,9 @@ retention, capability limits and recovery.
   One worker is the default. Different regional tasks can run concurrently in
   one checkout, while duplicate-region claims and shared map fan-in remain
   serialised. The existing GCS fleet queue is not yet migrated to this protocol.
-- `tools/remote_build.sh`: shared-VM sync, district build, gate and optional
-  publication; also called directly by the GitHub build workflow.
+- `tools/remote_build.sh`: shared-VM sync, isolated local-executor Developer
+  preview or district build and production gate; also called directly by the
+  GitHub build workflow.
 - `src/build_region.sh`, `src/worker.sh`, `src/gcs_queue.py`: regional worker
   build, queue ownership and regional publication. See
   [scale architecture](../maintainers/scale-architecture.md).

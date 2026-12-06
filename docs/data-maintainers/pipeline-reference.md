@@ -709,11 +709,10 @@ run or `--yes` declines. `--paid-referee` / `--no-paid-referee` answer it in adv
 See [demolition screening](dataset-operations.md#demolition-screening).
 
 **Unattended and interactive runs.** `--yes` (`-y`) accepts the cloud cost
-estimate without a prompt; the estimate is still printed and logged. Review
-gates never block a run by default: a failed deploy gate on the shared cloud
-preview prints `GATE WARNING` and continues. `--interactive` stops and asks
-at a failed gate instead (it cannot be combined with `--yes`). The local
-pipeline has no review gate, so `--interactive` changes nothing there. See
+estimate without a prompt; the estimate is still printed and logged. The
+isolated shared Developer preview does not run the live production gate and
+reports `GATE_RESULT=not-run`; `--interactive` is unavailable for that path.
+The local pipeline has no review gate, so `--interactive` changes nothing there. See
 [cloud quickstart: deploy gate](quickstart-cloud.md#deploy-gate).
 
 Exact definitions: [tools/pipeline.py](../../tools/pipeline.py).

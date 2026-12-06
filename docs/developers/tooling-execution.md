@@ -13,7 +13,7 @@ catalogue of research scripts or individual processing/debug commands.
 Solid arrows below mean invocation or task hand-off, not data dependencies;
 dotted arrows mean "reads". There is one launch path per audience, but three
 **build engines** run regions: the local executor inside `pipeline.py`,
-`run_district_build.sh` (shared VM, through `remote_build.sh`) and
+`run_district_build.sh` (production shared VM, through `remote_build.sh`) and
 `build_region.sh` (fleet workers). All three read their per-region step list
 from one shared plan, [build_plan.py](../../src/build_plan.py); see
 [Stage plans across engines](#stage-plans-across-engines) for what is shared
@@ -31,8 +31,11 @@ flowchart TB
   Actions["GitHub build-and-publish workflow"] --> Remote
   Operator["Direct remote-build command"] --> Remote
   Remote --> Sync["tools/sync_vm.sh"]
-  Remote -->|--fetch| Fetch["src/fetch_regions.py"]
-  Remote --> District["src/run_district_build.sh"]
+  Remote -->|developer| DevWorkspace["Isolated Developer worktree"]
+  DevWorkspace --> Local
+  DevWorkspace --> Preview
+  Remote -->|production or build-only| Fetch["src/fetch_regions.py"]
+  Remote -->|production or build-only| District["src/run_district_build.sh"]
   Remote --> Gate["tools/predeploy_check.py"]
   Remote --> Preview["tools/publish_preview.py: developer preview"]
   Remote --> Release["tools/publish_served.py: production release"]
@@ -54,7 +57,8 @@ flowchart TB
   Relay --> Release
 ```
 
-The remote launcher gates only after the district build succeeds.
+The remote launcher gates only after the district build succeeds. Isolated
+Developer candidates do not run a production comparison.
 Regional worker publication is **not** the production release gate: it
 stores regional build outputs and packs, not a new live map version.
 The deployment relay reviews an existing build; it does not build regions.
@@ -68,9 +72,9 @@ the caller invokes those steps separately and checks their results.
 | [quickstart.sh](../../quickstart.sh) | Delegates all arguments to the pipeline | Selects the project Python environment; cloud mode can use system Python | No separate workflow |
 | [pipeline.py](../../tools/pipeline.py), local | One configured region via loopback queue; one worker by default | Current checkout; fetches inputs and wide DEM; optional prediction; shared plan steps; task provenance guards; asks the paid-referee question at start | Replaces combined map data with that region, validates map contract, starts loopback preview; no production publish |
 | [pipeline_queue.py](../../tools/pipeline_queue.py) | Manual coordinator, submission, workers and status; no cloud credentials | JSON persistence; multiple worker processes; one active task per checkout | Runs existing local executor; explicit failure/interruption, no automatic retries |
-| Pipeline, shared cloud | Shared VM; defaults to `CLOUD_SHARED_BUILD["regions"]`; positional argument selects one region | Syncs configured `ref`, not the caller's branch/SHA; uses existing regional inputs; no `--fetch` forwarded; forwards the paid-referee answer | District build, live-comparison gate, public developer preview; Build data can pass one selected-set candidate ID, which makes the VM assemble only that frozen selection before publishing |
+| Pipeline, shared cloud | Shared VM; defaults to `CLOUD_SHARED_BUILD["regions"]`; accepts selected regions | Syncs configured `ref`, not the caller's branch/SHA; separate `~/solar-developer` worktree and data; local regional executor, survey pins and paid-referee answer | Validated selected-set candidate and public preview; no live production comparison |
 | Pipeline, cloud profile | Developer VM; one region, defaulting to `CLOUD_SHARED_BUILD["local_region"]` (a LINZ locality id) | Runs pipeline local mode in existing `~/nz-solar-potential` checkout over SSH; no automatic code sync; paid-referee answer passed as `SOLAR_DEMOLISHED_REFEREE` | Collects report/log; preview requires a separate SSH-tunnel action; no public publication |
-| [remote_build.sh](../../tools/remote_build.sh) / [GitHub workflow](../../.github/workflows/build-and-publish.yml) | Shared VM; `--regions "a b"` or district default when omitted | Syncs a branch (`main` by default); optional fetch; normal, force or yield-only build; paid-referee question (or `--paid-referee`/`--no-paid-referee`, workflow input `paid_referee`) before any cloud call | Gates; optionally publishes production or developer preview, never both. A Developer Build data candidate freezes and assembles the explicit selection before preview publication. Production switches and commits `site-config.js` |
+| [remote_build.sh](../../tools/remote_build.sh) / [GitHub workflow](../../.github/workflows/build-and-publish.yml) | Shared VM; `--regions "a b"` or district default when omitted | Syncs a branch (`main` by default); Developer uses isolated local execution; district path supports optional fetch, force and yield-only | District path gates and optionally publishes production; Developer assembles a preview without a production comparison |
 | [run_district_build.sh](../../src/run_district_build.sh) | Run on build VM; explicit region list or `all_areas()` | Inputs and selected faces prepared separately; shared plan steps; per-building incremental planner; force/yield-only options | Demolition screening on normal/force path; emits build regions, combines available emitted regions; no preview server or publication |
 | [build_region.sh](../../src/build_region.sh) | One region on a worker; queue task can supply a bbox not in config | Attempts pack restore, fetches inputs, deduplicates outlines, predicts faces in shards; shared plan steps | Emits region; publishes and reclaims inputs unless `--no-publish`; no combine or production gate |
 | [enqueue_regions.py](../../tools/enqueue_regions.py), [fleet.sh](../../tools/fleet.sh), [worker.sh](../../src/worker.sh) | Queue from config or planner; workers claim regions | Fleet image plus startup `git pull`; no run-wide commit pinning; `fleet.sh up` asks the paid-referee question once and bakes the answer into worker startup | Per-region queue state and logs; optional worker self-deletion; no automatic global combine or live release |
@@ -106,18 +110,21 @@ flowchart LR
   end
   subgraph Caller["Developer laptop or GitHub Actions runner"]
     Launch["Pipeline shared mode or remote_build.sh"]
-    Control["Poll build; request gate and publish over IAP"]
+    Control["Poll build over IAP"]
     Switch["Production only: commit site-config.js switch"]
   end
   subgraph Shared["Shared build VM"]
     Checkout["~/solar-map checkout"]
+    Developer["~/solar-developer: local regional executor and candidate"]
+    DeveloperPreview["Validate and publish Developer preview"]
     Build["District build and combined data"]
     GatePublish["Gate and publisher processes"]
     Checkout --> Build --> GatePublish
+    Checkout --> Developer --> DeveloperPreview
   end
   Launch -->|IAP: sync and launch| Checkout
   Control -->|IAP: subsequent commands| GatePublish
-  GatePublish --> PreviewBucket[("Public developer-preview bucket")]
+  DeveloperPreview --> PreviewBucket[("Public developer-preview bucket")]
   GatePublish --> ReleaseBucket[("Public versioned tiles bucket")]
   ReleaseBucket -.->|release version used by| Switch
   subgraph Profile["Separate developer VM"]
@@ -201,7 +208,7 @@ This cost is not included in the quickstart's VM/hosting estimate.
 The plan covers the per-region steps. Everything around them is still
 engine-specific:
 
-| Phase | Pipeline local / profile VM | District / shared VM | Region worker |
+| Phase | Pipeline local / profile VM / shared Developer worktree | District / production VM | Region worker |
 | --- | --- | --- | --- |
 | Inputs | Fetch region and shared wide DEM | Prepared separately, or remote launcher's optional `--fetch` | Restore pack or fetch; regional fetch handles point clouds; outline dedupe |
 | Prediction | Optional; missing dependencies/checkpoints or prediction failure can degrade/skip | Separate precompute, not part of district script | Sharded prediction; shard failure stops build; separate prediction marker |
@@ -252,11 +259,8 @@ flowchart TD
   Approval -->|yes| Ready["VM readiness, start if needed, sync code"]
   Ready --> Build["Launch remote build with nohup; caller polls"]
   Build -->|nonzero exit or VM stops| Failed["Report failure; do not publish"]
-  Build -->|success| Gate{"Deployment gate"}
-  Gate -->|fail, default| Warn["GATE WARNING; continue without review"]
-  Gate -->|fail, --interactive and not yes| Failed
-  Gate -->|pass, or --interactive yes| Publish["Publish developer preview"]
-  Warn --> Publish
+  Build -->|success| Candidate["Assemble and validate selected candidate"]
+  Candidate --> Publish["Publish developer preview; production gate not run"]
   Publish -->|upload or URL check fails| Failed
   Publish -->|success| Open["Print URL (and any WARNING) and request browser opening"]
 ```
@@ -273,10 +277,9 @@ there still stops unless `--reviewed "why"` is given.
   Local preview readiness probes the page for HTTP 200 and
   PMTiles byte ranges for HTTP 206; it does not verify browser rendering.
 - **Shared runs:** the [cloud quickstart](../data-maintainers/quickstart-cloud.md#shared-build-vm)
-  locates the caller log. Remote `~/remote_build.log` is reused by subsequent
-  launches; regional logs are under `data/build_logs/`.
-  The build is detached, but the caller still owns polling, gate and
-  publication requests. Disconnecting is not an end-to-end durability
+  locates the caller log. District runs reuse `~/remote_build.log`; Developer
+  runs use distinct `~/remote_developer_build.<id>.log` files and their own
+  worktree's `data/pipeline_runs/`. Disconnecting is not an end-to-end durability
   guarantee; the launcher also stops a VM it started on normal exit unless
   `--keep-running` was passed directly to it.
 - **Fleet:** `queue/`, `claims/`, `done/`, `failed/` objects and per-worker

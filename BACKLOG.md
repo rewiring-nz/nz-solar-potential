@@ -1,5 +1,12 @@
 # Backlog
 
+Developer previews now run the local regional executor in a separate
+`~/solar-developer` VM worktree, then validate and publish a selected-set
+candidate. Production continues through the district build and deploy gate.
+The isolated preview reports the production comparison as not run. Offline
+tests cover the orchestration; no cloud build or browser review has run.
+Remote source-layer inventory and mapped raster-plan parity remain future work.
+
 Normal build VM starts temporarily bypass the Monitoring uptime lookup and
 monthly budget cap, with an explicit warning. Status and fleet checks remain
 unchanged. Remove the marked block in tools/vm_start.sh after Monitoring access

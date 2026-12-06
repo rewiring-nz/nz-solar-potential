@@ -1325,8 +1325,8 @@ def _confirm_shared_cloud_cost(
     estimate_text = f"{estimate:.2f}"
     log.detail(
         4,
-        f"This action will build and gate region(s) {config['regions']} on the shared VM, "
-        f"and publish a public preview. Calculated estimate: NZD ${estimate_text} "
+        f"This action will build region(s) {config['regions']} on the shared VM "
+        f"and publish a public preview without a production comparison. Calculated estimate: NZD ${estimate_text} "
         f"({basis}). Actual charges can be higher, especially if runtime or public "
         "downloads exceed these assumptions; this is not a spending cap.",
     )
@@ -1394,6 +1394,14 @@ def _run_shared_cloud_build(
         raise RuntimeError(
             "shared build completed without the expected developer preview URL; "
             "verify that the remote preview publisher succeeded."
+        )
+    if not gate_result:
+        raise RuntimeError("shared build omitted its production-comparison status")
+    if gate_result == "not-run":
+        return (
+            f"{GATE_WARNING_PREFIX} production comparison was not run for the isolated "
+            "developer selection; the preview is not approved for production.",
+            preview_url,
         )
     if gate_result and gate_result != "pass":
         return (
@@ -1886,8 +1894,7 @@ def _argument_parser(default_area: str) -> argparse.ArgumentParser:
              "does not approve the paid referee, gcloud installation, or --confirm targets")
     prompting.add_argument(
         "--interactive", action="store_true",
-        help="stop and ask before continuing past a failed review gate; by default a failed "
-             "gate on a developer preview logs a warning and continues")
+        help="ask before continuing past a failed review gate; unavailable for shared developer builds")
     parser.add_argument("--workers", type=int, default=1,
                         help="local queue worker processes (default: 1); different regions can run concurrently")
     parser.add_argument("--queue-dir",
@@ -1908,6 +1915,9 @@ def main() -> int:
         args.profile or os.environ.get("SOLAR_CLOUD_PROFILE")
         if args.mode == "cloud" else args.profile
     )
+    if (args.interactive and args.mode == "cloud" and not selected_profile_name
+            and args.cloud in (None, "build")):
+        parser.error("--interactive is unavailable for isolated developer builds, which do not run the live gate")
     if args.survey_overrides_b64 is not None or args.no_pointcloud:
         action = args.cloud or ("build" if not selected_profile_name else "run")
         if args.mode != "cloud" or selected_profile_name or action != "build":
@@ -2043,7 +2053,7 @@ def main() -> int:
                     )
                 else:
                     build_result = log.step(
-                        6, "Build, gate, and publish developer preview",
+                        6, "Build and publish developer preview",
                         lambda: _run_shared_cloud_build(shared, shared["regions"], log),
                     )
                     if build_result is None:

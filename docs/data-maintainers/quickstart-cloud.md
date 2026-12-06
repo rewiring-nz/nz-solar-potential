@@ -29,17 +29,15 @@ Before running:
 - Commit and push to `CLOUD_SHARED_BUILD["ref"]` in [config.py](../../config.py).
   The launcher does not automatically use your local branch or commit.
 - Choose a region. A LINZ locality id (`<council>/<town>/<suburb>`, see
-  [Choosing an area](choosing-an-area.md)) is fetched on the VM before its
-  build (`tools/remote_build.sh --fetch`; existing inputs are reused). A
-  legacy `config.REGIONS` name must already be prepared on the VM; see
-  [dataset preparation](dataset-operations.md#2-fetch).
+  [Choosing an area](choosing-an-area.md)) is fetched in the Developer
+  workspace. Legacy `config.REGIONS` names use their configured bounds.
 - Confirm with the administrator that
   [preview hosting](team-access.md#preview-hosting-administration)
   is configured. Preflight does not check bucket readiness.
 - Unset `SOLAR_CLOUD_PROFILE` if it is selecting a developer VM.
 
 The launcher checks cloud access, asks for cost approval, starts the VM if
-needed, builds, gates and publishes a public developer preview. The default
+needed, builds and publishes a public developer preview. The default
 region is `CLOUD_SHARED_BUILD["regions"]`
 (`queenstown-lakes-district/queenstown/sunshine-bay`); a positional region
 id overrides it.
@@ -68,7 +66,7 @@ more, or you publish several runs in 14 days. Disk charges continue while a
 VM is stopped. Check prices with the
 [Google Cloud pricing calculator](https://cloud.google.com/products/calculator).
 
-The shared district build includes demolition screening that can
+The regional build includes demolition screening that can
 call a paid external vision API with survey/current image crops. The
 VM/disk/preview estimate above does **not** include that API cost. Obtain
 separate authorization for that cost and image transfer before running with
@@ -87,16 +85,9 @@ Preflight and profile status/delete actions do not ask for this approval.
 
 ### Deploy gate
 
-The build is compared with the live site by `tools/predeploy_check.py`. By
-default a failed gate does not stop the run: `remote_build.sh` prints
-`GATE WARNING` lines with the flagged list, publishes the developer preview,
-and QS-06 and the final output start with `WARNING:`. Read the list before
-any production publish; a drop is not automatically wrong (better geometry
-and the demolished stage remove panels).
-
-Pass `--interactive` to stop at a failed gate and answer `yes` to continue;
-anything else, or no terminal, stops before the preview is published.
-`--interactive` and `--yes` cannot be combined. Production publishing
+The isolated Developer selection does not run the production comparison:
+it reports `GATE_RESULT=not-run` and its preview is not production approval.
+`--interactive` is unavailable for this path. Production publishing
 (`tools/remote_build.sh --publish`) needs a passing gate or `--reviewed "why"`
 for reviewable roof flags. A missing published region or an unavailable
 coverage check blocks production even with `--reviewed`. Rebuild or restore
@@ -104,7 +95,7 @@ the missing areas and rerun the gate.
 
 ### Developer preview
 
-A gated build is published to:
+A verified selected-set preview is published to:
 
 ```text
 https://storage.googleapis.com/rewiring-solar-previews/devel/GITHUB_ALIAS/rooftop-solar.html

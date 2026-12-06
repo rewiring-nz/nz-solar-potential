@@ -196,7 +196,9 @@ failed, cancelled or blocked locality prevents candidate creation.
 Tasks tracks the whole selection through locality work, frozen capture, combine,
 terrain, verification and preview. The 25-region estimate limit is an internal
 planning chunk; it does not create unrelated candidates. A Developer selection
-is one shared-VM district operation and one candidate.
+uses the local regional executor sequentially in an isolated shared-VM worktree
+and produces one candidate. The isolated selection does not run the live
+production comparison; it reports `GATE_RESULT=not-run`.
 
 Local candidates open through an immutable loopback URL:
 

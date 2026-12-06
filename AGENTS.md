@@ -76,8 +76,8 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   current map data. `--workers` manually selects local queue concurrency
   (default 1); batch workers run `--regional-only` so final combine and
   validation stay serialised. Logs: `data/pipeline_runs/<run-id>/run.log` and
-  `report.md`. Local by default. `--mode cloud` builds and gates on the
-  shared VM, then publishes a public developer preview after the user
+  `report.md`. Local by default. `--mode cloud` builds in an isolated
+  worktree on the shared VM, then publishes a public developer preview after the user
   approves the cost; defaults in `config.CLOUD_SHARED_BUILD`, preview owner
   from the GitHub SSH identity (GitHub CLI fallback).
   `--mode cloud --profile <name>` uses a per-developer VM; `--cloud` runs a
@@ -130,7 +130,7 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   Local candidates freeze into ignored `data/council_candidates/`, combine a
   standalone map with selected markup and both terrain layers, and open through
   `/council-candidates/<id>/rooftop-solar.html`. Developer selections run one
-  shared-VM operation and use the same candidate contract before updating the
+  shared-VM operation using the local regional executor and use the same candidate contract before updating the
   alias preview pointer. Candidate creation does not itself push to private
   cloud staging or publish production; there is no automatic candidate cleanup.
 - **Push to cloud staging** submits selected completed local build outputs through
@@ -341,17 +341,17 @@ figure for the same thing. Code enforces this:
   checks nested region summaries against the combined build's region list.
   Roll back by pointing
   `site-config.js` `dataBase`/`dataVersion` at an older folder.
-- **Review gates warn on previews and block only production.** A failed
+- **Review gates block production.** A failed
   `tools/predeploy_check.py` gate in `tools/remote_build.sh` prints
-  `GATE WARNING` and continues for build-only runs and developer previews,
+  `GATE WARNING` and continues for build-only district runs,
   so unattended runs are not held up by human review; `--interactive` stops
-  and asks instead. Production `--publish` needs a passing gate or
+  and asks instead. Isolated Developer selections do not run the live gate
+  and report `GATE_RESULT=not-run`. Production `--publish` needs a passing gate or
   `--reviewed "<why>"` for reviewable flags; missing coverage and unavailable
   checks cannot be overridden.
 - **Developer previews are separate from production.** The shared cloud
-  quickstart publishes each gated build to the public preview
-  bucket in `config.CLOUD_SHARED_BUILD["preview_bucket"]` (with a warning
-  when the gate flagged items), under immutable
+  quickstart publishes each verified selected-set candidate to the public preview
+  bucket in `config.CLOUD_SHARED_BUILD["preview_bucket"]`, under immutable
   `devel/<alias>/runs/` paths, and updates only that alias's pointer. The
   bucket expires `devel/` objects after `preview_retention_days`. Never put
   private inputs or production releases there.

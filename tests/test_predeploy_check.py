@@ -150,6 +150,58 @@ class LaptopDeployGateTests(unittest.TestCase):
 
 
 class RemoteDeployGateTests(unittest.TestCase):
+    def test_developer_runs_isolated_workspace_and_reports_unrun_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tools").mkdir()
+            (root / "bin").mkdir()
+            shutil.copyfile(ROOT / "tools/remote_build.sh", root / "tools/remote_build.sh")
+            scripts = {
+                "python3": """#!/bin/sh
+case "$*" in *uuid*) echo 0123456789abcdef0123456789abcdef ;; *) printf 'project\\tvm\\tzone\\tuser\\n' ;; esac
+""",
+                "sleep": "#!/bin/sh\nexit 0\n",
+                "gcloud": """#!/bin/bash
+printf '%s\\n' "$*" >> "$FAKE_CALLS"
+if [[ "$*" == *"instances describe"* ]]; then echo RUNNING; exit 0; fi
+cmd="${@: -1}"
+case "$cmd" in
+  "echo up") echo up ;;
+  *"grep -q"*"REMOTE_BUILD_RC"*) echo done ;;
+  *"grep -q"*"GATE_RESULT"*) echo verified ;;
+  *"cut -d= -f2"*) echo 0 ;;
+  *"wc -l"*) echo 3 ;;
+  *"sed -n"*"PREVIEW_URL"*) echo "https://storage.googleapis.com/test-bucket/devel/tester/rooftop-solar.html" ;;
+  *"sed -n"*) printf 'GATE_RESULT=not-run\\nPREVIEW_URL=https://storage.googleapis.com/test-bucket/devel/tester/rooftop-solar.html\\nREMOTE_BUILD_RC=0\\n' ;;
+esac
+exit 0
+""",
+            }
+            for name, content in scripts.items():
+                path = root / "bin" / name
+                path.write_text(content)
+                path.chmod(0o755)
+            sync = root / "tools/sync_vm.sh"
+            sync.write_text("#!/bin/sh\nexit 0\n")
+            sync.chmod(0o755)
+            calls = root / "calls"
+            env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}",
+                       FAKE_CALLS=str(calls))
+            result = subprocess.run(
+                ["bash", str(root / "tools/remote_build.sh"), "--regions", "pilot",
+                 "--preview-user", "tester", "--candidate-selection-id", "selection-1",
+                 "--no-paid-referee", "--no-imagery"],
+                cwd=root, env=env, text=True, capture_output=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn("GATE_RESULT=not-run", result.stdout)
+            self.assertIn("PREVIEW_URL=https://storage.googleapis.com/", result.stdout)
+            commands = calls.read_text()
+            self.assertIn("tools/developer_workspace.sh", commands)
+            self.assertIn("--selection-id", commands)
+            self.assertIn("--no-imagery", commands)
+            self.assertNotIn("src/run_district_build.sh", commands)
+            self.assertNotIn("tools/predeploy_check.py", commands)
+
     def test_coverage_blocks_production_but_not_build_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
