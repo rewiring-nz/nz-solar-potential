@@ -544,14 +544,17 @@ minutes; a build can only start from the estimate that was shown.
 **⚙ Config** holds settings that are rarely needed.
 
 - **Production baseline readiness** reads the live site's configuration and
-  complete region list, then checks local emitted outputs against the local
-  release contract. They are not proven to match the published version and
-  are marked unverified. Queued or running local
-  builds prevent their mutable outputs from being inspected. The check does not
+  complete region list, checks local emitted outputs against the local release
+  contract, and verifies the integrity and contract of staged copies, including
+  imported copies. Neither is proven to match the published version, so areas
+  with these inputs are marked unverified. Queued or running local
+  builds prevent their mutable outputs from being inspected, but do not prevent
+  inspection of frozen staged copies. The check does not
   inspect remote staging or the build VM, assemble a candidate, or block the
-  existing production workflow. A missing area can be selected in the area
-  tree for a grouped build estimate; areas absent from the tree or already
-  queued are skipped and reported. Choose Local or Developer before building.
+  existing production workflow. Missing areas can be selected for replacement;
+  optionally select areas with unverified inputs as well. Areas absent from the
+  tree or already queued are skipped and reported. Choose Local or Developer
+  before building.
   The check warns when the checkout's configuration differs from the live
   GitHub Pages deployment. It retries only on request if the live configuration
   changes while the baseline is read; the result is a snapshot, not a deployment lock.
@@ -598,10 +601,15 @@ promotion are not implemented.
 An operator can submit frozen staging copies from either machine with
 `tools/cloud_staging_cli.py upload <staging-id> [<staging-id> ...]`.
 For a Developer candidate the IDs are in its `manifest.json` under
-`region_builds`. The command prints verified bytes, destination and a cost
-estimate, then requires `Upload` at a terminal. It does not start the VM;
-obtain the separate VM-cost approval before using it. Storage continues to
-incur charges, and the estimate is not a spending cap.
+`region_builds`. Alternatively, run `tools/cloud_staging_cli.py
+upload-candidate <candidate-id> [--regions <region> ...]` on the machine
+holding the candidate and its staged copies. It verifies the complete
+candidate and binds each chosen copy to its recorded manifest hash; omit
+`--regions` to select the whole candidate (at most 100 regions). Both upload
+commands print verified bytes, destination and a cost estimate, then require
+`Upload` at a terminal. They do not start the VM; obtain separate VM-cost
+approval before using one. Storage continues to incur charges, and the
+estimate is not a spending cap.
 
 The upload result records `staging_id` and `source_manifest_sha256`. On another
 machine, `tools/cloud_staging_cli.py import <staging-id> <source-manifest-sha256>`
@@ -620,6 +628,17 @@ an integrity check; assembly verifies them. An active local release is carried
 forward; conflicting ownership, mixed assumptions or invalid inputs block
 assembly. The preview omits terrain and markup and cannot be promoted to
 production through this interface. No production comparison runs.
+
+To prepare a candidate covering the current production region list from
+already-imported staging copies, run `tools/cloud_release.py assemble
+<staging-id> [<staging-id> ...]` on the assembly machine. It refuses missing production
+regions and asks for explicit approval to replace every live region: the
+existing live dataset does not identify its original regional staging copies.
+It rechecks the live baseline and staged hashes before and after assembly.
+The result is a frozen local candidate with 3D disabled, not a cloud release
+or a production promotion. `tools/cloud_release.py gate <release-id>` compares
+that exact candidate against live, rechecks its hashes and baseline, and records
+the result only if the existing production gate passes. It does not publish.
 
 For recovery, use
 `tools/regional_staging.py --help` and `tools/local_releases.py --help` with

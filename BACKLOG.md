@@ -15,6 +15,13 @@ and verified import by staging ID and source-manifest hash. Imported copies can
 join locally staged regions in a local release candidate; terrain and markup
 remain unavailable. This has offline tests only: Developer UI staging,
 cloud assembly, production promotion and a real cloud round-trip remain open.
+Developer candidate uploads can now be submitted from the candidate's machine
+with `tools/cloud_staging_cli.py upload-candidate`, which verifies and binds its
+regional copies before terminal confirmation. `tools/cloud_release.py` prepares
+a local candidate from imported copies only when every live region is present
+and unverified replacements are explicitly accepted. The candidate disables 3D;
+its `gate` action runs the production comparison but cannot promote it. Developer
+panel staging and cloud-hosted assembly/promotion remain open.
 Build data Config can now capture selected local areas, import a pinned cloud
 submission with confirmation, and assemble a local mixed-source candidate.
 API tests use fake cloud storage; no real cloud round-trip or production
@@ -80,8 +87,10 @@ candidate build or browser review has run yet.
 Build data now has a read-only production baseline readiness check against the
 deployed site's region list and local artifacts; it reports checkout drift and
 refuses a configuration change while reading the baseline. It flags
-unverified, missing and queued/building areas and can select missing tree
-areas for a grouped build estimate. The check does not inspect the VM or
+unverified, missing and queued/building areas and verifies the integrity of
+locally staged or imported copies, without claiming they match production.
+It can select missing areas and, only when requested, areas with unverified
+inputs for a grouped replacement build estimate. The check does not inspect the VM or
 remote staging, establish a match to the live release, or gate publishing.
 Developer staging in the panel, cloud candidate assembly and production
 promotion remain unimplemented.

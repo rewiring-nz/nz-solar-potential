@@ -140,6 +140,60 @@ class ReleaseTests(unittest.TestCase):
         refreshed = self.store.create([self.stage("other", "2")], 1)
         self.assertEqual(set(refreshed["region_builds"]), {"pilot", "other"})
 
+    def test_production_candidate_requires_coverage_and_explicit_replacements(self):
+        from tools.cloud_release import ProductionCandidates
+
+        class Remote:
+            def live_published_regions(self):
+                return {"data_base": "https://example.test/v1/", "data_version": "1",
+                        "regions": ["pilot", "other"], "checkout_matches_live": True}
+
+        service = ProductionCandidates(self.staging, self.store, Remote())
+        first = self.stage()
+        with self.assertRaisesRegex(ArtifactError, "lack staged inputs: other"):
+            service.plan([first])
+        second = self.stage("other", "2")
+        plan = service.plan([first, second])
+        with self.assertRaisesRegex(ArtifactError, "Confirm every unverified"):
+            service.assemble(plan, ["pilot"])
+        record = service.assemble(plan, ["other", "pilot"])
+        candidate = self.store.verify(record["release_id"])
+        self.assertEqual(set(candidate["region_builds"]), {"pilot", "other"})
+        self.assertIn("terrainAvailable: false",
+                      (self.store.path(record["release_id"]) / "site/site-config.js").read_text())
+        self.assertIsNone(self.store.state()["active"])
+        with patch("tools.cloud_release.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 0, "gate passed\n", "")) as run:
+            checked = service.gate(record["release_id"])
+        self.assertEqual(checked["manifest_sha256"], record["manifest_sha256"])
+        self.assertIn("--candidate-dir", run.call_args.args[0])
+        gate_record = self.store.root / "production-plans" / f'{record["release_id"]}.gate.json'
+        self.assertTrue(gate_record.exists())
+        with patch("tools.cloud_release.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 3, "missing region\n", "")):
+            with self.assertRaisesRegex(ArtifactError, "Production gate failed"):
+                service.gate(record["release_id"])
+        self.assertFalse(gate_record.exists())
+
+    def test_production_candidate_rejects_baseline_drift(self):
+        from tools.cloud_release import ProductionCandidates
+
+        class Remote:
+            version = "1"
+
+            def live_published_regions(self):
+                return {"data_base": f"https://example.test/v{self.version}/",
+                        "data_version": self.version, "regions": ["pilot"],
+                        "checkout_matches_live": True}
+
+        remote = Remote()
+        service = ProductionCandidates(self.staging, self.store, remote)
+        plan = service.plan([self.stage()])
+        remote.version = "2"
+        with self.assertRaisesRegex(ArtifactError, "changed"):
+            service.assemble(plan, ["pilot"])
+        self.assertEqual(self.store.list()["releases"], [])
+
     def test_tampering_blocks_approval_and_activation(self):
         identifier = self.candidate()
         self.store.approve(identifier, 0, "Inspected")

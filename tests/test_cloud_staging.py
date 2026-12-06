@@ -160,6 +160,45 @@ def test_local_corruption_prevents_any_upload():
         assert runner.calls == []
 
 
+def test_developer_candidate_upload_is_bound_to_frozen_staging():
+    from tools.regional_staging import manifest_hash
+
+    with tempfile.TemporaryDirectory() as tmp:
+        staging, identifier, cloud, runner = _fixture(tmp)
+        candidate_id = "a" * 32
+        document = {"target": "developer", "regions": ["pilot"],
+                    "region_builds": {"pilot": {
+                        "staging_id": identifier,
+                        "manifest_sha256": manifest_hash(staging.root / identifier)}}}
+
+        class Candidate:
+            def verify(self, value):
+                assert value == candidate_id
+                return document
+
+        candidates = Candidate()
+        approved = cloud.candidate_quote(candidates, candidate_id)
+        assert approved["regions"] == ["pilot"]
+        assert approved["quote"]["staging"][0]["staging_id"] == identifier
+        document["region_builds"]["pilot"]["manifest_sha256"] = "0" * 64
+        try:
+            cloud.submit_candidate(candidates, approved)
+        except ArtifactError as exc:
+            assert "differs from the Developer candidate" in str(exc)
+        else:
+            raise AssertionError("altered candidate was accepted")
+        assert runner.calls == []
+        document["region_builds"]["pilot"]["manifest_sha256"] = manifest_hash(staging.root / identifier)
+        assert cloud.submit_candidate(candidates, approved)["submissions"][0]["status"] == "complete"
+        document["target"] = "local"
+        try:
+            cloud.candidate_quote(candidates, candidate_id)
+        except ArtifactError as exc:
+            assert "Developer candidate" in str(exc)
+        else:
+            raise AssertionError("a local candidate was accepted as Developer output")
+
+
 def test_server_checksum_and_unexpected_objects_are_rejected():
     with tempfile.TemporaryDirectory() as tmp:
         _, identifier, cloud, runner = _fixture(tmp)
@@ -308,12 +347,24 @@ def test_existing_legacy_cloud_submission_can_be_retried():
 
 def test_cli_refuses_noninteractive_cloud_operations():
     from tools import cloud_staging_cli
+    from tools.regional_staging import manifest_hash
 
     with tempfile.TemporaryDirectory() as tmp:
-        _, identifier, cloud, runner = _fixture(tmp)
+        staging, identifier, cloud, runner = _fixture(tmp)
+        candidate_id = "a" * 32
+        candidate = {"target": "developer", "regions": ["pilot"],
+                     "region_builds": {"pilot": {"staging_id": identifier,
+                         "manifest_sha256": manifest_hash(staging.root / identifier)}}}
+        class Candidates:
+            def verify(self, value):
+                assert value == candidate_id
+                return candidate
+
         with patch.object(cloud_staging_cli, "CloudStaging", return_value=cloud), \
+                patch.object(cloud_staging_cli, "CouncilCandidateStore", return_value=Candidates()), \
                 patch.object(cloud_staging_cli.sys.stdin, "isatty", return_value=False):
             assert cloud_staging_cli.main(["upload", identifier]) == 1
+            assert cloud_staging_cli.main(["upload-candidate", candidate_id]) == 1
             assert cloud_staging_cli.main(["import", identifier, "0" * 64]) == 1
         assert runner.calls == []
 
@@ -323,6 +374,7 @@ if __name__ == "__main__":
     test_upload_is_idempotent_and_manifest_is_commit_marker()
     test_interrupted_upload_resumes_and_remote_mismatch_is_rejected()
     test_local_corruption_prevents_any_upload()
+    test_developer_candidate_upload_is_bound_to_frozen_staging()
     test_server_checksum_and_unexpected_objects_are_rejected()
     test_import_verified_submission_without_changing_current_selection()
     test_import_rejects_partial_or_corrupted_submission()

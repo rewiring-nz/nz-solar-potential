@@ -129,6 +129,41 @@ class CloudStaging:
             raise ArtifactError("The staged selection or estimate changed; estimate the cloud push again", 409)
         return quote
 
+    def candidate_quote(self, candidates, candidate_id: str, regions: list[str] | None = None) -> dict:
+        """Bind an upload to the frozen regional copies in a Developer candidate."""
+        candidate = candidates.verify(artifact_id(candidate_id))
+        if candidate.get("target") != "developer":
+            raise ArtifactError("Cloud Developer staging requires a Developer candidate", 409)
+        builds = candidate["region_builds"]
+        selected = candidate["regions"] if regions is None else regions
+        if (not isinstance(selected, list) or not selected or len(selected) > 100
+                or any(not isinstance(region, str) for region in selected)
+                or len(set(selected)) != len(selected)
+                or not set(selected).issubset(builds)):
+            raise ArtifactError("Select between one and 100 distinct candidate regions", 400)
+        identifiers = [artifact_id(builds[region]["staging_id"]) for region in selected]
+        quote = self.estimate(identifiers)
+        for region, row in zip(selected, quote["staging"]):
+            if (row["region_id"] != region
+                    or row["manifest_sha256"] != builds[region]["manifest_sha256"]):
+                raise ArtifactError(f"{region}: staged copy differs from the Developer candidate", 409)
+        return {"candidate_id": candidate_id, "regions": list(selected), "quote": quote}
+
+    def submit_candidate(self, candidates, approved: dict,
+                         progress: Callable[..., None] | None = None) -> dict:
+        """Recheck the candidate and approved upload before writing cloud objects."""
+        if not isinstance(approved, dict):
+            raise ArtifactError("Developer staging requires an approved candidate quote", 400)
+        try:
+            current = self.candidate_quote(candidates, approved["candidate_id"], approved["regions"])
+        except KeyError as exc:
+            raise ArtifactError("Developer staging requires an approved candidate quote", 400) from exc
+        if current != approved:
+            raise ArtifactError("The Developer candidate or upload estimate changed; review it again", 409)
+        quote = current["quote"]
+        return self.submit([row["staging_id"] for row in quote["staging"]], progress,
+                           quote_id=quote["quote_id"], cost_nzd=quote["cost_nzd"])
+
     def submit(self, staging_ids: list[str], progress: Callable[..., None] | None = None,
                quote_id: str | None = None, cost_nzd: str | None = None,
                require_current: bool = False) -> dict:

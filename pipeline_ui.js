@@ -138,6 +138,15 @@
   let cloudUploadSummary = null;
   let defaultsQueueing = false;
   let readiness = null;
+  function readinessSelection() {
+    if (!readiness) return [];
+    return readiness.regions.filter((row) => row.status === "missing" ||
+      ($("readiness-replace-unverified").checked && row.status === "unverified"));
+  }
+  function updateReadinessSelection() {
+    $("readiness-select-all").disabled = !writable || !readinessSelection().length;
+  }
+  $("readiness-replace-unverified").addEventListener("change", updateReadinessSelection);
   $("readiness-refresh").addEventListener("click", async () => {
     $("readiness-refresh").disabled = true;
     $("readiness-select-all").disabled = true;
@@ -147,15 +156,17 @@
       const rows = readiness.regions;
       $("readiness-status").textContent = `Deployed production ${readiness.data_version || "(version unknown)"}: ` +
         `${rows.length} regions. Local artifacts are not proven to match production.` +
-        (readiness.checkout_matches_live ? "" : " This checkout's configuration differs from the live site.");
+        (readiness.checkout_matches_live ? "" : " This checkout's configuration differs from the live site.") +
+        (readiness.warnings || []).map((warning) => ` ${warning}`).join("");
       $("readiness-list").innerHTML = rows.map((row) => {
-        const detail = row.candidates.map((candidate) => candidate.source).join(", ");
+        const detail = row.candidates.map((candidate) => candidate.source +
+          (candidate.staging_id ? ` ${candidate.staging_id}` : "")).join(", ");
         const busy = row.building.length ? ` · queued or running: ${row.building.join(", ")}` : "";
         return `<div><b>${esc(row.region)}</b> · ${esc(row.status)}${esc(busy)}` +
           `${detail ? ` · ${esc(detail)}` : ""}` +
           `${row.errors.map((error) => `<div class="warn">${esc(error)}</div>`).join("")}</div>`;
       }).join("");
-      $("readiness-select-all").disabled = !rows.some((row) => row.status === "missing");
+      updateReadinessSelection();
     } catch (error) {
       readiness = null;
       $("readiness-list").textContent = "";
@@ -171,20 +182,20 @@
       const {lanes} = await api("queue");
       const active = Object.values(lanes).flatMap((lane) => lane.work_items || lane.jobs || [])
         .filter((job) => job.status === "queued" || job.status === "running" || job.status === "pending");
-      const missing = readiness.regions.filter((row) => row.status === "missing");
-      const available = missing.filter((row) => tree.leaves.has(row.region) &&
+      const requested = readinessSelection();
+      const available = requested.filter((row) => tree.leaves.has(row.region) &&
         !active.some((job) => (job.regions || []).some((id) =>
           id === row.region || id.startsWith(row.region + "/grid-"))));
       available.forEach((row) => selected.add(row.region));
       render();
       location.hash = "";
-      $("act-notes").textContent = `${available.length} missing area(s) selected. ` +
-        `${missing.length - available.length} unavailable in the area tree or already queued; check readiness again. ` +
+      $("act-notes").textContent = `${available.length} area(s) selected for replacement. ` +
+        `${requested.length - available.length} unavailable in the area tree or already queued; check readiness again. ` +
         "Choose Local or Developer, then Build to review the grouped estimate.";
     } catch (error) {
       $("readiness-status").textContent = `Could not check the queue: ${error.message}`;
     } finally {
-      $("readiness-select-all").disabled = false;
+      updateReadinessSelection();
     }
   });
   async function loadStagingTasks() {

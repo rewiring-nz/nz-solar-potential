@@ -309,13 +309,15 @@
   <details class="stage" id="stage-readiness">
     <summary>Production baseline readiness</summary>
     <div class="stage-body">
-      <p>Inspect the deployed production region list and available local artifacts. This does not inspect the
-        build VM or remote staging, verify a match with production, or create a release. Missing areas must be
-        resolved before a future release can preserve coverage.</p>
+      <p>Inspect the deployed production region list, local builds and imported staged copies. Staged
+        copies are checked for integrity, but are not proven to match production. This does not inspect
+        the build VM or remote staging, or create a release.</p>
       <button class="small" id="readiness-refresh">Check readiness</button>
       <div id="readiness-status" role="status" aria-live="polite"></div>
       <div id="readiness-list"></div>
-      <p><button class="small" id="readiness-select-all" disabled>Select missing areas in the list</button></p>
+      <p><label><input type="checkbox" id="readiness-replace-unverified">
+        Also select areas whose available inputs are not verified against production for replacement</label></p>
+      <p><button class="small" id="readiness-select-all" disabled>Select areas for replacement</button></p>
     </div>
   </details>
 

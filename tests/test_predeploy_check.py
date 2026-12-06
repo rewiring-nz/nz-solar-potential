@@ -37,7 +37,7 @@ class ProductionCoverageTests(unittest.TestCase):
         regions = json.loads(summary.read_text())["regions"] if summary.exists() else []
         summary.write_text(json.dumps({"regions": regions + [region]}))
 
-    def run_gate(self, live_regions, live_buildings):
+    def run_gate(self, live_regions, live_buildings, args=()):
         def live(_site):
             return {building: {"panel_count": 5, "fill_panels_100": 5}
                     for building in live_buildings}
@@ -45,7 +45,7 @@ class ProductionCoverageTests(unittest.TestCase):
         output = io.StringIO()
         with patch.object(gate, "ROOT", self.root), \
                 patch.object(gate, "_live_from_summaries", live), \
-                patch.object(sys, "argv", ["predeploy_check.py"]), \
+                patch.object(sys, "argv", ["predeploy_check.py", *args]), \
                 contextlib.redirect_stdout(output):
             result = gate.main()
         return result, output.getvalue()
@@ -85,6 +85,24 @@ class ProductionCoverageTests(unittest.TestCase):
         result, output = self.run_gate(["council/town/locality"], [10])
         self.assertEqual(result, 2, output)
         self.assertIn("wrong identity", output)
+
+    def test_gate_compares_the_candidate_not_working_data(self):
+        self.summary("pilot", 10)
+        candidate = self.root / "candidate"
+        data = candidate / "site/data"
+        (data / "summaries").mkdir(parents=True)
+        (data / "sun").mkdir()
+        (data / "build_summary.json").write_text('{"regions":["pilot"]}')
+        (data / "summaries/pilot.json").write_text(json.dumps({
+            "region": "pilot", "ladder": {"22": [5, 100]}, "workings": {"checked": 1}}))
+        (data / "sun/pilot.json").write_text("{}")
+        result, output = self.run_gate(["pilot"], [22], ["--candidate-dir", str(candidate)])
+        self.assertEqual(result, 0, output)
+        self.assertIn("1 buildings compared", output)
+        (data / "summaries/pilot.json").unlink()
+        result, output = self.run_gate(["pilot"], [22], ["--candidate-dir", str(candidate)])
+        self.assertEqual(result, 2, output)
+        self.assertIn("candidate has no regional summaries", output)
 
     def test_live_nested_summary_and_invalid_region_list(self):
         site = "https://example.test/"

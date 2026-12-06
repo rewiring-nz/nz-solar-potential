@@ -38,12 +38,19 @@ _lock = threading.Lock()
 
 
 def release_readiness(data: Path, artifacts, jobs, remote) -> dict:
-    """Inspect local candidates for deployed production regions, without modifying them."""
+    """Inspect available inputs for deployed regions without asserting live identity."""
     baseline = remote.live_published_regions()
     active = []
     for lane in jobs.queue().values():
         active.extend(job for job in lane.get("work_items", lane.get("jobs", []))
                       if job.get("status") in ACTIVE or job.get("status") == "pending")
+    staged_by_region = {}
+    warnings = []
+    for item in artifacts.staging.list():
+        if item.get("error"):
+            warnings.append(f"Staged copy {item['staging_id']}: {item['error']}")
+        elif item.get("region_id") in baseline["regions"]:
+            staged_by_region.setdefault(item["region_id"], []).append(item["staging_id"])
     rows = []
     for region in baseline["regions"]:
         busy = sorted({job.get("target", "local") for job in active
@@ -51,6 +58,17 @@ def release_readiness(data: Path, artifacts, jobs, remote) -> dict:
                        if item == region or item.startswith(region + "/grid-")})
         errors = []
         candidates = []
+        for identifier in staged_by_region.get(region, []):
+            try:
+                manifest = artifacts.staging.verify(identifier)
+                if manifest.get("region_id") != region:
+                    raise ArtifactError("Staged region identity changed", 409)
+                artifacts.releases._regional_summary(
+                    artifacts.staging.artifacts_path(identifier), region)
+                candidates.append({"source": "verified staged copy",
+                                   "staging_id": identifier})
+            except (ArtifactError, OSError, ValueError) as exc:
+                errors.append(f"Staged copy {identifier}: {exc}")
         source = Path(data) / "out" / region
         if source.is_dir() and "local" not in busy:
             try:
@@ -63,7 +81,8 @@ def release_readiness(data: Path, artifacts, jobs, remote) -> dict:
                      "errors": errors})
     return {"data_base": baseline["data_base"], "data_version": baseline["data_version"],
             "checkout_matches_live": baseline["checkout_matches_live"],
-            "regions": rows, "scope": "deployed production and local artifacts only"}
+            "regions": rows, "warnings": warnings,
+            "scope": "deployed production and local artifacts only"}
 
 
 def current_model() -> dict:

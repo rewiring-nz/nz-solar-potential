@@ -140,13 +140,20 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--live-url", default=LIVE_URL)
     ap.add_argument("--new", default=str(NEW))
+    ap.add_argument("--candidate-dir", type=Path,
+                    help="compare a frozen release's site/data and regions instead of working data")
     ap.add_argument("--top", type=int, default=15)
     ap.add_argument("--accept-drop", metavar="REASON",
                     help="let a district-wide fall past TOTAL_DROP_FRAC through, saying why")
     a = ap.parse_args()
 
-    newp = Path(a.new)
-    summaries = ROOT / "data" / "summaries"
+    data = a.candidate_dir / "site" / "data" if a.candidate_dir else ROOT / "data"
+    region_inputs = a.candidate_dir / "regions" if a.candidate_dir else ROOT / "data" / "regions"
+    newp = data / "solar_potential.geojson" if a.candidate_dir else Path(a.new)
+    summaries = data / "summaries"
+    if a.candidate_dir and not summaries.is_dir():
+        print(f"candidate regional summaries are missing: {summaries}")
+        return 2
     if not newp.exists() and not summaries.is_dir():
         print(f"no build at {newp} and no {summaries}")
         return 2
@@ -168,10 +175,13 @@ def main():
     # one and no summaries.
     twice, unchecked = {}, []
     summary_files = sorted(summaries.rglob("*.json")) if summaries.is_dir() else []
+    if a.candidate_dir and not summary_files:
+        print("candidate has no regional summaries")
+        return 2
     summary_name = lambda path: path.relative_to(summaries).with_suffix("").as_posix()
     if summary_files:
         try:
-            regions = json.loads((ROOT / "data" / "build_summary.json").read_text())["regions"]
+            regions = json.loads((data / "build_summary.json").read_text())["regions"]
             if (not isinstance(regions, list) or not regions or
                     any(not isinstance(region, str) or not region for region in regions) or
                     len(set(regions)) != len(regions) or
@@ -201,7 +211,7 @@ def main():
         # v50 withheld a Wanaka shed that had 30 panels and the gate said 0.
         # The reason lives in each region's own solar_potential.
         for r in {x for rs in owners.values() for x in rs}:
-            sp = ROOT / "data" / "regions" / r / "solar_potential.geojson"
+            sp = region_inputs / r / "solar_potential.geojson"
             if not sp.exists():
                 continue
             for f in json.loads(sp.read_text())["features"]:
@@ -213,7 +223,7 @@ def main():
         # from the inputs the browser is given and refuses to emit when they
         # disagree; this is the second lock, so a region emitted by older
         # code (no check) or without its sunlight file cannot ship.
-        sun = ROOT / "data" / "sun"
+        sun = data / "sun"
         for sp in summary_files:
             region = summary_name(sp)
             w = json.loads(sp.read_text()).get("workings")

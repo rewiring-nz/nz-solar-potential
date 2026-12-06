@@ -616,7 +616,7 @@ def test_finished_operation_frees_its_regions_before_its_outcome_is_readable():
             server.server_close()
 
 
-def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts():
+def test_release_readiness_checks_staged_inputs_without_claiming_live_identity():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         server, c = _serve(Path(tmp))
         app = server.app
@@ -624,6 +624,7 @@ def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
         emitted(data, "pilot", "1")
         staged = app.artifacts.staging.stage("pilot")
         emitted(data, "busy", "2")
+        busy_staged = app.artifacts.staging.stage("busy")
         baseline = {"data_base": "https://storage.googleapis.com/example/v1/",
                     "data_version": "1", "regions": ["pilot", "busy", "missing"],
                     "checkout_matches_live": False}
@@ -639,8 +640,13 @@ def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
                 assert result["checkout_matches_live"] is False
                 rows = {row["region"]: row for row in result["regions"]}
                 assert rows["pilot"]["status"] == "unverified"
-                assert rows["pilot"]["candidates"] == [{"source": "local build"}]
-                assert rows["busy"]["status"] == "building" and not rows["busy"]["candidates"]
+                assert rows["pilot"]["candidates"] == [
+                    {"source": "verified staged copy", "staging_id": staged["staging_id"]},
+                    {"source": "local build"}]
+                assert rows["busy"]["status"] == "unverified"
+                assert rows["busy"]["candidates"] == [
+                    {"source": "verified staged copy", "staging_id": busy_staged["staging_id"]}]
+                assert rows["busy"]["building"] == ["local"]
                 assert rows["missing"]["status"] == "missing"
                 (app.artifacts.staging.artifacts_path(staged["staging_id"]) / "sun.json").write_text("corrupt")
                 code, result = c.request("GET", "/api/releases/readiness")
@@ -648,7 +654,7 @@ def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
                 pilot = result["regions"][0]
                 assert pilot["status"] == "unverified"
                 assert pilot["candidates"] == [{"source": "local build"}]
-                assert pilot["errors"] == []
+                assert len(pilot["errors"]) == 1 and staged["staging_id"] in pilot["errors"][0]
             with patch.object(app.remote, "live_published_regions", side_effect=ValueError("invalid")):
                 code, result = c.request("GET", "/api/releases/readiness")
                 assert code == 503 and "unavailable" in result["error"]
@@ -784,7 +790,7 @@ if __name__ == "__main__":
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
     test_direct_cloud_staging_confirms_current_build_without_local_staging()
     test_finished_operation_frees_its_regions_before_its_outcome_is_readable()
-    test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
+    test_release_readiness_checks_staged_inputs_without_claiming_live_identity()
     test_default_local_jobs_queue_before_planning_and_require_no_cloud_approval()
     test_staging_task_history_keeps_active_and_orders_by_finish_time()
     test_confirmed_cloud_import_and_mixed_candidate()

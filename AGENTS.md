@@ -184,9 +184,17 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   `data/.artifact-lifecycle-lock`. See the web-pipeline guide for recovery and CLI.
 - Config's **Production baseline readiness** reads the deployed site's
   region list, reports when the checkout differs and checks local emitted artifacts
-  (`tools/pipeline_webui/region_status.py`). It marks them unverified against
-  production, does not inspect the VM or remote staging, and does not gate the
-  existing publish path. Missing tree areas can be selected for grouped builds.
+  and staged-copy integrity (`tools/pipeline_webui/region_status.py`). Neither
+  is verified against production. The check does not inspect the VM or remote
+  staging, and does not gate the existing publish path. Missing tree areas and,
+  optionally, areas with unverified inputs can be selected for replacement builds.
+- `tools/cloud_staging_cli.py upload-candidate` verifies a Developer candidate
+  and uploads its pinned staging copies after a terminal confirmation, without
+  starting a VM. `tools/cloud_release.py` assembles an offline, 3D-disabled
+  candidate from imported copies only after all live regions are present and
+  their unverified replacements are explicitly approved. Its `gate` action
+  compares that exact candidate with live and rechecks the baseline and
+  checksums; neither action publishes production.
 - The web queue and job details share stage-weighted progress
   (`tools/pipeline_webui/jobs.py`, `pipeline_progress.js`). Only success
   reaches 100%; cloud runs without stage telemetry remain indeterminate.
