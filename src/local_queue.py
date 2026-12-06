@@ -22,7 +22,7 @@ from src import region_ids
 TERMINAL = frozenset({"succeeded", "failed", "interrupted"})
 SOURCE_ENVIRONMENT_KEYS = frozenset({
     "SOLAR_SURVEY_OVERRIDES", "SOLAR_SURVEY_OVERRIDES_B64", "SOLAR_RASTER_PLAN_JOB",
-    "SOLAR_RASTER_PLAN_SHA256",
+    "SOLAR_RASTER_PLAN_SHA256", "SOLAR_EXISTING_RASTER_POLICY",
 })
 
 

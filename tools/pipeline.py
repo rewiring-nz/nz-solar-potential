@@ -1352,6 +1352,9 @@ def _run_shared_cloud_build(
         command.extend(["--survey-overrides-b64", config["survey_overrides_b64"]])
     if config.get("no_pointcloud"):
         command.append("--no-pointcloud")
+    if config.get("developer_handoff"):
+        command.extend(["--developer-handoff", config["developer_handoff"],
+                        "--developer-handoff-sha256", config["developer_handoff_sha256"]])
     from src import region_ids
     if any(region_ids.is_locality_id(r) for r in region.split()):
         # A locality's inputs are fetched on the VM (src/fetch_regions.py,
@@ -1875,6 +1878,10 @@ def _argument_parser(default_area: str) -> argparse.ArgumentParser:
                         help="selected-set candidate ID passed through a shared developer build")
     parser.add_argument("--survey-overrides-b64",
                         help="base64-encoded region-to-source selections for a shared cloud build")
+    parser.add_argument("--developer-handoff",
+                        help="approved Developer source plan file for a shared cloud build")
+    parser.add_argument("--developer-handoff-sha256",
+                        help="SHA-256 of the approved Developer source plan file")
     parser.add_argument("--no-pointcloud", action="store_true",
                         help="disable point-cloud acquisition in a shared cloud build")
     parser.add_argument("--regional-only", action="store_true",
@@ -1909,12 +1916,25 @@ def main() -> int:
     import config
     parser = _argument_parser(_default_region(config))
     args = parser.parse_args()
+    if bool(args.developer_handoff) != bool(args.developer_handoff_sha256):
+        parser.error("--developer-handoff and --developer-handoff-sha256 must be supplied together")
     if args.candidate_selection_id and args.mode != "cloud":
         parser.error("--candidate-selection-id is a shared cloud Build data hand-off")
     selected_profile_name = (
         args.profile or os.environ.get("SOLAR_CLOUD_PROFILE")
         if args.mode == "cloud" else args.profile
     )
+    if args.developer_handoff:
+        if args.mode != "cloud" or selected_profile_name or args.cloud not in (None, "build"):
+            parser.error("--developer-handoff requires a shared cloud build")
+        if not re.fullmatch(r"[a-f0-9]{64}", args.developer_handoff_sha256):
+            parser.error("invalid Developer handoff digest")
+        try:
+            digest = hashlib.sha256(Path(args.developer_handoff).read_bytes()).hexdigest()
+        except OSError as exc:
+            parser.error(f"cannot read Developer handoff: {exc}")
+        if digest != args.developer_handoff_sha256:
+            parser.error("Developer handoff digest differs; estimate again")
     if (args.interactive and args.mode == "cloud" and not selected_profile_name
             and args.cloud in (None, "build")):
         parser.error("--interactive is unavailable for isolated developer builds, which do not run the live gate")
@@ -2006,6 +2026,8 @@ def main() -> int:
                     values["candidate_selection_id"] = args.candidate_selection_id
                     values["survey_overrides_b64"] = args.survey_overrides_b64
                     values["no_pointcloud"] = args.no_pointcloud
+                    values["developer_handoff"] = args.developer_handoff
+                    values["developer_handoff_sha256"] = args.developer_handoff_sha256
                     if action == "build":
                         values["preview_user"] = _github_alias()
                     description = (

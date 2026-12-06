@@ -445,7 +445,8 @@ def _raster_plan(request: dict) -> dict:
         batch["known_asset_bytes"] = sum(asset["size_bytes"] or 0 for asset in batch["assets"])
         batch["unknown_size_count"] = sum(asset["size_bytes"] is None for asset in batch["assets"])
     policy_path = os.environ.get("SOLAR_RASTER_CACHE_POLICY")
-    if policy_path or request.get("national_default") is True or imagery_selections:
+    if not request.get("omit_cache_inspection") and (
+            policy_path or request.get("national_default") is True or imagery_selections):
         from src.raster_cache import RasterCacheError
         from src.raster_cache_config import display_cache_config, load_cache_config
         try:

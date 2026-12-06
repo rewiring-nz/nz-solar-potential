@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import concurrent.futures
+import hashlib
 import json
 import os
 import secrets
@@ -463,7 +464,7 @@ class JobManager:
                            ("buildings", "download_gb", "download_s", "compute_s", "total_s", "disk_gb")},
                 "paid_referee": referee_note([row]),
             }
-            if estimate.get("target", "local") == "local" and estimate.get("raster_plan") is not None:
+            if estimate.get("target", "local") in ("local", "developer") and estimate.get("raster_plan") is not None:
                 try:
                     plan = estimate["raster_plan"]
                     if ("raster_sources" not in row and isinstance(plan, dict)
@@ -592,6 +593,26 @@ class JobManager:
         }
         raster_plan = estimate.get("raster_plan")
         raster_admission = None
+        developer_plans = None
+        if target == "developer" and estimate.get("developer_plans") is not None:
+            try:
+                plans = estimate["developer_plans"]
+                if not isinstance(plans, dict) or set(plans) != set(regions):
+                    raise ValueError("the plans do not match the selected areas")
+                developer_plans = {region: plan_for_regions(plans[region], [region])
+                                   for region in regions}
+            except (KeyError, TypeError, ValueError) as exc:
+                raise JobError(f"the estimate's raster plans are invalid; estimate again: {exc}", 409) from exc
+            raster_plan = None
+        elif target == "developer" and raster_plan is not None:
+            try:
+                developer_plans = {region: plan_for_regions(raster_plan, [region])
+                                   for region in regions}
+            except (KeyError, TypeError, ValueError) as exc:
+                raise JobError(f"the estimate's raster plan is invalid; estimate again: {exc}", 409) from exc
+            raster_plan = None
+        elif target == "developer" and any("raster_sources" in row for row in estimate["regions"]):
+            raise JobError("the estimate's raster plan is missing; estimate again", 409)
         if (lane_name == "local" and raster_plan is None
                 and any("raster_sources" in row for row in estimate["regions"])):
             raise JobError("the estimate's raster plan is missing; estimate again", 409)
@@ -660,6 +681,11 @@ class JobManager:
             "workers": 1,
             "survey_overrides": survey_overrides,
             "raster_plan": raster_plan if lane_name == "local" else None,
+            "developer_plans": developer_plans,
+            "raster_rows": ([{key: row.get(key) for key in
+                              ("region", "raster_sources", "source_layers", "bbox_km2",
+                               "buildings", "download_components_gb")}
+                             for row in estimate["regions"]] if developer_plans is not None else None),
             "raster_admission": raster_admission,
             "raster_plan_sha256": (plan_digest(raster_plan)
                                    if lane_name == "local" and raster_plan is not None else None),
@@ -1232,8 +1258,25 @@ class JobManager:
                             job["target"], self.python, job["regions"], job["paid_referee"])
                     if not job.get("include_imagery", True):
                         cmd.append("--no-imagery")
+                    if job.get("developer_plans") is not None:
+                        handoff = {
+                            "version": 1, "regions": job["regions"],
+                            "raster_plans": job["developer_plans"],
+                            "raster_plan_sha256": {
+                                region: plan_digest(plan)
+                                for region, plan in job["developer_plans"].items()},
+                            "rows": job["raster_rows"],
+                            "include_imagery": job["include_imagery"],
+                            "paid_referee": job["paid_referee"],
+                            "existing_raster_policy": job["existing_raster_policy"],
+                        }
+                        handoff_path = (job_dir / "developer-handoff.json").resolve()
+                        write_json_atomic(handoff_path, handoff)
+                        digest = hashlib.sha256(handoff_path.read_bytes()).hexdigest()
+                        cmd.extend(["--developer-handoff", str(handoff_path),
+                                    "--developer-handoff-sha256", digest])
                     overrides = job.get("survey_overrides") or {}
-                    if overrides:
+                    if overrides and job.get("developer_plans") is None:
                         encoded = base64.b64encode(
                             json.dumps(overrides, separators=(",", ":")).encode("utf-8")
                         ).decode("ascii")

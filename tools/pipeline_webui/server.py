@@ -572,6 +572,8 @@ class WebHandler(RangeHandler):
                 raise HttpError(400, "acknowledge the cloud cost shown in the estimate")
             if not cloud.get("cost_nzd") or str(body.get("cost_nzd")) != str(cloud["cost_nzd"]):
                 raise HttpError(400, "confirm the cloud cost shown in the estimate")
+        if target == "developer" and record.get("raster_plan") is None and not record.get("developer_plans"):
+            raise HttpError(409, "the Developer estimate has no approved source plan; estimate again")
         if target == "published":
             # The checkout can change after the estimate; remote_build.sh commits and pushes main.
             blockers = self.app.cloud.publish_blockers()
@@ -615,6 +617,14 @@ class WebHandler(RangeHandler):
         regions = [validate(row["region"]) for row in rows]
         if len(set(regions)) != len(regions):
             raise HttpError(409, "the selected set contains a duplicate region")
+        from src.raster_plan_handoff import plan_for_regions
+        try:
+            developer_plans = {
+                row["region"]: plan_for_regions(item["raster_plan"], [row["region"]])
+                for item in estimates for row in item["regions"]
+            }
+        except (KeyError, TypeError, ValueError) as exc:
+            raise HttpError(409, f"the selected source plans are invalid; estimate again: {exc}") from exc
         candidate_selection_id = body.get("candidate_selection_id")
         candidate_regions = body.get("candidate_regions") or regions
         if not isinstance(candidate_selection_id, str) or not candidate_selection_id:
@@ -644,6 +654,7 @@ class WebHandler(RangeHandler):
             "candidate_selection_id": candidate_selection_id,
             "candidate_regions": list(candidate_regions),
             "candidate_finalizer": True,
+            "developer_plans": developer_plans,
         }
         return self._start_job({
             **body,

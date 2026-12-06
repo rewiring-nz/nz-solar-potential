@@ -1314,7 +1314,7 @@
   let build = null;  // {ids, combine, imageryChoices, target, estimates, autoQueue, queueing}
   let buildRevision = 0;
   async function refreshImageryIndex() {
-    if (!build || !build.estimates || target !== "local") return;
+    if (!build || !build.estimates || target === "published") return;
     const revision = ++buildRevision;
     const estimateIds = build.estimates.map((est) => est.estimate_id);
     $("start-btn").disabled = true;
@@ -1368,10 +1368,10 @@
       selectionId: (window.crypto && crypto.randomUUID) ? crypto.randomUUID().replaceAll("-", "") :
         `${Date.now().toString(16)}${Math.random().toString(16).slice(2)}`,
     };
-    $("imagery-options").hidden = target !== "local";
+    $("imagery-options").hidden = target === "published";
     $("opt-workers").disabled = target !== "local";
     $("opt-workers").value = "1";
-    $("opt-existing-raster").disabled = target !== "local";
+    $("opt-existing-raster").disabled = target === "published";
     $("build-title").textContent = combine
       ? `Combine ${tree.leaves.get(ids[0]).name}: build it whole`
       : plan ? `Plan datasets for ${ids.length} selected area(s)`
@@ -1450,7 +1450,7 @@
     const options = { target, include_imagery: $("opt-imagery").checked,
       paid_referee: $("opt-referee").checked,
       existing_raster_policy: $("opt-existing-raster").value };
-    if (target === "local" && options.include_imagery) options.imagery_choices = build.imageryChoices;
+    if (target !== "published" && options.include_imagery) options.imagery_choices = build.imageryChoices;
     const progress = (text) => {
       $("estimate").innerHTML = `<p class="muted">${esc(text)}</p><progress></progress>`;
       $("build-summary").textContent = "Planning…";

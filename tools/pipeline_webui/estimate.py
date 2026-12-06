@@ -360,7 +360,7 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
     preference = os.environ.get("SOLAR_PREFER_NATIONAL_DSM", "1")
     if web_native_default and preference not in ("0", "1"):
         raise EstimateError("SOLAR_PREFER_NATIONAL_DSM must be 0 or 1")
-    native_default = web_native_default and not is_cloud and preference == "1"
+    native_default = web_native_default and target != "published" and preference == "1"
     if native_default and survey_fn is _survey:
         survey_fn = lambda bbox, region: _survey(bbox, region, prefer_national=True)
     if is_cloud and cloud is None:
@@ -471,7 +471,7 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
     raster_plan = None
     cache_overview = None
     raster_tiles = None
-    if not is_cloud:
+    if target != "published":
         eligible = []
         for row in rows:
             layers = row.get("source_layers") or {}
@@ -490,6 +490,8 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
             from tools.pipeline_webui import geo_worker
             request = {"data": str(data.resolve()), "regions": eligible,
                        "include_imagery": include_imagery}
+            if target == "developer":
+                request["omit_cache_inspection"] = True
             if web_native_default and include_imagery:
                 request["native_imagery"] = True
                 request["imagery_choices"] = imagery_choices or {}
@@ -546,7 +548,8 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
                     "known_asset_bytes": batch["known_asset_bytes"],
                     "unknown_size_count": batch["unknown_size_count"],
                 }
-                apply_cached_raster_estimates(rows, batch, defaults)
+                if target == "local":
+                    apply_cached_raster_estimates(rows, batch, defaults)
             by_region = {item["region"]: item["inputs"] for item in raster_plan["regions"]}
             coverage = batch["footprint_bbox_coverage"] if batch is not None else []
             for row in rows:
@@ -566,7 +569,11 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
                             row["raster_metadata_checked_at"] = batch.get("metadata_checked_at")
                         except (KeyError, TypeError, ValueError) as exc:
                             raise EstimateError(f"Raster acquisition plan is invalid: {exc}") from exc
-                        if not os.environ.get("SOLAR_RASTER_JOB_BOUNDS"):
+                        if target == "developer":
+                            row["warnings"].append(
+                                "VM cache and disk admission are checked at launch; "
+                                "automatic allocations are estimates, not enforced limits.")
+                        elif not os.environ.get("SOLAR_RASTER_JOB_BOUNDS"):
                             mapped_roles = {item["role"] for item in row["raster_sources"]
                                             if item["state"] == "mapped"}
                             if (web_native_default and cache_overview
@@ -588,7 +595,7 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
                             "Raster inputs use LINZ exports; download sizes are estimates, "
                             "not shared-tile cache predictions.")
                     for source in row["raster_sources"]:
-                        if source["state"] != "mapped":
+                        if target != "local" or source["state"] != "mapped":
                             continue
                         role = source["role"]
                         mosaic = data / "regions" / row["region"] / f"{role}_mosaic.tif"
@@ -649,6 +656,13 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
                                 "The selected reference survey name is not among the national "
                                 "DSM's intersecting survey names. Check point-cloud and reference-"
                                 "imagery alignment; names alone cannot prove dataset identity.")
+        if target == "developer" and web_native_default:
+            planned = {item["region"] for item in (raster_plan or {}).get("regions", [])}
+            for row in rows:
+                if row["region"] not in planned:
+                    row["blockers"].append(
+                        "A Developer build needs an approved raster source plan; "
+                        "resolve the area and its supported sources before building.")
     totals = {k: round(sum(r.get(k) or 0 for r in rows), 3)
               for k in ("buildings", "download_gb", "download_s", "compute_s", "total_s", "disk_gb")}
     warnings, blockers = [], []
@@ -833,8 +847,8 @@ class EstimateStore:
                     validate(region)
                 except ValueError:
                     raise EstimateError("invalid imagery choice area") from None
-            if target != "local" or not include_imagery:
-                raise EstimateError("imagery choices require a local build with imagery included")
+            if target not in ("local", "developer") or not include_imagery:
+                raise EstimateError("imagery choices require a Local or Developer build with imagery included")
         if not isinstance(include_imagery, bool) or not isinstance(paid_referee, bool):
             raise EstimateError("source choices must be true or false")
         from src.raster_prepare import EXISTING_RASTER_POLICIES
@@ -952,9 +966,9 @@ class EstimateStore:
         seen = set()
         for identifier in estimate_ids:
             record = self.get(identifier)
-            if (record.get("status") != "ready" or record.get("target") != "local"
+            if (record.get("status") != "ready" or record.get("target") not in ("local", "developer")
                     or time.time() > float(record.get("expires_at") or 0)):
-                raise EstimateError("local estimate unavailable or expired; estimate again", 409)
+                raise EstimateError("Local or Developer estimate unavailable or expired; estimate again", 409)
             for row in record.get("regions") or []:
                 region = row.get("region")
                 if not region or region in seen or not row.get("bbox"):

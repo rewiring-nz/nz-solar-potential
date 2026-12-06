@@ -7,6 +7,7 @@ Run: .venv/bin/python tests/test_pipeline_web_cloud.py
 """
 
 import json
+import hashlib
 import os
 import subprocess
 import sys
@@ -67,6 +68,101 @@ def test_developer_stops_before_preview_on_regional_failure():
             raise AssertionError("regional failure must stop the candidate and preview")
     assert run.call_count == 1
     assert "--paid-referee" in run.call_args.args[0]
+
+
+def test_developer_approved_mapped_plan_uses_vm_cache_and_rejects_tampering():
+    from src.raster_region_plan import plan_regions
+    from src.raster_source_selection import LayerMapping
+    from src.raster_plan_handoff import plan_digest, plan_for_regions, optional_approved_raster_plan
+    from src.raster_job_bounds import load_frozen_job_bounds
+    from tools.pipeline_webui import geo_worker
+
+    bbox = [168.6, -45.05, 168.61, -45.04]
+    survey = {"name": "survey", "elevation": "lidar",
+              "source_layers": {"dsm_layer": 101}}
+    size = {"buildings": 10, "bbox": bbox, "bbox_km2": 1, "source": "fixture"}
+    mapping = LayerMapping(101, "dsm", "https://example.test/collection.json",
+                           "capture", "data", "reviewed mapping")
+    docs = {
+        mapping.collection_url: {"id": "capture", "links": [{"rel": "item", "href": "item.json"}]},
+        "https://example.test/item.json": {
+            "id": "tile", "collection": "capture", "bbox": bbox, "properties": {},
+            "assets": {"data": {"href": "https://example.test/tile.tif",
+                                "type": "image/tiff", "file:size": 1000}}},
+    }
+
+    def offline_plan(*args, **kwargs):
+        kwargs.pop("get_assets", None)
+        kwargs["get_json"] = docs.__getitem__
+        return plan_regions(*args, **kwargs)
+
+    def worker(args, input_text=None, **kwargs):
+        request = json.loads(input_text)
+        assert request["omit_cache_inspection"] is True
+        return geo_worker._raster_plan(request)
+
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        root = Path(tmp).resolve()
+        client = root / "client"
+        vm = root / "vm"
+        client.mkdir()
+        vm.mkdir()
+        with patch.dict(os.environ, {}, clear=True), \
+                patch.object(E, "region_size", return_value=size), \
+                patch.object(geo_worker, "run", side_effect=worker), \
+                patch("src.raster_source_selection.load_layer_mappings", return_value=[mapping]), \
+                patch("src.raster_region_plan.plan_regions", side_effect=offline_plan):
+            estimate = E.estimate(["area"], data=client, target="developer", cloud=fake_cloud(),
+                                  survey_fn=lambda *_: survey, include_imagery=False,
+                                  web_native_default=True)
+            plan = estimate["raster_plan"]
+            assert estimate["raster_cache_overview"] is None
+            assert "cache" not in plan["batch"]
+            assert not estimate["blockers"]
+            row = estimate["regions"][0]
+            handoff = {
+                "version": 1, "regions": ["area"], "raster_plans": {"area": plan},
+                "raster_plan_sha256": {"area": plan_digest(plan)}, "rows": [row],
+                "include_imagery": False, "paid_referee": False,
+                "existing_raster_policy": "reuse_valid",
+            }
+            path = root / "handoff.json"
+            path.write_text(json.dumps(handoff))
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            with patch.object(developer_build, "ROOT", vm):
+                environment = developer_build.prepare_handoff(path, digest, ["area"], False, False)["area"]
+            loaded = optional_approved_raster_plan(environment, ["area"], allow_mapped=True)
+            assert loaded == plan_for_regions(json.loads(json.dumps(plan)), ["area"])
+            bounds = load_frozen_job_bounds(Path(environment["SOLAR_RASTER_JOB_BOUNDS_SNAPSHOT"]),
+                                             region="area", workspace=vm,
+                                             plan_digest=environment["SOLAR_RASTER_PLAN_SHA256"],
+                                             include_imagery=False, paid_referee=False)
+            assert bounds["cache"]["directory"] == str(vm / "data" / "raster_cache")
+            assert bounds["work_dir"] == str(vm / "data")
+            assert bounds["processing"] == {"dsm": {"resolution": 1, "resampling": "average"}}
+            from tools.pipeline_queue import make_task
+            with patch.dict(os.environ, environment, clear=True), \
+                    patch("tools.pipeline_queue.provenance", return_value={"commit": "fixture", "files": {}}):
+                task = make_task(vm, "area", sys.executable, no_preview_server=True,
+                                 include_imagery=False)
+            assert task["raster_admission"] == bounds
+            assert task["source_environment"]["SOLAR_EXISTING_RASTER_POLICY"] == "reuse_valid"
+            for wrong_digest, wrong_paid in (("0" * 64, False), (digest, True)):
+                try:
+                    developer_build.prepare_handoff(path, wrong_digest, ["area"], wrong_paid, False)
+                except ValueError:
+                    pass
+                else:
+                    raise AssertionError("altered handoff or options were accepted")
+            handoff["raster_plans"]["area"]["regions"][0]["inputs"][0]["layer_id"] = 999
+            path.write_text(json.dumps(handoff))
+            changed_digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            try:
+                developer_build.prepare_handoff(path, changed_digest, ["area"], False, False)
+            except ValueError as exc:
+                assert "raster plan digest" in str(exc)
+            else:
+                raise AssertionError("altered approved raster plan was accepted")
 
 
 def test_developer_workspace_uses_separate_worktree():
@@ -402,10 +498,14 @@ def test_server_cloud_approval_and_queue():
 
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         jobs = _cloud_manager(Path(tmp))
+        from tools.pipeline_webui.common import web_dir, write_json_atomic
+        write_json_atomic(web_dir(jobs.data) / "cache" / "estimates" / "a.json",
+                          {"buildings": 5, "bbox": [168.6, -45.05, 168.61, -45.04],
+                           "bbox_km2": 0.5})
         cloud = fake_cloud()
         lookup = lambda region: {"buildings": 5, "bbox": [168.6, -45.05, 168.61, -45.04], "bbox_km2": 0.5}
         estimates = E.EstimateStore(jobs.data, lookup, disk_free=10**12, cloud=cloud,
-                                    survey_fn=lambda b, r: {"name": "t", "elevation": "lidar"})
+                                    survey_fn=lambda b, r: {"name": "t", "elevation": "synthetic"})
         remote = RM.RemoteCatalog(http_get=_fake_http({}), preview_bucket="gs://previews",
                                   site_config_text=lambda: "")
         app = App(TOKEN, data=jobs.data, root=ROOT, api_key_fn=lambda: KEY, http_get=FakeLinz(),
@@ -439,6 +539,9 @@ def test_server_cloud_approval_and_queue():
             assert c.request("POST", "/api/jobs", body)[0] == 400
             body["cost_nzd"] = est["cloud"]["cost_nzd"]
             assert c.request("POST", "/api/jobs", {**body, "target": "published"})[0] == 409
+            write_json_atomic(estimates._path(est["estimate_id"]), {**est, "raster_plan": None})
+            assert c.request("POST", "/api/jobs", body)[0] == 409
+            write_json_atomic(estimates._path(est["estimate_id"]), est)
             status, job = c.request("POST", "/api/jobs", body)
             assert status == 202, job
             status, queue = c.request("GET", "/api/queue")
@@ -494,13 +597,18 @@ def test_developer_selection_is_one_cloud_job_with_candidate_metadata():
 
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         jobs = _cloud_manager(Path(tmp))
+        from tools.pipeline_webui.common import web_dir, write_json_atomic
+        for region in ("a", "b"):
+            write_json_atomic(web_dir(jobs.data) / "cache" / "estimates" / f"{region}.json",
+                              {"buildings": 1, "bbox": [168.6, -45.05, 168.61, -45.04],
+                               "bbox_km2": 0.5})
         cloud = fake_cloud()
         estimates = E.EstimateStore(
             jobs.data,
             lambda region: {"buildings": 1, "bbox": [168.6, -45.05, 168.61, -45.04],
                             "bbox_km2": 0.5},
             disk_free=10**12, cloud=cloud,
-            survey_fn=lambda b, r: {"name": "t", "elevation": "lidar"})
+            survey_fn=lambda b, r: {"name": "t", "elevation": "synthetic"})
         app = App(
             TOKEN, data=jobs.data, root=ROOT, api_key_fn=lambda: KEY,
             http_get=FakeLinz(), estimates=estimates, jobs=jobs, cloud=cloud)
@@ -522,6 +630,7 @@ def test_developer_selection_is_one_cloud_job_with_candidate_metadata():
                         break
                     time.sleep(0.05)
                 assert estimate["status"] == "ready", estimate
+                assert estimate.get("raster_plan") is not None, estimate
                 identifiers.append(estimate["estimate_id"])
             cost = f"{sum(float(estimate.get('cloud', {}).get('cost_nzd', 0)) for estimate in [estimates.get(item) for item in identifiers]):.2f}"
             status, result = client.request("POST", "/api/jobs/selection", {
@@ -539,6 +648,7 @@ def test_developer_selection_is_one_cloud_job_with_candidate_metadata():
                 time.sleep(0.05)
             assert job["status"] == "succeeded"
             assert job["regions"] == ["a", "b"]
+            assert set(job["developer_plans"]) == {"a", "b"}
             assert job["candidate"]["candidate_id"] == "4" * 32
             assert job["candidate_preview_url"] == job["preview_url"]
         finally:
@@ -553,6 +663,7 @@ def test_developer_selection_is_one_cloud_job_with_candidate_metadata():
 if __name__ == "__main__":
     for test in (test_developer_uses_local_executor_and_candidate_before_preview,
                  test_developer_stops_before_preview_on_regional_failure,
+                 test_developer_approved_mapped_plan_uses_vm_cache_and_rejects_tampering,
                  test_developer_workspace_uses_separate_worktree,
                  test_commands_never_publish_past_the_gate, test_output_parsing,
                  test_developer_source_catalogue_is_bounded_and_verified,

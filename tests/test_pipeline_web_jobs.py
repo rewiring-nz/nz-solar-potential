@@ -554,6 +554,32 @@ def test_developer_records_verified_source_snapshot_without_vm_calls():
         assert RSC.load(m.data) == previous
 
 
+def test_developer_cloud_job_persists_approved_plan_for_transfer():
+    from src.raster_source_selection import survey_requests
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _cloud_manager(Path(tmp))
+        selected = survey_requests("a", [[168, -45, 168.1, -44.9]],
+                                   {"elevation": "synthetic"}, mappings=[],
+                                   include_imagery=False)
+        estimate = _cloud_estimate("developer", "a")
+        estimate["options"]["include_imagery"] = False
+        estimate["regions"][0]["raster_sources"] = selected["inputs"]
+        estimate["raster_plan"] = {
+            "regions": [{"region": "a", "inputs": selected["inputs"]}], "batch": None}
+        script = "import sys; print('HANDOFF_ARGS=' + repr(sys.argv[1:]))"
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [py, "-c", script]
+        job = _wait(m, m.start(estimate))
+        assert job["status"] == "succeeded"
+        path = m._job_dir(job["job_id"]) / "developer-handoff.json"
+        handoff = json.loads(path.read_text())
+        from src.raster_plan_handoff import plan_digest
+        assert handoff["raster_plans"] == job["developer_plans"]
+        assert handoff["raster_plan_sha256"]["a"] == plan_digest(job["developer_plans"]["a"])
+        assert handoff["include_imagery"] is False
+        assert "--developer-handoff" in m.log(job["job_id"])["text"]
+        assert "--developer-handoff-sha256" in m.log(job["job_id"])["text"]
+
+
 def test_developer_selection_runs_once_and_records_candidate_preview():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         old = os.environ.get("FAKE_CANDIDATE_ID")
@@ -745,6 +771,7 @@ if __name__ == "__main__":
                  test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner,
                  test_cloud_lane_runs_beside_local_and_records_outputs,
                  test_developer_records_verified_source_snapshot_without_vm_calls,
+                 test_developer_cloud_job_persists_approved_plan_for_transfer,
                  test_developer_selection_runs_once_and_records_candidate_preview,
                  test_developer_job_passes_pinned_sources_to_launcher,
                  test_queued_job_can_be_removed_and_cloud_needs_a_builder,

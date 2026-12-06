@@ -128,6 +128,13 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   job log (`tools/pipeline_webui/remote_source_catalog.py`). It may be stale or
   incomplete, and viewing it never starts or contacts the VM. Published source
   layers remain unavailable. This has not been validated on a real cloud build.
+- Build data's Developer estimates use the same source planning as Local without
+  inspecting the local cache. The approved per-area plans cross IAP as a
+  digest-checked file; the Developer VM computes its own disk estimates and
+  cache policy before queue admission (`tools/developer_build.py`). Unsupported
+  or unresolved sources block submission. Existing-raster policy and imagery
+  choice follow the estimate. The CLI without a panel plan retains its existing
+  source path. The handoff has offline tests only, not a real VM build.
 - A successful whole-locality Build data selection automatically creates one
   immutable selected-set candidate (`tools/council_candidates.py`) after every
   selected locality succeeds. The existing council/town/locality tree is the
@@ -727,7 +734,7 @@ figure for the same thing. Code enforces this:
   their existing export paths.
   `tools/pipeline.py` pins its preflight-selected source layers and point-cloud
   metadata for subsequent processes; layer bounding extents are revalidated. Local
-  queue tasks retain source overrides and the approved plan path and digest
+  queue tasks retain source overrides, existing-raster policy and the approved plan path and digest
   independently of the claiming worker's environment; unrelated environment
   variables such as `LINZ_API_KEY` are not copied into tasks.
 - `src/surveys.py` tests layer bounding extents, not verified valid-pixel or

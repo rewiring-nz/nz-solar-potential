@@ -230,8 +230,8 @@ when the imagery or paid-referee choice changes, and the resulting choices
 are pinned to the job. The paid AI referee is off by default and is only
 available when imagery is included.
 
-The **Existing regional rasters** choice applies a standard evaluation at both
-planning and acquisition. Its default, **Reuse valid caches; rebuild corrupt or
+The **Existing regional rasters** choice applies at acquisition on either
+machine; Local planning also checks the local files. Its default, **Reuse valid caches; rebuild corrupt or
 uncovered files**, reuses a DSM whose GeoTIFF can be read, checksums successfully,
 and covers every planned footprint, even when it predates the source-provenance
 sidecar. A selected imagery source still replaces an unverified old photo. Invalid
@@ -240,7 +240,7 @@ native tiles. **Preserve and rebuild** refreshes every selected mapped raster;
 **Require verified source provenance** retains the strict blocker. Planning is
 read-only: preservation happens only when the admitted job acquires the input.
 
-For local builds, each area's **Build imagery** dropdown is single-select and
+For Local and Developer builds, each area's **Build imagery** dropdown is single-select and
 controls the imagery actually acquired. The first, preselected recommendation
 prefers full survey-footprint coverage, then finer ground resolution, then more
 recent capture. Alternatives stay in that order. Changing the selection
@@ -274,15 +274,23 @@ execution. Selection checks layer bounding extents, not actual valid-data
 coverage; review the survey before building. Areas with no matching LiDAR
 extent use the warned synthetic surface path; they are not blocked by a static
 survey list.
-Local estimates prefer the experimental LINZ national DSM native-tile source
-for LiDAR areas. They plan against the same `data/raster_cache` location used
-by the map, unless a cache policy or `SOLAR_RASTER_CACHE_DIR` selects another
-directory. Synthetic areas stay synthetic and explicit raster overrides take
-precedence. Set `SOLAR_PREFER_NATIONAL_DSM=0` before starting the panel to
-retain regional exports by default. Cloud targets and the CLI retain their
-existing defaults.
+Local and Developer estimates prefer the experimental LINZ national DSM
+native-tile source for LiDAR areas. Synthetic areas stay synthetic and explicit
+raster overrides take precedence. Set `SOLAR_PREFER_NATIONAL_DSM=0` before
+starting the panel to retain regional exports by default. Published builds and
+the CLI retain their existing defaults.
 
-The local panel can submit a mapped job using its automatic disk estimates.
+The Developer estimate pins the same source and footprint plan as Local without
+claiming the local cache is present on the VM. The approved plan is transferred
+through IAP as a digest-checked file, not embedded in a command line. The VM
+computes its own cache policy and disk estimates and admits each area through
+the local queue. Source and footprint drift fails the job rather than selecting
+a different source. Unresolved areas and unsupported legacy raster inputs block
+Developer submission. CLI Developer builds without a panel estimate retain
+their existing source-selection path. This handoff has offline tests only; it
+has not yet been validated on the VM.
+
+The panel can submit a Local or Developer mapped job using automatic disk estimates.
 These are **not guaranteed bounds or enforced
 limits**; actual usage can be higher and unrelated processes can consume disk.
 The panel estimates working space for mapped DSM and 0.1 m RGBA imagery,
@@ -318,9 +326,9 @@ Recovery cannot detect descendants that left the recorded process group;
 incomplete ownership records, active groups and other recovery errors block
 the job instead. See the
 [recovery procedure](pipeline-reference.md#experimental-local-queue-admission).
-Existing DSM mosaics without provenance
-are preserved and block the mapped build; move them aside deliberately before
-retrying. A mosaic with provenance is verified against the approved plan.
+In strict mode DSM mosaics without provenance block the mapped build; move
+them aside deliberately before retrying. A mosaic with provenance is verified
+against the approved plan.
 Indexed imagery has an explicit replacement policy: a different or legacy
 regional photo is preserved with its sidecar, when present, under that area's
 `previous_rasters/` before the selected tiles are prepared (`previous_imagery/`

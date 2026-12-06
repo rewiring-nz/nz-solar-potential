@@ -103,9 +103,10 @@ queries; source footprints expose cache metadata rather than raw point-cloud
 points or raster samples.
 
 On the local Build data server, **Local** lists cached sources and available
-calculations in that checkout. Remote Developer and Published source
-catalogues are not currently available in the panel. Cached extents show file
-coverage only, not guaranteed valid-data coverage.
+calculations in that checkout. **Developer** shows a snapshot captured during
+the last successful Developer build; it may be stale or incomplete. Published
+source catalogues are not currently available. Cached extents show file coverage
+only, not guaranteed valid-data coverage.
 
 ## Read the numbers
 

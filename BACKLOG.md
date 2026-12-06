@@ -6,9 +6,10 @@ candidate. Production continues through the district build and deploy gate.
 The isolated preview reports the production comparison as not run. Offline
 tests cover the orchestration; no cloud build or browser review has run.
 Developer Layers now shows an advisory source-footprint snapshot captured by a
-successful build; it never starts the VM and may be stale or incomplete. Offline
-tests cover transfer and recovery; no real VM capture has run. Mapped raster-plan
-parity remains future work.
+successful build; it never starts the VM and may be stale or incomplete.
+Developer panel estimates now pin the Local source plan, transfer it to the VM
+with a digest, and calculate VM-local disk admission. Offline tests cover both
+handoffs; no real VM capture or build has run.
 Cloud staging now supports a manually confirmed CLI upload on either machine
 and verified import by staging ID and source-manifest hash. Imported copies can
 join locally staged regions in a local release candidate; terrain and markup

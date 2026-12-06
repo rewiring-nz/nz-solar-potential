@@ -358,20 +358,22 @@ class LocalQueueTests(unittest.TestCase):
             "sources",
             "import json, os\n"
             "keys = ('SOLAR_SURVEY_OVERRIDES', 'SOLAR_SURVEY_OVERRIDES_B64', "
-            "'SOLAR_RASTER_PLAN_JOB', 'SOLAR_RASTER_PLAN_SHA256')\n"
+            "'SOLAR_RASTER_PLAN_JOB', 'SOLAR_RASTER_PLAN_SHA256', 'SOLAR_EXISTING_RASTER_POLICY')\n"
             "Path('source-env.json').write_text(json.dumps({key: os.environ.get(key) for key in keys}))\n"
             "return 0")
         queue = self.directory / "source-queue"
         plan = str(self.directory / "approved.json")
         submitted = {"SOLAR_SURVEY_OVERRIDES": '{"pilot":{"dsm_layer":101}}',
-                     "SOLAR_RASTER_PLAN_JOB": plan, "SOLAR_RASTER_PLAN_SHA256": "a" * 64}
+                     "SOLAR_RASTER_PLAN_JOB": plan, "SOLAR_RASTER_PLAN_SHA256": "a" * 64,
+                     "SOLAR_EXISTING_RASTER_POLICY": "strict"}
         with Coordinator(queue):
             client = QueueClient(queue)
             with patch.dict(os.environ, submitted, clear=True):
                 client.call("submit", task=self.task(workspace))
             with patch.dict(os.environ, {"SOLAR_SURVEY_OVERRIDES": "stale",
                                          "SOLAR_SURVEY_OVERRIDES_B64": "stale",
-                                         "SOLAR_RASTER_PLAN_JOB": "/stale"}):
+                                         "SOLAR_RASTER_PLAN_JOB": "/stale",
+                                         "SOLAR_EXISTING_RASTER_POLICY": "refresh"}):
                 process = self.start_worker(queue, "source-worker")
             output, _ = process.communicate(timeout=10)
             self.assertEqual(process.returncode, 0, output)

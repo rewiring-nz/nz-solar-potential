@@ -185,12 +185,16 @@ exit 0
             sync.write_text("#!/bin/sh\nexit 0\n")
             sync.chmod(0o755)
             calls = root / "calls"
+            handoff = root / "approved-plan.json"
+            handoff.write_text("{}")
             env = dict(os.environ, PATH=f"{root / 'bin'}:{os.environ['PATH']}",
                        FAKE_CALLS=str(calls))
             result = subprocess.run(
                 ["bash", str(root / "tools/remote_build.sh"), "--regions", "pilot",
                  "--preview-user", "tester", "--candidate-selection-id", "selection-1",
-                 "--no-paid-referee", "--no-imagery"],
+                 "--no-paid-referee", "--no-imagery",
+                 "--developer-handoff", str(handoff),
+                 "--developer-handoff-sha256", "a" * 64],
                 cwd=root, env=env, text=True, capture_output=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertIn("GATE_RESULT=not-run", result.stdout)
@@ -199,6 +203,8 @@ exit 0
             self.assertIn("tools/developer_workspace.sh", commands)
             self.assertIn("--selection-id", commands)
             self.assertIn("--no-imagery", commands)
+            self.assertIn("compute scp --tunnel-through-iap", commands)
+            self.assertIn("--handoff-sha256", commands)
             self.assertNotIn("src/run_district_build.sh", commands)
             self.assertNotIn("tools/predeploy_check.py", commands)
 

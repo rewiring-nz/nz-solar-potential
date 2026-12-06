@@ -73,7 +73,7 @@ if ! command -v gcloud >/dev/null 2>&1; then
   exit 1
 fi
 
-REGIONS=""; FETCH=0; PUBLISH=0; REVIEWED=""; KEEP=0; MODE=""; REF=main; PREVIEW_USER=""; REFEREE=""; INTERACTIVE=0; INCLUDE_IMAGERY=1; SURVEY_OVERRIDES_B64=""; DISABLE_POINTCLOUD=0; CANDIDATE_SELECTION_ID=""
+REGIONS=""; FETCH=0; PUBLISH=0; REVIEWED=""; KEEP=0; MODE=""; REF=main; PREVIEW_USER=""; REFEREE=""; INTERACTIVE=0; INCLUDE_IMAGERY=1; SURVEY_OVERRIDES_B64=""; DISABLE_POINTCLOUD=0; CANDIDATE_SELECTION_ID=""; DEVELOPER_HANDOFF=""; DEVELOPER_HANDOFF_SHA256=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --regions)      REGIONS="$2"; shift 2 ;;
@@ -91,6 +91,8 @@ while [ $# -gt 0 ]; do
     --no-paid-referee) REFEREE=0; shift ;;
     --no-imagery)      INCLUDE_IMAGERY=0; shift ;;
     --survey-overrides-b64) SURVEY_OVERRIDES_B64="$2"; shift 2 ;;
+    --developer-handoff) DEVELOPER_HANDOFF="$2"; shift 2 ;;
+    --developer-handoff-sha256) DEVELOPER_HANDOFF_SHA256="$2"; shift 2 ;;
     --no-pointcloud)   DISABLE_POINTCLOUD=1; shift ;;
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
@@ -112,6 +114,12 @@ done
 [ -n "$PREVIEW_USER" ] && [ -n "$MODE" ] && {
   echo "--force and --yield-only are not supported for isolated developer builds."; exit 2;
 }
+if [ -n "$DEVELOPER_HANDOFF" ] || [ -n "$DEVELOPER_HANDOFF_SHA256" ]; then
+  [ -n "$PREVIEW_USER" ] && [ -f "$DEVELOPER_HANDOFF" ] \
+    && printf '%s' "$DEVELOPER_HANDOFF_SHA256" | grep -Eq '^[a-f0-9]{64}$' || {
+    echo "Developer handoff requires a preview, a file and its SHA-256 digest."; exit 2;
+  }
+fi
 case "$REGIONS" in *[!a-z0-9_/\ -]*) echo "region ids are LINZ locality ids <council>/<town>/<suburb> (lower-case letters, digits, - and /) or legacy names (lower-case letters, digits and _)"; exit 2 ;; esac
 
 # Decide the paid referee here, before any cloud call: the build on the VM runs
@@ -169,6 +177,15 @@ echo "  running"
 VM_USER="${VM_USER:-j}" SYNC_VM="$VM" SYNC_ZONE="$ZONE" SYNC_PROJECT="$PROJECT" \
   tools/sync_vm.sh --ref "$REF" || exit 1
 
+REMOTE_HANDOFF=""
+if [ -n "$DEVELOPER_HANDOFF" ]; then
+  REMOTE_HANDOFF="/tmp/solar-developer-handoff-$(python3 -c 'import uuid; print(uuid.uuid4().hex)').json"
+  gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone="$ZONE" \
+    "$DEVELOPER_HANDOFF" "$TARGET:$REMOTE_HANDOFF" || {
+    echo "ERROR: could not transfer the approved Developer source plan."; exit 1;
+  }
+fi
+
 echo "=== build on the VM ==="
 steps="cd ~/solar-map && export SOLAR_DEMOLISHED_REFEREE=$REFEREE SOLAR_INCLUDE_IMAGERY=$INCLUDE_IMAGERY"
 if [ -n "$SURVEY_OVERRIDES_B64" ]; then
@@ -186,6 +203,7 @@ if [ -n "$PREVIEW_USER" ]; then
   [ -n "$REGIONS" ] || { echo "Developer builds require explicit regions"; exit 2; }
   REMOTE_LOG="remote_developer_build.$(python3 -c 'import uuid; print(uuid.uuid4().hex)').log"
   steps="$steps && bash tools/developer_workspace.sh --regions \"$REGIONS\" --user \"$PREVIEW_USER\""
+  [ -n "$REMOTE_HANDOFF" ] && steps="$steps --handoff \"$REMOTE_HANDOFF\" --handoff-sha256 \"$DEVELOPER_HANDOFF_SHA256\""
   [ -n "$CANDIDATE_SELECTION_ID" ] && steps="$steps --selection-id \"$CANDIDATE_SELECTION_ID\""
   [ "$REFEREE" -eq 1 ] && steps="$steps --paid-referee"
   [ "$INCLUDE_IMAGERY" -eq 0 ] && steps="$steps --no-imagery"
