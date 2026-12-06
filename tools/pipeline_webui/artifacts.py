@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import threading
 import tempfile
 import uuid
@@ -67,10 +68,10 @@ class Artifacts:
         return record
 
     def cloud_operations(self) -> list[dict]:
-        return self.task_operations({"cloud_submit", "cloud_submit_builds"})
+        return self.task_operations({"cloud_submit", "cloud_submit_builds", "cloud_import"})
 
     def task_operations(self, actions: set[str] | None = None) -> list[dict]:
-        actions = actions or {"stage", "stage_batch", "cloud_submit", "cloud_submit_builds"}
+        actions = actions or {"stage", "stage_batch", "cloud_submit", "cloud_submit_builds", "cloud_import"}
         records = []
         for path in self.operations.glob("*.json"):
             record = read_json(path)
@@ -110,9 +111,9 @@ class Artifacts:
         if action not in {"stage", "stage_batch", "verify_staged", "release_create",
                           "release_verify", "release_compare", "release_approve", "release_activate",
                           "release_rollback", "release_policy", "release_cleanup", "release_publish",
-                          "cloud_submit", "cloud_submit_builds"}:
+                          "cloud_submit", "cloud_submit_builds", "cloud_import"}:
             raise ArtifactError("Unknown operation")
-        if (action.startswith("release_") or action in {"stage_batch", "cloud_submit", "cloud_submit_builds"}) and not isinstance(value, dict):
+        if (action.startswith("release_") or action in {"stage_batch", "cloud_submit", "cloud_submit_builds", "cloud_import"}) and not isinstance(value, dict):
             raise ArtifactError("Operation request must be an object")
         if action == "stage_batch" and (not isinstance(value.get("regions"), list) or not value["regions"]):
             raise ArtifactError("Local staging batch needs one or more regions", 400)
@@ -125,6 +126,12 @@ class Artifacts:
                                                  or not isinstance(value.get("regions"), list)
                                                  or not isinstance(value.get("upload_summary"), dict)):
             raise ArtifactError("Cloud submission needs an explicit upload confirmation and verified build summary", 400)
+        if action == "cloud_import":
+            artifact_id(value.get("staging_id"))
+            digest = value.get("source_manifest_sha256")
+            if (value.get("import_confirmed") is not True or self.cloud_staging is None
+                    or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
+                raise ArtifactError("Cloud import needs confirmation and a source manifest SHA-256", 400)
         with self.lock:
             if self.busy:
                 raise ArtifactError("Another staging or release operation is running", 409)
@@ -150,6 +157,14 @@ class Artifacts:
 
                 result = self.cloud_staging.submit(value["staging_ids"], progress, require_current=True)
                 record.update(status="succeeded", phase="complete", result=result)
+                return
+            if action == "cloud_import":
+                record["phase"] = "importing"
+                write_json_atomic(self.operations / f"{record['operation_id']}.json", record)
+                manifest = self.cloud_staging.import_submission(
+                    value["staging_id"], value["source_manifest_sha256"])
+                record.update(status="succeeded", phase="complete", result={
+                    "staging_id": manifest["staging_id"], "region_id": manifest["region_id"]})
                 return
             if action == "cloud_submit_builds":
                 def progress(phase: str, **state) -> None:

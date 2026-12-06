@@ -146,10 +146,12 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   immutable staging IDs on either machine and import a pinned submission on
   another machine without changing its current selection. The CLI asks for
   explicit terminal confirmation; it never starts a VM. Older cloud submissions
-  without the original source manifest cannot be imported. The web panel does
-  not upload Developer-VM output, and cloud candidate promotion is not implemented.
-  See the web-pipeline guide for recovery.
-- The retired local staging and release interfaces remain available through
+  without the original source manifest cannot be imported. Build data Config
+  imports pinned cloud submissions after confirmation, captures selected local
+  areas and assembles local mixed-source candidates from frozen copies.
+  The web panel does not upload Developer-VM output, and cloud candidate
+  promotion is not implemented. See the web-pipeline guide for recovery.
+- The local staging and release interfaces remain available through
   `tools/regional_staging.py` and `tools/local_releases.py`, preserving existing
   files. Local releases assemble verified complete staged regions into ignored
   `data/local_releases/` (`--release-root`).

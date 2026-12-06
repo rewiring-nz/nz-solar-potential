@@ -311,6 +311,11 @@ class WebHandler(RangeHandler):
             if parts == ["staging"] and method == "GET":
                 return 200, {"staged": app.artifacts.current_staging(),
                              "generation": app.artifacts.staging.current()["generation"]}
+            if parts == ["staging", "copies"] and method == "GET":
+                return 200, {"copies": app.artifacts.staging.list(),
+                             "cloud_destination": app.artifacts.cloud_staging.root}
+            if parts == ["staging", "cloud-import"] and method == "POST":
+                return 202, app.artifacts.start("cloud_import", body)
             if parts in (["staging", "build-summary"], ["staging", "build-submit"]) and method == "POST":
                 regions = body.get("regions")
                 try:

@@ -307,6 +307,114 @@
     }
   });
 
+  let mixedBusy = false;
+  let mixedDestination = "";
+  let mixedImport = null;
+  function mixedButtons() {
+    for (const id of ["mixed-capture", "mixed-refresh", "mixed-import", "mixed-assemble"])
+      $(id).disabled = !writable || mixedBusy;
+  }
+  async function mixedWait(operation) {
+    if (operation.action !== "release_create") showStartedStagingTask(operation);
+    while (operation.status === "running") {
+      await sleep(1000);
+      try { operation = await api(`operations/${operation.operation_id}`); }
+      catch (error) { throw new Error(`Status unavailable; check Tasks, History or refresh candidates before retrying. ${error.message}`); }
+    }
+    if (operation.status !== "succeeded")
+      throw new Error(operation.error || "Operation did not complete.");
+    return operation.result;
+  }
+  async function mixedRefresh() {
+    const checked = new Set([...$("mixed-copies").querySelectorAll("input:checked")].map((item) => item.value));
+    const [staging, releases] = await Promise.all([api("staging/copies"), api("releases")]);
+    mixedDestination = staging.cloud_destination;
+    $("mixed-copies").innerHTML = staging.copies.length
+      ? staging.copies.map((item) => item.error
+        ? `<div class="warn">${esc(item.staging_id)}: ${esc(item.error)}</div>`
+        : `<label><input type="checkbox" value="${esc(item.staging_id)}"${checked.has(item.staging_id) ? " checked" : ""}>
+            ${esc(item.region_id)} · <code>${esc(item.staging_id)}</code> · ${esc(fmtInt(item.bytes))} bytes</label><br>`).join("")
+      : "<p>No frozen copies on this machine.</p>";
+    const active = releases.state.active;
+    $("mixed-copies").insertAdjacentHTML("beforeend", `<p class="muted">${
+      active ? `Active local release ${esc(active)} will be carried forward.` : "No active local release."}</p>`);
+    $("mixed-candidates").innerHTML = releases.releases.length
+      ? [...releases.releases].reverse().map((item) =>
+        `<p><a href="/local-releases/${esc(item.release_id)}/rooftop-solar.html">Open ${esc(item.release_id)}</a>` +
+        ` · ${esc(fmtDate(item.created_at))}${item.release_id === active ? " · active" : ""}</p>`).join("")
+      : "<p>No local candidates.</p>";
+  }
+  $("mixed-refresh").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try { await mixedRefresh(); $("mixed-status").textContent = "Copies refreshed; they will be verified during assembly."; }
+    catch (error) { $("mixed-status").textContent = `Cannot load copies: ${error.message}`; }
+    finally { mixedBusy = false; mixedButtons(); }
+  });
+  $("mixed-capture").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      const regions = selectedLeaves().map((leaf) => leaf.id);
+      if (target !== "local" || !regions.length) throw new Error("Select completed areas and choose Local first.");
+      const operation = await api("staging", {method: "POST", body: {regions}});
+      $("mixed-status").textContent = "Capturing local areas…";
+      await mixedWait(operation);
+      await mixedRefresh();
+      $("mixed-status").textContent = "Local copies captured; select them below.";
+    } catch (error) { $("mixed-status").textContent = `Capture not confirmed complete: ${error.message}`; }
+    finally { mixedBusy = false; mixedButtons(); }
+  });
+  $("mixed-import").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      const stagingId = $("mixed-import-id").value.trim();
+      const sha256 = $("mixed-import-sha").value.trim();
+      if (!/^[a-f0-9]{32}$/.test(stagingId) || !/^[a-f0-9]{64}$/.test(sha256))
+        throw new Error("Enter a 32-character staging ID and a 64-character source manifest SHA-256.");
+      if (!mixedDestination) await mixedRefresh();
+      mixedImport = {staging_id: stagingId, source_manifest_sha256: sha256};
+      $("mixed-import-summary").innerHTML =
+        `<p>Source: <code>${esc(mixedDestination)}/${esc(stagingId)}/</code></p>` +
+        `<p>Source manifest SHA-256: <code>${esc(sha256)}</code></p>`;
+      $("mixed-import-dialog").showModal();
+    } catch (error) { $("mixed-status").textContent = `Cannot review import: ${error.message}`; }
+    finally { mixedBusy = false; mixedButtons(); }
+  });
+  $("mixed-import-cancel").addEventListener("click", () => $("mixed-import-dialog").close());
+  $("mixed-import-confirm").addEventListener("click", async () => {
+    if (!mixedImport || mixedBusy) return;
+    mixedBusy = true; mixedButtons();
+    $("mixed-import-confirm").disabled = true;
+    try {
+      const operation = await api("staging/cloud-import", {method: "POST", body: {
+        ...mixedImport, import_confirmed: true,
+      }});
+      $("mixed-import-dialog").close();
+      $("mixed-status").textContent = "Importing and verifying…";
+      const result = await mixedWait(operation);
+      await mixedRefresh();
+      $("mixed-status").textContent = `Imported ${result.region_id}; select its copy below.`;
+    } catch (error) { $("mixed-status").textContent = `Import not confirmed complete: ${error.message}`; }
+    finally { mixedBusy = false; $("mixed-import-confirm").disabled = false; mixedButtons(); }
+  });
+  $("mixed-assemble").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      const staging_ids = [...$("mixed-copies").querySelectorAll("input:checked")].map((item) => item.value);
+      if (!staging_ids.length) throw new Error("Select at least one frozen copy.");
+      const releases = await api("releases");
+      const operation = await api("releases/create", {method: "POST", body: {
+        staging_ids, generation: releases.state.generation,
+      }});
+      $("mixed-status").textContent = "Assembling and validating local candidate…";
+      const result = await mixedWait(operation);
+      await mixedRefresh();
+      $("mixed-status").innerHTML = `Local candidate created; production was not compared or published. ` +
+        `<a href="/local-releases/${esc(result.release_id)}/rooftop-solar.html">Open candidate</a>`;
+    } catch (error) { $("mixed-status").textContent = `Assembly not confirmed complete: ${error.message}`; }
+    finally { mixedBusy = false; mixedButtons(); }
+  });
+  $("mixed-copies").textContent = "Choose Refresh copies to load the list.";
+
   // ---- national catalogue (Config) -------------------------------------
   let catalogPoll = null;
   async function loadCatalogInfo() {
@@ -1816,6 +1924,7 @@
   function invalidateAuth() {
     authVersion++;
     writable = false;
+    mixedButtons();
     jobRequest++;
     if (stream) { stream.close(); stream = null; }
     interruptBuild();
@@ -1834,6 +1943,7 @@
     token = next;
     authVersion++;
     writable = false;
+    mixedButtons();
     jobRequest++;
     if (stream) { stream.close(); stream = null; }
     interruptBuild();
@@ -1871,6 +1981,7 @@
       $("server-info").textContent = "Not connected";
     }
     setTarget(target);
+    mixedButtons();
     showView();
     if (writable) {
       await loadStatus();

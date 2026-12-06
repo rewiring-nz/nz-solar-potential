@@ -11,6 +11,10 @@ and verified import by staging ID and source-manifest hash. Imported copies can
 join locally staged regions in a local release candidate; terrain and markup
 remain unavailable. This has offline tests only: Developer UI staging,
 cloud assembly, production promotion and a real cloud round-trip remain open.
+Build data Config can now capture selected local areas, import a pinned cloud
+submission with confirmation, and assemble a local mixed-source candidate.
+API tests use fake cloud storage; no real cloud round-trip or production
+comparison has run.
 
 Normal build VM starts temporarily bypass the Monitoring uptime lookup and
 monthly budget cap, with an explicit warning. Status and fleet checks remain

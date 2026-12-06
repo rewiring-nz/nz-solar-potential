@@ -162,7 +162,8 @@
   function renderStagingCard(operation, open) {
     const direct = operation.action === "cloud_submit_builds";
     const cloud = direct || operation.action === "cloud_submit";
-    const title = cloud ? "Push to cloud staging" : "Local staging (legacy)";
+    const importing = operation.action === "cloud_import";
+    const title = importing ? "Import from cloud staging" : cloud ? "Push to cloud staging" : "Local staging";
     const value = operation.value || {};
     const staged = (value.upload_summary && value.upload_summary.staging) || [];
     const regions = cloud
@@ -179,6 +180,8 @@
       total = operation.region_count;
     } else if (operation.phase === "verifying_local") {
       detail = "Verifying upload copy";
+    } else if (operation.phase === "importing") {
+      detail = "Importing and verifying cloud artifacts";
     } else if (operation.phase === "uploading") {
       detail = "Uploading artifacts for this area";
       count = operation.uploaded_artifacts;
@@ -197,7 +200,8 @@
     const currentRegion = current ? current.region_id : operation.region_id;
     const size = cloud && value.upload_summary && fmtGb(value.upload_summary.bytes / 1e9);
     const done = operation.status === "succeeded"
-      ? cloud ? "Verified in remote staging; not approved or deployed." : "Local staging set updated; not deployed."
+      ? importing ? "Imported and verified; not selected or deployed."
+      : cloud ? "Verified in remote staging; not approved or deployed." : "Local staging set updated; not deployed."
       : operation.error || (running ? "" : "Operation did not complete.");
     const when = finishedLabel({ finished: operation.finished_at, created: operation.started_at });
     return `<details class="qrow ${esc(operation.status)}" data-staging-task="${esc(operation.operation_id)}"${open ? " open" : ""}>

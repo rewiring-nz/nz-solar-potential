@@ -602,13 +602,18 @@ It verifies the committed cloud inventory and original manifest, then places
 the immutable copy in local staging without changing its current selection.
 Existing submissions without the original manifest embedded cannot be imported;
 make a fresh staging copy and submit it. Import supports schema-two staged
-copies. Use `tools/local_releases.py create <staging-id> ...` to assemble a
-local candidate from imported and local copies; its existing contract,
-compatibility and review checks apply. This is not a cloud release or a
-production comparison, and terrain and markup remain unavailable.
+copies.
 
-Local staging and local release controls have been retired from the page.
-Existing local files are preserved. For recovery, use
+**Config → Mixed-source local candidate** also imports a pinned submission
+after a separate Import confirmation. It can capture completed Local areas
+selected in the area tree, list frozen copies, and assemble selected copies
+using the local-release contract. The list includes older copies and is not
+an integrity check; assembly verifies them. An active local release is carried
+forward; conflicting ownership, mixed assumptions or invalid inputs block
+assembly. The preview omits terrain and markup and cannot be promoted to
+production through this interface. No production comparison runs.
+
+For recovery, use
 `tools/regional_staging.py --help` and `tools/local_releases.py --help` with
 the original data, staging and release roots. These CLI operations do not
 check the web build queue; ensure their regions are idle first. Local cleanup

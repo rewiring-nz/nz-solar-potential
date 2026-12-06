@@ -124,7 +124,7 @@ assert.match(html, /Staging <span class="muted">· running separately<\/span>/);
 assert.match(html, /data-staging-task="local" open>/);
 assert.doesNotMatch(P.renderStagingLane([staging], new Set(["local"])), /data-staging-task="local" open>/);
 html = P.renderStagingCard(staging, true);
-assert.match(html, /Local staging \(legacy\)/);
+assert.match(html, /Local staging/);
 assert.match(html, /1 of 2 areas/);
 assert.match(html, /<progress max="2" value="1"/);
 assert.match(html, /Progress for this phase, not the whole task/);
@@ -156,5 +156,12 @@ assert.match(html, /retry the same staged version/);
 html = P.renderStagingCard({ ...upload, action: "cloud_submit_builds", status: "failed" }, true);
 assert.match(html, /retry creates new objects/);
 assert.doesNotMatch(html, /<img>|<progress/);
+const cloudImport = { operation_id: "import", action: "cloud_import", status: "running",
+  phase: "importing", value: { staging_id: "abc" } };
+html = P.renderStagingCard(cloudImport, true);
+assert.match(html, /Import from cloud staging/);
+assert.match(html, /Importing and verifying cloud artifacts/);
+assert.match(P.renderStagingCard({ ...cloudImport, status: "succeeded" }, false),
+  /Imported and verified; not selected or deployed/);
 console.log("pipeline progress presentation tests passed");
 globalThis.pipelineProgressTestsPassed = true;

@@ -319,7 +319,42 @@
     </div>
   </details>
 
+  <details class="stage" id="stage-mixed-candidate">
+    <summary>Mixed-source local candidate</summary>
+    <div class="stage-body">
+      <p>Capture selected completed Local areas or import an immutable cloud submission.
+        Choose copies below to assemble a local candidate. It carries forward any active local release;
+        terrain and markup are unavailable. This does not compare with or publish production.</p>
+      <button class="small" id="mixed-capture" disabled>Capture selected Local areas</button>
+      <button class="small" id="mixed-refresh" disabled>Refresh copies</button>
+      <h3>Import a cloud submission</h3>
+      <p>Use the staging ID and source manifest SHA-256 from the upload result.
+        Cloud retrieval and transfer may incur charges.</p>
+      <p><label>Staging ID <input id="mixed-import-id" autocomplete="off"></label></p>
+      <p><label>Source manifest SHA-256 <input id="mixed-import-sha" autocomplete="off"></label></p>
+      <button class="small" id="mixed-import" disabled>Review import</button>
+      <h3>Copies available on this machine</h3>
+      <div id="mixed-copies"></div>
+      <button class="primary" id="mixed-assemble" disabled>Assemble local candidate</button>
+      <div id="mixed-status" role="status" aria-live="polite"></div>
+      <h3>Local candidates</h3>
+      <div id="mixed-candidates">Choose Refresh copies to load candidates.</div>
+    </div>
+  </details>
+
 </main>
+
+<dialog id="mixed-import-dialog" aria-labelledby="mixed-import-title">
+  <div class="head" id="mixed-import-title">Confirm cloud import</div>
+  <div class="body">
+    <div id="mixed-import-summary"></div>
+    <p>Cloud retrieval and transfer may incur charges. This does not start a VM, publish or activate anything.</p>
+  </div>
+  <div class="foot">
+    <button class="small" id="mixed-import-cancel" type="button">Cancel</button>
+    <button class="primary" id="mixed-import-confirm" type="button">Import</button>
+  </div>
+</dialog>
 
 <dialog id="cloud-confirm-dialog" aria-labelledby="cloud-confirm-title">
   <div class="head" id="cloud-confirm-title">Confirm cloud staging upload</div>

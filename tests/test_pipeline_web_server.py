@@ -699,6 +699,69 @@ def test_staging_task_history_keeps_active_and_orders_by_finish_time():
         assert [item["finished_at"] for item in tasks[1:]] == [f"{i:03}" for i in range(51, 1, -1)]
 
 
+def test_confirmed_cloud_import_and_mixed_candidate():
+    from tools.cloud_staging import CloudStaging
+    from tools.regional_staging import StagingStore
+    from test_local_releases import fixture_assembler
+
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        root = Path(tmp)
+        (root / "consumer").mkdir()
+        server, c = _serve(root / "consumer")
+        try:
+            app = server.app
+            runner = FakeGcloud()
+            app.artifacts.cloud_staging._runner = runner
+            app.artifacts.cloud_staging._gcloud = "/fake/gcloud"
+            producer = StagingStore(root / "producer" / "data")
+            emitted(producer.data, "remote", "1")
+            remote = producer.stage("remote")["staging_id"]
+            cloud = CloudStaging(producer, app.artifacts.cloud_staging.bucket,
+                                 app.artifacts.cloud_staging.cost_model,
+                                 runner=runner, gcloud="/fake/gcloud")
+            submission = cloud.submit([remote])["submissions"][0]
+            body = {"staging_id": remote, "source_manifest_sha256": submission["source_manifest_sha256"]}
+            calls = len(runner.calls)
+            assert c.request("POST", "/api/staging/cloud-import", body, token=None)[0] == 403
+            assert c.request("POST", "/api/staging/cloud-import", body)[0] == 400
+            assert c.request("POST", "/api/staging/cloud-import",
+                             {**body, "import_confirmed": True, "source_manifest_sha256": "bad"})[0] == 400
+            assert len(runner.calls) == calls
+
+            def wait(identifier):
+                for _ in range(200):
+                    code, record = c.request("GET", f"/api/operations/{identifier}")
+                    assert code == 200
+                    if record["status"] != "running":
+                        return record
+                    time.sleep(.02)
+                raise AssertionError("operation timed out")
+
+            status, operation = c.request("POST", "/api/staging/cloud-import",
+                                          {**body, "import_confirmed": True})
+            assert status == 202
+            imported = wait(operation["operation_id"])
+            assert imported["status"] == "succeeded", imported
+            assert imported["result"]["region_id"] == "remote"
+            assert app.artifacts.staging.current()["regions"] == {}
+            emitted(app.data, "local", "2")
+            local = app.artifacts.staging.stage("local")["staging_id"]
+            code, copies = c.request("GET", "/api/staging/copies")
+            assert code == 200 and {row["staging_id"] for row in copies["copies"]} == {local, remote}
+            assert c.request("GET", "/api/staging/copies", token=None)[0] == 403
+            app.artifacts.releases.assembler = fixture_assembler
+            status, operation = c.request("POST", "/api/releases/create", {
+                "staging_ids": [local, remote], "generation": 0})
+            assert status == 202
+            candidate = wait(operation["operation_id"])
+            assert candidate["status"] == "succeeded", candidate
+            assert set(candidate["result"]["region_builds"]) == {"local", "remote"}
+            assert app.artifacts.releases.state()["active"] is None
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 if __name__ == "__main__":
     test_api_end_to_end()
     test_static_files_keep_pipeline_serve_rules()
@@ -711,4 +774,5 @@ if __name__ == "__main__":
     test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
     test_default_local_jobs_queue_before_planning_and_require_no_cloud_approval()
     test_staging_task_history_keeps_active_and_orders_by_finish_time()
+    test_confirmed_cloud_import_and_mixed_candidate()
     print("pipeline web server tests passed")
