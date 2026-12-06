@@ -35,6 +35,7 @@ personal project (`downloads-417521`).
 | Secret Manager Secret Accessor | the project's secrets | reading `linz-api-key` |
 | Compute Instance Admin (v1) + Service Account User | the project | starting, stopping and using the VM |
 | OS Login + IAP-secured Tunnel User | the project | logging in to the VM as yourself |
+| Monitoring Viewer | the project | `tools/vm_start.sh` reads the month's VM uptime to enforce the hour cap; without it every cloud build refuses to start |
 
 ## First-time setup
 
