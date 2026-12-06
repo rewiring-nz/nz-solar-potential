@@ -353,12 +353,17 @@
   let mixedBusy = false;
   let mixedDestination = "";
   let mixedImport = null;
+  let mixedCloudSubmissions = [];
+  let productionPlan = null;
+  let productionPlanOperation = null;
   function mixedButtons() {
-    for (const id of ["mixed-capture", "mixed-refresh", "mixed-import", "mixed-assemble"])
+    for (const id of ["mixed-capture", "mixed-refresh", "mixed-import", "mixed-assemble", "mixed-cloud-catalog",
+                      "production-plan", "production-gate", "production-verify"])
       $(id).disabled = !writable || mixedBusy;
   }
   async function mixedWait(operation) {
-    if (operation.action !== "release_create") showStartedStagingTask(operation);
+    if (operation.action !== "release_create" && operation.action !== "cloud_catalog" &&
+        !operation.action.startsWith("production_")) showStartedStagingTask(operation);
     while (operation.status === "running") {
       await sleep(1000);
       try { operation = await api(`operations/${operation.operation_id}`); }
@@ -405,6 +410,46 @@
       $("mixed-status").textContent = "Local copies captured; select them below.";
     } catch (error) { $("mixed-status").textContent = `Capture not confirmed complete: ${error.message}`; }
     finally { mixedBusy = false; mixedButtons(); }
+  });
+  $("mixed-cloud-catalog").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      if (!mixedDestination) await mixedRefresh();
+      $("mixed-catalog-destination").textContent = `Destination: ${mixedDestination}/`;
+      $("mixed-catalog-dialog").showModal();
+    } catch (error) { $("mixed-status").textContent = `Cannot review inventory: ${error.message}`; }
+    finally { mixedBusy = false; mixedButtons(); }
+  });
+  $("mixed-catalog-cancel").addEventListener("click", () => $("mixed-catalog-dialog").close());
+  $("mixed-catalog-confirm").addEventListener("click", async () => {
+    if (mixedBusy) return;
+    mixedBusy = true; mixedButtons();
+    $("mixed-catalog-confirm").disabled = true;
+    try {
+      const operation = await api("staging/cloud-catalog", {method: "POST", body: {catalog_confirmed: true}});
+      $("mixed-catalog-dialog").close();
+      $("mixed-status").textContent = "Reading cloud submission manifests…";
+      const catalog = await mixedWait(operation);
+      mixedCloudSubmissions = catalog.submissions;
+      $("mixed-cloud-submissions").innerHTML =
+        `<p class="muted">${esc(catalog.verification)}</p>` +
+        (catalog.submissions.map((item, index) =>
+          `<p>${esc(item.region_id)} · <code>${esc(item.staging_id)}</code> · ${esc(fmtInt(item.bytes))} bytes ` +
+          `<button class="small" type="button" data-cloud-submission="${index}">Select for import</button></p>`).join("") ||
+          "<p>No committed submissions found.</p>") +
+        catalog.errors.map((item) => `<p class="warn">${esc(item.staging_id)}: ${esc(item.error)}</p>`).join("");
+      $("mixed-status").textContent = "Cloud inventory read; select a submission to review its import.";
+    } catch (error) { $("mixed-status").textContent = `Cloud inventory unavailable: ${error.message}`; }
+    finally { mixedBusy = false; $("mixed-catalog-confirm").disabled = false; mixedButtons(); }
+  });
+  $("mixed-cloud-submissions").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-cloud-submission]");
+    if (!button) return;
+    const item = mixedCloudSubmissions[Number(button.dataset.cloudSubmission)];
+    if (!item) return;
+    $("mixed-import-id").value = item.staging_id;
+    $("mixed-import-sha").value = item.source_manifest_sha256;
+    $("mixed-status").textContent = `Selected ${item.region_id}; choose Review import.`;
   });
   $("mixed-import").addEventListener("click", async () => {
     mixedBusy = true; mixedButtons();
@@ -456,6 +501,65 @@
     } catch (error) { $("mixed-status").textContent = `Assembly not confirmed complete: ${error.message}`; }
     finally { mixedBusy = false; mixedButtons(); }
   });
+  $("production-plan").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      const staging_ids = [...$("mixed-copies").querySelectorAll("input:checked")].map((item) => item.value);
+      if (!staging_ids.length) throw new Error("Select frozen copies first.");
+      $("production-status").textContent = "Checking staged copies and live production…";
+      const operation = await api("production-candidates/plan", {
+        method: "POST", body: {staging_ids},
+      });
+      productionPlan = await mixedWait(operation);
+      productionPlanOperation = operation.operation_id;
+      $("production-plan-summary").innerHTML =
+        `<p>Live baseline: ${esc(productionPlan.baseline.data_base)} · version ${esc(productionPlan.baseline.data_version)}</p>` +
+        `<p>Selected staged copies:</p>` +
+        Object.entries(productionPlan.region_builds).map(([region, copy]) =>
+          `<div>${esc(region)} · <code>${esc(copy.staging_id)}</code> · SHA-256 <code>${esc(copy.manifest_sha256)}</code></div>`
+        ).join("") +
+        `<p>Unverified replacements:</p>` +
+        productionPlan.unverified_replacements.map((region) => `<div>${esc(region)}</div>`).join("");
+      $("production-confirm-text").value = "";
+      $("production-plan-dialog").showModal();
+      $("production-status").textContent = "Review every unverified replacement.";
+    } catch (error) { $("production-status").textContent = `Cannot prepare plan: ${error.message}`; }
+    finally { mixedBusy = false; mixedButtons(); }
+  });
+  $("production-plan-cancel").addEventListener("click", () => $("production-plan-dialog").close());
+  $("production-plan-confirm").addEventListener("click", async () => {
+    if (!productionPlan || !productionPlanOperation || mixedBusy) return;
+    mixedBusy = true; mixedButtons();
+    $("production-plan-confirm").disabled = true;
+    try {
+      const operation = await api("production-candidates/assemble", {method: "POST", body: {
+        plan_operation_id: productionPlanOperation,
+        replacement_confirmation: $("production-confirm-text").value,
+      }});
+      $("production-plan-dialog").close();
+      $("production-status").textContent = "Assembling production-coverage candidate locally…";
+      const result = await mixedWait(operation);
+      $("production-id").value = result.release_id;
+      $("production-status").innerHTML = `Candidate assembled; not published. ` +
+        `<a href="/production-candidates/${esc(result.release_id)}/rooftop-solar.html">Open candidate</a>`;
+    } catch (error) { $("production-status").textContent = `Assembly not confirmed complete: ${error.message}`; }
+    finally { mixedBusy = false; $("production-plan-confirm").disabled = false; mixedButtons(); }
+  });
+  for (const action of ["gate", "verify"]) {
+    $(`production-${action}`).addEventListener("click", async () => {
+      mixedBusy = true; mixedButtons();
+      try {
+        const release_id = $("production-id").value.trim();
+        if (!/^[a-f0-9]{32}$/.test(release_id)) throw new Error("Enter a valid candidate ID.");
+        $("production-status").textContent = action === "gate" ? "Running production gate…" : "Rechecking gate and baseline…";
+        await mixedWait(await api(`production-candidates/${action}`, {method: "POST", body: {release_id}}));
+        $("production-status").textContent = action === "gate"
+          ? "Production gate passed for this candidate; nothing was published."
+          : "Gate, candidate and live baseline still match; nothing was published.";
+      } catch (error) { $("production-status").textContent = `Check failed: ${error.message}`; }
+      finally { mixedBusy = false; mixedButtons(); }
+    });
+  }
   $("mixed-copies").textContent = "Choose Refresh copies to load the list.";
 
   // ---- national catalogue (Config) -------------------------------------

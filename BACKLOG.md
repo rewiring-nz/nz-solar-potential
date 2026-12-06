@@ -27,11 +27,23 @@ Build data Config can now capture selected local areas, import a pinned cloud
 submission with confirmation, and assemble a local mixed-source candidate.
 API tests use fake cloud storage; no real cloud round-trip or production
 comparison has run.
+It can also list committed cloud submission manifests after a charge warning,
+and select one for the separately confirmed, payload-verified import. Manifest
+listing is not artifact verification.
+The panel can plan, assemble, preview and gate a production-coverage candidate
+on the local assembly machine, with explicit replacement confirmation. A CLI
+can also import pinned cloud copies before assembly on that machine. Gate
+verification rechecks its record and baseline. Cloud-hosted orchestration and
+production promotion remain unimplemented; these paths have offline tests only.
+Legacy publishers now use a create-only cloud publication lock through gating
+and the Git switch; interrupted runs retain the lock for manual recovery.
+The lock migration has offline tests only and older publishers must be stopped
+before rollout. Mixed-source production still needs pinned terrain and markup
+inputs before it can preserve 3D, plus cloud orchestration and promotion.
 
-Normal build VM starts temporarily bypass the Monitoring uptime lookup and
-monthly budget cap, with an explicit warning. Status and fleet checks remain
-unchanged. Remove the marked block in tools/vm_start.sh after Monitoring access
-is restored; no cloud action was run to validate this workaround.
+Normal build VM starts again require the Monitoring uptime lookup and monthly
+budget check. If Monitoring access remains unavailable, starts fail closed;
+no cloud action was run to verify Monitoring access.
 
 The Developer build launcher now accepts and forwards the web estimate's
 survey pins and point-cloud choice to the shared VM command. Offline tests

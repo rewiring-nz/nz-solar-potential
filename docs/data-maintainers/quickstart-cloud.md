@@ -44,10 +44,24 @@ id overrides it.
 Keep the launcher connected until publication: the detached build alone
 does not make the whole workflow survive a disconnect.
 
-**Temporary workaround:** normal starts in `tools/vm_start.sh` bypass the
-Monitoring uptime lookup and monthly budget cap with a warning. Per-build cost
-approval and idle shutdown remain; `--status` and fleet checks still use
-Monitoring. Remove the marked workaround block once Monitoring access works.
+Normal starts require the Monitoring uptime lookup and monthly budget check.
+If Monitoring access is unavailable, its response is invalid, or the result
+requires pagination, the VM is not started. Per-build cost
+approval and idle shutdown remain separate safeguards.
+
+Production publishers use a create-only cloud lock
+(`tools/publication_guard.py`) from before the live gate until the Git
+site-config switch succeeds. The checkout must match the live data version;
+wait for the site deployment to catch up if it does not. A failed or
+interrupted publication retains the lock, including when its outcome is
+uncertain. Before clearing it, stop and inspect **all** local and VM publisher
+processes and verify whether the Git switch and upload completed. Then inspect
+`gs://solar-potential-map-tiles/publication-control/production.lock` with
+`gcloud storage cat` and `gcloud storage objects describe`, and run
+`python3 tools/publication_guard.py release --token <token> --generation <generation>`.
+Do not delete or replace the lock while a publisher could still be running.
+Only updated publishers participate; stop older checkouts and workflows
+before enabling this protocol. These changes have offline tests only.
 
 The cloud quickstart builds complete configured regions. Partial-area grid
 selection is available only in the local web-pipeline panel and uses the

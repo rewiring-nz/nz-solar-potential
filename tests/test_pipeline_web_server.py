@@ -542,6 +542,30 @@ def test_developer_staging_requires_both_approvals_and_exact_snapshot():
             server.shutdown()
             server.server_close()
 
+def test_cloud_catalog_requires_confirmation_and_reports_results():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        server, c = _serve(Path(tmp))
+        try:
+            expected = {"bucket": "gs://test", "submissions": [], "errors": [],
+                        "verification": "Manifest checked; artifacts verified on import."}
+            with patch.object(server.app.artifacts.cloud_staging, "catalog", return_value=expected) as catalog:
+                body = {"catalog_confirmed": True}
+                assert c.request("POST", "/api/staging/cloud-catalog", body, token=None)[0] == 403
+                assert c.request("POST", "/api/staging/cloud-catalog", {})[0] == 400
+                assert not catalog.called
+                status, result = c.request("POST", "/api/staging/cloud-catalog", body)
+                assert status == 202
+                for _ in range(200):
+                    _, record = c.request("GET", "/api/operations/" + result["operation_id"])
+                    if record["status"] != "running":
+                        break
+                    time.sleep(.01)
+                assert record["status"] == "succeeded" and record["result"] == expected
+                catalog.assert_called_once()
+        finally:
+            server.shutdown()
+            server.server_close()
+
 
 def test_direct_cloud_staging_confirms_current_build_without_local_staging():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -827,6 +851,7 @@ if __name__ == "__main__":
     test_staging_web_workflow()
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
     test_developer_staging_requires_both_approvals_and_exact_snapshot()
+    test_cloud_catalog_requires_confirmation_and_reports_results()
     test_direct_cloud_staging_confirms_current_build_without_local_staging()
     test_finished_operation_frees_its_regions_before_its_outcome_is_readable()
     test_release_readiness_checks_staged_inputs_without_claiming_live_identity()

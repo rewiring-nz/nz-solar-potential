@@ -15,7 +15,7 @@
 #
 #   tools/vm_start.sh            # start if within budget
 #   tools/vm_start.sh --status   # month-to-date hours and estimate only
-set -eu
+set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 VM=${VM:-claude-doing-things}
 ZONE=${ZONE:-australia-southeast1-b}
@@ -29,14 +29,6 @@ BUDGET="$REPO_ROOT/data/vm_budget.json"
 CAP=$(python3 -c "import json;print(json.load(open('$BUDGET'))['hours_per_month'])")
 RATE=$(python3 -c "import json;print(json.load(open('$BUDGET'))['nzd_per_hour'])")
 
-# Temporary workaround: remove this block after Monitoring access is restored.
-if [ "$#" -eq 0 ]; then
-  echo "WARNING: monthly uptime and budget check bypassed; VM charges are not checked." >&2
-  gcloud compute instances start "$VM" --zone "$ZONE" --project "$PROJECT"
-  echo "Started. It powers itself off after 30 idle minutes (tools/vm_idle_stop.sh)."
-  exit 0
-fi
-
 TOK=$(gcloud auth print-access-token)
 START=$(date -u +%Y-%m-01T00:00:00Z); NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 HOURS=0
@@ -47,8 +39,14 @@ for P in $PROJECTS; do
       --data-urlencode "interval.startTime=$START" --data-urlencode "interval.endTime=$NOW" \
       --data-urlencode "aggregation.alignmentPeriod=3600s" \
       --data-urlencode "aggregation.perSeriesAligner=ALIGN_SUM" \
-    | python3 -c "import json,sys;d=json.load(sys.stdin)
-print(sum(float(p['value'].get('doubleValue',p['value'].get('int64Value',0))) for t in d.get('timeSeries',[]) for p in t['points'])/3600)") \
+    | python3 -c "import json,math,sys
+d=json.load(sys.stdin)
+if d.get('nextPageToken'):
+    sys.exit('Monitoring returned a partial page; refusing to undercount uptime')
+values=[float(p['value']['doubleValue'] if 'doubleValue' in p['value'] else p['value']['int64Value']) for t in d.get('timeSeries',[]) for p in t['points']]
+if any(not math.isfinite(v) or v < 0 for v in values):
+    sys.exit('Monitoring returned invalid uptime values')
+print(sum(values)/3600)") \
     || { echo "could not read uptime for $P: refusing to start blind"; exit 1; }
   HOURS=$(python3 -c "print($HOURS+$h)")
 done

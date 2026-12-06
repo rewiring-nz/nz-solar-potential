@@ -636,13 +636,26 @@ make a fresh staging copy and submit it. Import supports schema-two staged
 copies.
 
 **Config → Mixed-source local candidate** also imports a pinned submission
-after a separate Import confirmation. It can capture completed Local areas
+after a separate Import confirmation. **Review cloud inventory request**
+lists committed submission manifests after confirmation; listing and retrieval
+can incur charges. The list checks manifest metadata and source identity, not
+artifact payloads. Select a row to populate the import fields; the separate
+import verifies the entire copy before making it available locally. Listing
+errors are shown and an unavailable listing is not treated as an empty bucket.
+It can capture completed Local areas
 selected in the area tree, list frozen copies, and assemble selected copies
 using the local-release contract. The list includes older copies and is not
 an integrity check; assembly verifies them. An active local release is carried
 forward; conflicting ownership, mixed assumptions or invalid inputs block
 assembly. The preview omits terrain and markup and cannot be promoted to
 production through this interface. No production comparison runs.
+
+For a production-coverage candidate, select copies in the same list and choose
+**Review production plan**. The panel checks coverage against the live
+production region list and shows every unverified replacement. Type `Replace`
+to assemble the candidate on this machine, open its pinned preview, and run or
+recheck the production gate. It disables 3D and does not publish; cloud-hosted
+orchestration and production promotion are not yet available.
 
 To prepare a candidate covering the current production region list from
 already-imported staging copies, run `tools/cloud_release.py assemble
@@ -654,6 +667,15 @@ The result is a frozen local candidate with 3D disabled, not a cloud release
 or a production promotion. `tools/cloud_release.py gate <release-id>` compares
 that exact candidate against live, rechecks its hashes and baseline, and records
 the result only if the existing production gate passes. It does not publish.
+`tools/cloud_release.py verify-gate <release-id>` rechecks the recorded gate,
+candidate hashes, staged inputs and live baseline; it does not approve or
+promote a release.
+Alternatively, on the assembly machine run `tools/cloud_release.py
+assemble-cloud --submission <staging-id>:<source-manifest-sha256>` (repeat
+`--submission` for up to 100 copies). It requires `Import` before cloud
+retrieval, verifies each copy, then shows the production plan and separately
+requires `Replace`. This does not start a VM: obtain VM-cost approval before
+using an assembly VM. Partial imports can remain after a failure.
 
 For recovery, use
 `tools/regional_staging.py --help` and `tools/local_releases.py --help` with

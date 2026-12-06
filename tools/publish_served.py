@@ -11,6 +11,11 @@ and dataVersion: "42". The page prefixes every data URL with dataBase
 (rooftop-solar.html, DATA_BASE), so nothing else changes. tools/deploy_from_vm.sh
 does all of this.
 
+Writing or pruning requires SOLAR_PUBLICATION_TOKEN and
+SOLAR_PUBLICATION_GENERATION from the shared production guard. The caller
+must hold the guard through the gate and the Git site-config switch, not just
+the upload; failed or interrupted callers retain it for manual recovery.
+
 WHY A VERSION FOLDER. Tiles are fetched by byte range and cached by the
 browser; replacing a file in place under a URL the page already holds is how
 a client ends up reading the header of one build and the tiles of another.
@@ -44,29 +49,13 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from cloud_profile import load_profile
+from tools.publication_guard import PublicationGuard, tiles_bucket
 from tools.served_outputs import GZIP_DIRS, SERVED_DIRS, SERVED_FILES, STATIC_DIRS
 
 DATA = ROOT / "data"
 
 
-def _tiles_bucket() -> str:
-    configured = os.environ.get("SOLAR_TILES_BUCKET")
-    if configured:
-        return configured
-    if os.environ.get("SOLAR_CLOUD_PROFILE"):
-        profile = load_profile()
-        bucket = profile.values.get("tiles_bucket")
-        if not bucket:
-            raise ValueError(
-                f"cloud profile {profile.name!r} has no tiles_bucket; "
-                "set SOLAR_TILES_BUCKET or configure tiles_bucket"
-            )
-        return bucket
-    return "gs://solar-potential-map-tiles"
-
-
-BUCKET = _tiles_bucket()
+BUCKET = tiles_bucket()
 PUBLIC_BASE = f"https://storage.googleapis.com/{BUCKET.removeprefix('gs://')}"
 CACHE = "public, max-age=31536000, immutable"
 
@@ -83,6 +72,8 @@ def versions():
 
 
 def publish(version, fresh_terrain=False):
+    PublicationGuard(BUCKET).verify(os.environ.get("SOLAR_PUBLICATION_TOKEN"),
+                                    os.environ.get("SOLAR_PUBLICATION_GENERATION"))
     base = f"{BUCKET}/v{version}/data"
     missing = [f for f in ("panel_layouts.pmtiles", "buildings.pmtiles", "building_cells.pmtiles")
                if not (DATA / f).exists()]
@@ -150,6 +141,8 @@ def to_prune(vs, keep, protect=()):
 def prune(keep, protect=()):
     """Delete all but the newest `keep` versions, never one in `protect`, one
     site-config.js points at, or a milestone."""
+    PublicationGuard(BUCKET).verify(os.environ.get("SOLAR_PUBLICATION_TOKEN"),
+                                    os.environ.get("SOLAR_PUBLICATION_GENERATION"))
     for v in to_prune(versions(), keep, set(protect) | site_versions()):
         _run(["gcloud", "storage", "rm", "-r", "-q", f"{BUCKET}/v{v}/"])
         print(f"  deleted v{v}")

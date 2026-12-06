@@ -64,6 +64,15 @@ echo "=== what the VM built ==="
 $PY -c "import json; s=json.load(open('data/build_summary.json')); t=s['totals']; print(len(s['regions']), 'regions,', int(t['n']), 'buildings,', int(t['panel_count']), 'panels,', round(t['kwh']/1e6,1), 'GWh; by type:', {k:int(v['n']) for k,v in s['by_type'].items()})"
 
 echo "=== gate against live ==="
+if [ $PUSH -eq 1 ]; then
+  lock=$(python3 tools/publication_guard.py acquire) || {
+    echo "Production lock unavailable; inspect the lock before retrying."; exit 1;
+  }
+  read -r SOLAR_PUBLICATION_TOKEN SOLAR_PUBLICATION_GENERATION <<< "$lock"
+  export SOLAR_PUBLICATION_TOKEN SOLAR_PUBLICATION_GENERATION
+  git pull -q --ff-only origin main || { echo "could not update this checkout; production lock retained"; exit 1; }
+  $PY -c 'from tools.pipeline_webui.remote_catalog import RemoteCatalog; import sys; sys.exit(0 if RemoteCatalog().live_published_regions()["checkout_matches_live"] else "Checkout and live production differ; production lock retained")' || exit 1
+fi
 if $PY tools/predeploy_check.py; then
   gate=0
 else
@@ -81,6 +90,8 @@ if [ $PUSH -eq 1 ]; then
   # any of them is a one-line rollback. Git gets only the site-config switch.
   v=$(grep -oE 'dataVersion: "[0-9]+"' site-config.js | grep -oE '[0-9]+'); nv=$((v+1))
   $PY tools/publish_served.py "$nv" --keep 3 --protect "$v" || { echo "PUBLISH FAILED -- site unchanged"; exit 1; }
+  $PY -c 'from tools.pipeline_webui.remote_catalog import RemoteCatalog; import sys; sys.exit(0 if RemoteCatalog().live_published_regions()["checkout_matches_live"] else "Live production changed; production lock retained")' || exit 1
+  python3 tools/publication_guard.py verify || exit 1
   sed -i '' "s/dataVersion: \"$v\"/dataVersion: \"$nv\"/" site-config.js
   sed -i '' -E "s#(dataBase: \"https://storage.googleapis.com/solar-potential-map-tiles/)v[0-9]+/#\1v$nv/#" site-config.js
   grep -q "solar-potential-map-tiles/v$nv/" site-config.js || { echo "site-config.js has no dataBase to switch -- set it by hand"; exit 1; }
@@ -93,7 +104,9 @@ Gate failed and was reviewed: $REVIEWED
 
 Data at https://storage.googleapis.com/solar-potential-map-tiles/v$nv/
 $note
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git push -q origin main && echo "PUSHED (data v$nv)"
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>" && git push -q origin main || { echo "Production switch failed; production lock retained"; exit 1; }
+  python3 tools/publication_guard.py release || { echo "Published, but production lock release failed; inspect it before retrying"; exit 1; }
+  echo "PUSHED (data v$nv)"
 else
   echo "dry: re-run with --push to publish"
 fi

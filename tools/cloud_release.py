@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -25,6 +26,30 @@ class ProductionCandidates:
         self.staging = staging
         self.releases = releases
         self.remote = remote
+
+    def import_cloud(self, cloud, submissions: list[dict], confirmed: bool) -> list[str]:
+        """Import explicitly pinned submissions before planning a production candidate."""
+        if confirmed is not True:
+            raise ArtifactError("Cloud retrieval requires explicit confirmation")
+        if (cloud.staging.root != self.staging.root
+                or cloud.staging.data != self.staging.data):
+            raise ArtifactError("Cloud imports must use the candidate staging store", 409)
+        if not isinstance(submissions, list) or not submissions or len(submissions) > 100:
+            raise ArtifactError("Select between one and 100 cloud submissions")
+        identifiers = []
+        for item in submissions:
+            if not isinstance(item, dict):
+                raise ArtifactError("Invalid cloud submission selection")
+            identifier = artifact_id(item.get("staging_id"))
+            sha = item.get("source_manifest_sha256")
+            if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{64}", sha):
+                raise ArtifactError("Each submission needs its source manifest SHA-256")
+            identifiers.append(identifier)
+        if len(set(identifiers)) != len(identifiers):
+            raise ArtifactError("A cloud submission was selected more than once")
+        for item in submissions:
+            cloud.import_submission(item["staging_id"], item["source_manifest_sha256"])
+        return identifiers
 
     def plan(self, identifiers: list[str]) -> dict:
         if (not isinstance(identifiers, list) or not identifiers or len(identifiers) > 5000
@@ -127,6 +152,39 @@ class ProductionCandidates:
         atomic_document(gate_record, checked)
         return checked
 
+    def verify_gate(self, identifier: str) -> dict:
+        """Verify the gate, its candidate and its production baseline still agree."""
+        with self.releases.locked():
+            identifier = artifact_id(identifier)
+            directory = self.releases.root / "production-plans"
+            plan_path = directory / f"{identifier}.json"
+            gate_path = directory / f"{identifier}.gate.json"
+            log_path = directory / f"{identifier}.gate.log"
+            checked = read_document(gate_path)
+            record = read_document(plan_path)
+            plan = record.get("plan")
+            if (not isinstance(plan, dict)
+                    or record.get("version") != 1
+                    or record.get("release_id") != identifier
+                    or record.get("confirmed_replacements") != plan.get("unverified_replacements")
+                    or checked.get("version") != 1
+                    or checked.get("release_id") != identifier):
+                raise ArtifactError("Invalid production gate or review record", 409)
+            try:
+                identifiers = [value["staging_id"] for value in plan["region_builds"].values()]
+                candidate = self.releases.verify(identifier)
+                if (candidate["region_builds"] != plan["region_builds"]
+                        or self.plan(identifiers) != plan
+                        or checked["manifest_sha256"] != record["manifest_sha256"]
+                        or checked["manifest_sha256"] != digest(self.releases.path(identifier) / "manifest.json")
+                        or checked["plan_sha256"] != digest(plan_path)
+                        or checked["gate_sha256"] != digest(ROOT / "tools/predeploy_check.py")
+                        or checked["log_sha256"] != digest(log_path)):
+                    raise ArtifactError("Production gate, candidate or live baseline changed; gate again", 409)
+            except (KeyError, TypeError, AttributeError, OSError) as exc:
+                raise ArtifactError("Invalid or incomplete production gate record", 409) from exc
+            return checked
+
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
@@ -136,23 +194,52 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="action", required=True)
     assembly = commands.add_parser("assemble")
     assembly.add_argument("staging_ids", nargs="+")
+    cloud_assembly = commands.add_parser("assemble-cloud")
+    cloud_assembly.add_argument("--submission", action="append", required=True,
+                                help="pinned STAGING_ID:SOURCE_MANIFEST_SHA256 (repeatable)")
     check = commands.add_parser("gate")
     check.add_argument("release_id")
+    verify = commands.add_parser("verify-gate")
+    verify.add_argument("release_id")
     args = parser.parse_args(argv)
     try:
         staging = StagingStore(args.data, args.staging_root)
         releases = LocalReleases(staging, args.release_root or args.data / "cloud_release_candidates")
         service = ProductionCandidates(staging, releases, RemoteCatalog())
-        if args.action == "assemble":
-            plan = service.plan(args.staging_ids)
+        if args.action in {"assemble", "assemble-cloud"}:
+            if args.action == "assemble-cloud":
+                import config
+                from tools.cloud_staging import CloudStaging
+
+                selections = []
+                for value in args.submission:
+                    identifier, separator, sha = value.partition(":")
+                    if not separator:
+                        raise ArtifactError("Each submission must be STAGING_ID:SOURCE_MANIFEST_SHA256")
+                    selections.append({"staging_id": identifier, "source_manifest_sha256": sha})
+                settings = config.CLOUD_SHARED_BUILD
+                cloud = CloudStaging(staging, settings["artifact_staging_bucket"], settings["preview_cost_model"])
+                print(f"Import {len(selections)} pinned submissions from {cloud.root}/. "
+                      "Cloud retrieval and transfer may incur charges. VM use needs separate cost approval.",
+                      flush=True)
+                print(json.dumps(selections, indent=2), flush=True)
+                print("Type Import to confirm retrieval: ", end="", flush=True)
+                if not sys.stdin.isatty() or input().strip() != "Import":
+                    raise ArtifactError("Cloud retrieval declined")
+                identifiers = service.import_cloud(cloud, selections, True)
+            else:
+                identifiers = args.staging_ids
+            plan = service.plan(identifiers)
             print(json.dumps(plan, indent=2), flush=True)
             print("These live regions cannot be verified against staged copies. "
                   "Type Replace to approve replacing all listed regions: ", end="", flush=True)
             if not sys.stdin.isatty() or input().strip() != "Replace":
                 raise ArtifactError("Unverified production replacements declined")
             result = service.assemble(plan, plan["unverified_replacements"])
-        else:
+        elif args.action == "gate":
             result = service.gate(args.release_id)
+        else:
+            result = service.verify_gate(args.release_id)
         print(json.dumps(result, indent=2))
         return 0
     except (ArtifactError, EOFError, OSError, ValueError) as exc:

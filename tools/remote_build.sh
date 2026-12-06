@@ -262,6 +262,18 @@ if [ -n "$PREVIEW_USER" ]; then
   exit 0
 fi
 
+if [ $PUBLISH -eq 1 ]; then
+  lock=$(python3 tools/publication_guard.py acquire) || {
+    echo "Production lock unavailable; inspect the lock before retrying."; exit 1;
+  }
+  read -r SOLAR_PUBLICATION_TOKEN SOLAR_PUBLICATION_GENERATION <<< "$lock"
+  SOLAR_TILES_BUCKET=$(python3 -c 'from tools.publication_guard import tiles_bucket; print(tiles_bucket())') || exit 1
+  export SOLAR_PUBLICATION_TOKEN SOLAR_PUBLICATION_GENERATION SOLAR_TILES_BUCKET
+  git pull -q --ff-only origin main || { echo "could not update this checkout; production lock retained"; exit 1; }
+  .venv/bin/python tools/publication_guard.py verify || exit 1
+  .venv/bin/python -c 'from tools.pipeline_webui.remote_catalog import RemoteCatalog; import sys; sys.exit(0 if RemoteCatalog().live_published_regions()["checkout_matches_live"] else "Checkout and live production differ; wait for deployment or investigate")' || exit 1
+fi
+
 echo "=== gate against live ==="
 SSH "cd ~/solar-map && .venv/bin/python tools/predeploy_check.py; echo GATE_RC=\$?" | tee /tmp/remote_gate.$$
 gate=$(grep '^GATE_RC=' /tmp/remote_gate.$$ | cut -d= -f2 | tr -dc 0-9); rm -f /tmp/remote_gate.$$
@@ -297,11 +309,13 @@ echo "GATE_RESULT=$GATE_RESULT"
 [ $PUBLISH -eq 1 ] || { echo "built and gated; re-run with --publish to publish"; exit 0; }
 
 echo "=== publish from the VM ==="
-git pull -q --ff-only origin main || { echo "could not update this checkout"; exit 1; }
+.venv/bin/python -c 'from tools.pipeline_webui.remote_catalog import RemoteCatalog; import sys; sys.exit(0 if RemoteCatalog().live_published_regions()["checkout_matches_live"] else "Checkout and live production differ; production lock retained")' || exit 1
 v=$(grep -oE 'dataVersion: "[0-9]+"' site-config.js | grep -oE '[0-9]+'); nv=$((v+1))
-out=$(SSH "cd ~/solar-map && .venv/bin/python tools/publish_served.py $nv --keep 3 --protect $v && echo PUBLISHED_OK")
+out=$(SSH "cd ~/solar-map && SOLAR_TILES_BUCKET=$SOLAR_TILES_BUCKET SOLAR_PUBLICATION_TOKEN=$SOLAR_PUBLICATION_TOKEN SOLAR_PUBLICATION_GENERATION=$SOLAR_PUBLICATION_GENERATION .venv/bin/python tools/publish_served.py $nv --keep 3 --protect $v && echo PUBLISHED_OK")
 echo "$out" | grep -v "^Removing\|^Copying\|^\.*$" | tail -5
 echo "$out" | grep -q PUBLISHED_OK || { echo "PUBLISH FAILED -- site unchanged"; exit 1; }
+.venv/bin/python -c 'from tools.pipeline_webui.remote_catalog import RemoteCatalog; import sys; sys.exit(0 if RemoteCatalog().live_published_regions()["checkout_matches_live"] else "Live production changed; production lock retained")' || exit 1
+python3 tools/publication_guard.py verify || exit 1
 perl -pi -e "s/dataVersion: \"$v\"/dataVersion: \"$nv\"/; s#(dataBase: \"https://storage.googleapis.com/solar-potential-map-tiles/)v[0-9]+/#\${1}v$nv/#" site-config.js
 grep -q "solar-potential-map-tiles/v$nv/" site-config.js || { echo "site-config.js has no dataBase to switch -- set it by hand"; exit 1; }
 summary=$(SSH "cd ~/solar-map && .venv/bin/python -c 'import json; s=json.load(open(\"data/build_summary.json\")); t=s[\"totals\"]; print(\"%d regions, %s panels, %.1f GWh\" % (len(s[\"regions\"]), format(int(t[\"panel_count\"]), \",\"), t[\"kwh\"] / 1e6))'" | tail -1)
@@ -312,4 +326,6 @@ git commit -q -m "District build v$nv: $summary
 
 Data at https://storage.googleapis.com/solar-potential-map-tiles/v$nv/
 Built on the VM by tools/remote_build.sh${REGIONS:+ (regions: $REGIONS)}.${COMMIT_NOTE:+
-$COMMIT_NOTE}$note" && git push -q origin main && echo "PUSHED (data v$nv)"
+$COMMIT_NOTE}$note" && git push -q origin main || { echo "Production switch failed; production lock retained"; exit 1; }
+python3 tools/publication_guard.py release || { echo "Published, but production lock release failed; inspect it before retrying"; exit 1; }
+echo "PUSHED (data v$nv)"

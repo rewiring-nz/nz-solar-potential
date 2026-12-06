@@ -330,8 +330,10 @@
       <button class="small" id="mixed-capture" disabled>Capture selected Local areas</button>
       <button class="small" id="mixed-refresh" disabled>Refresh copies</button>
       <h3>Import a cloud submission</h3>
-      <p>Use the staging ID and source manifest SHA-256 from the upload result.
-        Cloud retrieval and transfer may incur charges.</p>
+      <p>Find committed cloud submissions or enter an upload's staging ID and source manifest SHA-256.
+        Cloud listing, retrieval and transfer may incur charges.</p>
+      <button class="small" id="mixed-cloud-catalog" disabled>Review cloud inventory request</button>
+      <div id="mixed-cloud-submissions"></div>
       <p><label>Staging ID <input id="mixed-import-id" autocomplete="off"></label></p>
       <p><label>Source manifest SHA-256 <input id="mixed-import-sha" autocomplete="off"></label></p>
       <button class="small" id="mixed-import" disabled>Review import</button>
@@ -341,10 +343,46 @@
       <div id="mixed-status" role="status" aria-live="polite"></div>
       <h3>Local candidates</h3>
       <div id="mixed-candidates">Choose Refresh copies to load candidates.</div>
+      <h3>Production-coverage candidate on this machine</h3>
+      <p>Choose frozen copies above, then review a plan against the live production region list.
+        Assembly and the gate run locally; promotion and cloud-hosted orchestration are not available.
+        Terrain and markup are omitted and 3D is disabled.</p>
+      <button class="small" id="production-plan" disabled>Review production plan</button>
+      <p><label>Candidate ID <input id="production-id" autocomplete="off"></label></p>
+      <button class="small" id="production-gate" disabled>Run production gate</button>
+      <button class="small" id="production-verify" disabled>Recheck gate and baseline</button>
+      <div id="production-status" role="status" aria-live="polite"></div>
     </div>
   </details>
 
 </main>
+
+<dialog id="production-plan-dialog" aria-labelledby="production-plan-title">
+  <div class="head" id="production-plan-title">Confirm unverified replacements</div>
+  <div class="body">
+    <p>These staged inputs are not proven identical to production. Every listed live region will be replaced.
+      The candidate is assembled locally, with 3D disabled; it is not published.</p>
+    <div id="production-plan-summary"></div>
+    <label for="production-confirm-text">Type Replace to approve the listed replacements:</label>
+    <input id="production-confirm-text" autocomplete="off">
+  </div>
+  <div class="foot">
+    <button class="small" id="production-plan-cancel" type="button">Cancel</button>
+    <button class="primary" id="production-plan-confirm" type="button">Assemble candidate</button>
+  </div>
+</dialog>
+
+<dialog id="mixed-catalog-dialog" aria-labelledby="mixed-catalog-title">
+  <div class="head" id="mixed-catalog-title">Confirm cloud inventory</div>
+  <div class="body">
+    <p>List submission manifests in the configured private staging bucket. Cloud listing and retrieval may incur charges. Artifact payloads are not verified until import.</p>
+    <p id="mixed-catalog-destination"></p>
+  </div>
+  <div class="foot">
+    <button class="small" id="mixed-catalog-cancel" type="button">Cancel</button>
+    <button class="primary" id="mixed-catalog-confirm" type="button">List submissions</button>
+  </div>
+</dialog>
 
 <dialog id="mixed-import-dialog" aria-labelledby="mixed-import-title">
   <div class="head" id="mixed-import-title">Confirm cloud import</div>

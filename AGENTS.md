@@ -160,7 +160,13 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   explicit terminal confirmation; it never starts a VM. Older cloud submissions
   without the original source manifest cannot be imported. Build data Config
   imports pinned cloud submissions after confirmation, captures selected local
-  areas and assembles local mixed-source candidates from frozen copies.
+  areas and assembles local mixed-source candidates from frozen copies. Its
+  confirmed cloud inventory lists committed manifests and checks their metadata
+  and source identities; artifact payloads are verified only during import.
+  The panel can also plan, assemble, preview and gate a 3D-disabled
+  production-coverage candidate on this machine after explicit confirmation
+  of unverified replacements; it cannot promote it. `tools/cloud_release.py
+  assemble-cloud` imports pinned cloud copies after terminal confirmation.
   For Developer, it selects up to 100 regions from the newest matching saved
   candidate snapshot. The user approves the full spot-VM lifetime cost estimate
   with typed `yes` and separately confirms Upload; the cloud lane serialises the
@@ -344,9 +350,8 @@ figure for the same thing. Code enforces this:
   (1) `tools/vm_start.sh` is the only way to start a build VM. It sums the
   month's uptime of every build VM from Cloud Monitoring and refuses once it
   reaches `data/vm_budget.json` `hours_per_month`; only the owner raises it.
-  Temporary workaround in `tools/vm_start.sh`: no-argument starts bypass the
-  uptime lookup and monthly cap with a warning; status and fleet checks retain
-  the lookup. Remove the marked block after Monitoring access is restored.
+  If Monitoring is unavailable, invalid or paginated, starts refuse rather
+  than bypassing or undercounting the cap.
   `tools/remote_build.sh` starts through it, and a Claude Code PreToolUse
   hook (`.claude/hooks/block_vm_start.py` in the parent folder) blocks a bare
   `gcloud compute instances start|resume|create`.
@@ -370,6 +375,11 @@ figure for the same thing. Code enforces this:
   gate flags whose list has been rendered and judged; missing published regions
   or an unavailable gate block production even with an override. The gate
   checks nested region summaries against the combined build's region list.
+  Updated legacy publishers hold a create-only cloud lock
+  (`tools/publication_guard.py`) from before gating through the Git switch;
+  failed or interrupted runs retain it. Recovery requires checking all local
+  and VM publishers first. Older checkouts do not participate and must be
+  stopped before rollout. The lock has offline tests only.
   Roll back by pointing
   `site-config.js` `dataBase`/`dataVersion` at an older folder.
 - **Review gates block production.** A failed

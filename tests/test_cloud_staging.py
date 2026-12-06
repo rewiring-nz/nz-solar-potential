@@ -160,6 +160,79 @@ def test_local_corruption_prevents_any_upload():
         assert runner.calls == []
 
 
+def test_cloud_catalog_lists_committed_manifests_and_reports_corruption():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, identifier, cloud, runner = _fixture(tmp)
+        submitted = cloud.submit([identifier])["submissions"][0]
+        # A partial upload without a manifest must not appear as a submission.
+        runner.objects[f"{cloud.root}/{'f' * 32}/artifacts/partial"] = {"bytes": b"x"}
+        catalog = cloud.catalog()
+        assert catalog["submissions"] == [{
+            "staging_id": identifier, "region_id": "pilot",
+            "source_manifest_sha256": submitted["source_manifest_sha256"],
+            "staged_at": cloud.staging.verify(identifier)["staged_at"],
+            "bytes": submitted["bytes"], "artifact_count": submitted["artifact_count"],
+        }]
+        assert not catalog["errors"]
+        runner.objects[f"{cloud.root}/{identifier}/manifest.json"]["metadata"]["sha256"] = "0" * 64
+        broken = cloud.catalog()
+        assert not broken["submissions"] and broken["errors"][0]["staging_id"] == identifier
+        assert "verified on import" in broken["verification"]
+        failed = CloudStaging(cloud.staging, cloud.bucket, cloud.cost_model,
+                              runner=lambda command, **kwargs: subprocess.CompletedProcess(command, 1, "", "denied"),
+                              gcloud="/fake/gcloud")
+        try:
+            failed.catalog()
+        except ArtifactError:
+            pass
+        else:
+            raise AssertionError("failed inventory request was reported as empty")
+
+
+def test_production_candidate_imports_pinned_cloud_copies_only_after_confirmation():
+    from tools.cloud_release import ProductionCandidates
+    from tools.local_releases import LocalReleases
+    from test_local_releases import emitted, fixture_assembler
+
+    with tempfile.TemporaryDirectory() as tmp:
+        source = StagingStore(Path(tmp) / "producer" / "data")
+        emitted(source.data, "pilot", "1")
+        identifier = source.stage("pilot")["staging_id"]
+        runner = FakeGcloud()
+        producer = CloudStaging(source, "gs://private-test-bucket", {
+            "egress_per_gb_nzd": "0.12", "storage_monthly_per_gb_nzd": "0.03",
+            "round_up_nzd": "0.50",
+        }, runner=runner, gcloud="/fake/gcloud")
+        submitted = producer.submit([identifier])["submissions"][0]
+        staging = StagingStore(Path(tmp) / "assembly" / "data")
+        staging.data.mkdir(parents=True)
+        receiver = CloudStaging(staging, producer.bucket, producer.cost_model,
+                                runner=runner, gcloud="/fake/gcloud")
+        class Remote:
+            def live_published_regions(self):
+                return {"data_base": "https://example.test/v1/", "data_version": "1",
+                        "regions": ["pilot"]}
+
+        service = ProductionCandidates(staging, LocalReleases(staging, assembler=fixture_assembler), Remote())
+        selection = [{"staging_id": identifier,
+                      "source_manifest_sha256": submitted["source_manifest_sha256"]}]
+        before = len(runner.calls)
+        for rows, approved in ((selection, False), (selection * 2, True),
+                               ([{**selection[0], "source_manifest_sha256": "bad"}], True)):
+            try:
+                service.import_cloud(receiver, rows, approved)
+            except ArtifactError:
+                pass
+            else:
+                raise AssertionError("invalid or unconfirmed cloud import was accepted")
+        assert len(runner.calls) == before
+        ids = service.import_cloud(receiver, selection, True)
+        plan = service.plan(ids)
+        record = service.assemble(plan, ["pilot"])
+        assert service.releases.verify(record["release_id"])["region_builds"]["pilot"]["staging_id"] == identifier
+        assert service.releases.state()["active"] is None
+
+
 def test_developer_candidate_upload_is_bound_to_frozen_staging():
     from tools.regional_staging import manifest_hash
 
@@ -428,6 +501,8 @@ if __name__ == "__main__":
     test_upload_is_idempotent_and_manifest_is_commit_marker()
     test_interrupted_upload_resumes_and_remote_mismatch_is_rejected()
     test_local_corruption_prevents_any_upload()
+    test_cloud_catalog_lists_committed_manifests_and_reports_corruption()
+    test_production_candidate_imports_pinned_cloud_copies_only_after_confirmation()
     test_developer_candidate_upload_is_bound_to_frozen_staging()
     test_developer_panel_snapshot_and_upload_revalidate_the_confirmed_copy()
     test_server_checksum_and_unexpected_objects_are_rejected()

@@ -7,6 +7,7 @@ import json
 import importlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -45,6 +46,35 @@ def _profile_values() -> dict[str, object]:
 
 
 class CloudProfileTests(unittest.TestCase):
+    def test_vm_start_requires_readable_uptime_and_enforces_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            calls = path / "calls"
+            gcloud = path / "gcloud"
+            gcloud.write_text(
+                '#!/bin/sh\n'
+                'echo "$*" >> "$TEST_CALLS"\n'
+                'if [ "$1 $2" = "auth print-access-token" ]; then echo test-token; fi\n')
+            gcloud.chmod(0o755)
+            curl = path / "curl"
+            curl.write_text(
+                '#!/bin/sh\n'
+                'if [ "$TEST_MONITORING" = fail ]; then exit 1; fi\n'
+                'if [ "$TEST_MONITORING" = paginated ]; then echo \'{ "nextPageToken": "more", "timeSeries": [] }\'; exit 0; fi\n'
+                'if [ "$TEST_MONITORING" = invalid ]; then echo \'{ "timeSeries": [{"points": [{"value": {}}]}] }\'; exit 0; fi\n'
+                'printf \'{"timeSeries":[{"points":[{"value":{"doubleValue":%s}}]}]}\' "$TEST_MONITORING"\n')
+            curl.chmod(0o755)
+            env = {**os.environ, "PATH": f"{path}{os.pathsep}{os.environ['PATH']}",
+                   "TEST_CALLS": str(calls)}
+            for value, expected_start in (("fail", False), ("paginated", False), ("invalid", False),
+                                          ("999999999", False), ("0", True)):
+                calls.write_text("")
+                result = subprocess.run(["bash", str(ROOT / "tools/vm_start.sh")], cwd=ROOT,
+                                        env={**env, "TEST_MONITORING": value},
+                                        text=True, capture_output=True, check=False)
+                self.assertEqual(result.returncode == 0, expected_start, result.stderr)
+                self.assertEqual("compute instances start" in calls.read_text(), expected_start)
+
     def _write(self, profiles: dict[str, object], directory: str) -> Path:
         path = Path(directory) / "cloud-profiles.json"
         path.write_text(json.dumps({"profiles": profiles}), encoding="utf-8")

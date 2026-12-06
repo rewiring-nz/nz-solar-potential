@@ -121,7 +121,7 @@ class App:
             StagingStore(self.data, staging_root), cloud_config["artifact_staging_bucket"],
             cloud_config["preview_cost_model"], gcloud=self.cloud.gcloud())
         self.artifacts = Artifacts(self.data, staging_root, release_root, self.root, python,
-                                   cloud_staging=cloud_staging)
+                                   cloud_staging=cloud_staging, remote=self.remote)
         self.jobs = jobs or JobManager(
             self.data, self.root, python,
             cloud_builder=C.cloud_command,
@@ -221,7 +221,9 @@ class WebHandler(RangeHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise HttpError(400, "bad Content-Length") from None
-        if length > MAX_BODY:
+        limit = (256 * 1024 if urllib.parse.urlsplit(self.path).path == "/api/production-candidates/plan"
+                 else MAX_BODY)
+        if length > limit:
             raise HttpError(413, "request body too large")
         raw = self.rfile.read(length) if length else b"{}"
         try:
@@ -297,6 +299,9 @@ class WebHandler(RangeHandler):
             actions = {"create", "verify", "compare", "approve", "activate", "publish", "rollback", "policy", "cleanup"}
             if len(parts) == 2 and parts[1] in actions and method == "POST":
                 return 202, app.artifacts.start(f"release_{parts[1]}", body)
+        if head == "production-candidates" and len(parts) == 2 and method == "POST":
+            if parts[1] in {"plan", "assemble", "gate", "verify"}:
+                return 202, app.artifacts.start(f"production_{parts[1]}", body)
         if head == "candidates":
             if parts == ["candidates"] and method == "GET":
                 return 200, {"candidates": app.artifacts.candidates.list()}
@@ -317,6 +322,8 @@ class WebHandler(RangeHandler):
                              "cloud_destination": app.artifacts.cloud_staging.root}
             if parts == ["staging", "cloud-import"] and method == "POST":
                 return 202, app.artifacts.start("cloud_import", body)
+            if parts == ["staging", "cloud-catalog"] and method == "POST":
+                return 202, app.artifacts.start("cloud_catalog", body)
             if parts in (["staging", "developer-summary"], ["staging", "developer-submit"]) and method == "POST":
                 selected = app.jobs.developer_staging_summary(body.get("regions"))
                 cost = app.cloud.cost("developer-staging", None)
@@ -733,7 +740,8 @@ class WebHandler(RangeHandler):
     # ---- verbs ---------------------------------------------------------
     def _local_release(self, head_only: bool = False) -> bool:
         path = urllib.parse.urlsplit(self.path).path
-        if path not in ("/local-deploy", "/local-deploy/") and not path.startswith("/local-releases/"):
+        if (path not in ("/local-deploy", "/local-deploy/") and not path.startswith("/local-releases/")
+                and not path.startswith("/production-candidates/")):
             return False
         if self._refused():
             return True
@@ -750,11 +758,13 @@ class WebHandler(RangeHandler):
                 return True
             parts = urllib.parse.unquote(path).split("/")
             identifier = artifact_id(parts[2])
-            manifest = self.app.artifacts.releases.manifest(identifier)
+            store = (self.app.artifacts.production.releases if parts[1] == "production-candidates"
+                     else self.app.artifacts.releases)
+            manifest = store.manifest(identifier)
             relative = "/".join(parts[3:]) or "rooftop-solar.html"
             if relative not in {item["path"] for item in manifest["site_inventory"]}:
                 raise HttpError(404, "File is not part of this release")
-            site = self.app.artifacts.releases.path(identifier) / "site"
+            site = store.path(identifier) / "site"
             target = site / relative
             if any(p.is_symlink() for p in (target, *target.parents)) or not target.resolve().is_relative_to(site):
                 raise HttpError(404, "Invalid release file")

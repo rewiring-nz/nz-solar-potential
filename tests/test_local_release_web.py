@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+import subprocess
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -131,6 +132,52 @@ class ReleaseWebTests(unittest.TestCase):
             self.assertTrue(result["truncated"])
             self.assertEqual(len(result["text"]), 64 * 1024)
             self.assertEqual(self.client.request("GET", "/api/releases")[1]["releases"], [])
+
+    def test_production_candidate_panel_requires_replacement_confirmation(self):
+        class Remote:
+            version = "1"
+
+            def live_published_regions(self):
+                return {"data_base": "https://example.test/v" + self.version + "/", "data_version": self.version,
+                        "regions": ["pilot"]}
+
+        remote = Remote()
+        self.server.app.artifacts.production.remote = remote
+        identifier = self.stage()
+
+        def operation(action, body):
+            code, response = self.client.request("POST", "/api/production-candidates/" + action, body)
+            self.assertEqual(code, 202, response)
+            for _ in range(200):
+                _, result = self.client.request("GET", "/api/operations/" + response["operation_id"])
+                if result["status"] != "running":
+                    return result
+                time.sleep(.01)
+            self.fail("Production candidate operation timed out")
+
+        self.assertEqual(self.client.request("POST", "/api/production-candidates/plan",
+                                             {"staging_ids": [identifier]}, token=None)[0], 403)
+        planned = operation("plan", {"staging_ids": [identifier]})
+        self.assertEqual(planned["status"], "succeeded", planned)
+        plan = planned["result"]
+        self.assertEqual(plan["unverified_replacements"], ["pilot"])
+        body = {"plan_operation_id": planned["operation_id"]}
+        self.assertEqual(operation("assemble", body)["status"], "failed")
+        remote.version = "2"
+        stale = operation("assemble", {**body, "replacement_confirmation": "Replace"})
+        self.assertEqual(stale["status"], "failed")
+        self.assertIn("changed", stale["error"])
+        remote.version = "1"
+        created = operation("assemble", {**body, "replacement_confirmation": "Replace"})
+        self.assertEqual(created["status"], "succeeded", created)
+        release_id = created["result"]["release_id"]
+        self.assertEqual(self.client.request("GET", f"/production-candidates/{release_id}/rooftop-solar.html")[0], 200)
+        self.assertNotEqual(self.client.request("GET", f"/production-candidates/{release_id}/manifest.json")[0], 200)
+        with patch("tools.cloud_release.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 0, "pass\n", "")):
+            self.assertEqual(operation("gate", {"release_id": release_id})["status"], "succeeded")
+        self.assertEqual(operation("verify", {"release_id": release_id})["status"], "succeeded")
+        self.assertIsNone(self.server.app.artifacts.production.releases.state()["active"])
 
 
 if __name__ == "__main__":

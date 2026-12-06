@@ -15,6 +15,50 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from tools import predeploy_check as gate
+from tools.artifact_common import ArtifactError
+from tools.publication_guard import PublicationGuard
+
+
+class ProductionGuardTests(unittest.TestCase):
+    def test_create_only_lock_and_generation_checked_release(self):
+        state = {"body": None, "generation": 0}
+
+        def runner(command, **_kwargs):
+            args = command[2:]
+            code, out, error = 0, "", ""
+            if args[0] == "cp":
+                if state["body"] is not None:
+                    code, error = 1, "precondition failed"
+                else:
+                    state["generation"] += 1
+                    state["body"] = Path(args[-2]).read_text()
+            elif args[:2] == ["objects", "describe"]:
+                out = str(state["generation"]) if state["body"] is not None else ""
+            elif args[0] == "cat":
+                if state["body"] is None or not args[-1].endswith("#" + str(state["generation"])):
+                    code, error = 1, "missing generation"
+                else:
+                    out = state["body"]
+            elif args[0] == "rm":
+                if args[1] != "--if-generation-match=" + str(state["generation"]):
+                    code, error = 1, "precondition failed"
+                else:
+                    state["body"] = None
+            else:
+                raise AssertionError(args)
+            return subprocess.CompletedProcess(command, code, out, error)
+
+        guard = PublicationGuard("gs://test-bucket", runner)
+        token, generation = guard.acquire()
+        with self.assertRaises(ArtifactError):
+            guard.acquire()
+        with self.assertRaises(ArtifactError):
+            guard.release("b" * 32, generation)
+        guard.release(token, generation)
+        new_token, new_generation = guard.acquire()
+        with self.assertRaises(ArtifactError):
+            guard.release(token, generation)
+        guard.release(new_token, new_generation)
 
 
 class ProductionCoverageTests(unittest.TestCase):
@@ -140,6 +184,13 @@ class LaptopDeployGateTests(unittest.TestCase):
                 'if [ "$1" = tools/publish_served.py ]; then exit 17; fi\n'
                 'echo fixture\n')
             python.chmod(0o755)
+            (root / "bin/python3").write_text(
+                '#!/bin/sh\n'
+                'if [ "$2" = acquire ]; then echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 123"; fi\n'
+                'exit 0\n')
+            (root / "bin/python3").chmod(0o755)
+            (root / "bin/git").write_text("#!/bin/sh\nexit 0\n")
+            (root / "bin/git").chmod(0o755)
             gcloud = root / "bin/gcloud"
             gcloud.write_text(
                 '#!/bin/bash\n'
@@ -231,11 +282,15 @@ exit 0
             root = Path(tmp)
             (root / "tools").mkdir()
             (root / "bin").mkdir()
+            (root / ".venv/bin").mkdir(parents=True)
             shutil.copyfile(ROOT / "tools/remote_build.sh", root / "tools/remote_build.sh")
             scripts = {
-                "python3": '#!/bin/sh\nprintf "project\\tvm\\tzone\\tuser\\n"\n',
+                "python3": ('#!/bin/sh\n'
+                            'if [ "$1" = tools/publication_guard.py ]; then '
+                            'echo "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa 123"; '
+                            'else printf "project\\tvm\\tzone\\tuser\\n"; fi\n'),
                 "sleep": "#!/bin/sh\nexit 0\n",
-                "git": "#!/bin/sh\nexit 1\n",
+                "git": "#!/bin/sh\nexit 0\n",
                 "gcloud": """#!/bin/bash
 if [[ "$*" == *"instances describe"* ]]; then echo RUNNING; exit 0; fi
 cmd="${@: -1}"
@@ -253,6 +308,9 @@ exit 0
                 path = root / "bin" / name
                 path.write_text(content)
                 path.chmod(0o755)
+            python = root / ".venv/bin/python"
+            python.write_text("#!/bin/sh\nexit 0\n")
+            python.chmod(0o755)
             sync = root / "tools/sync_vm.sh"
             sync.write_text("#!/bin/sh\nexit 0\n")
             sync.chmod(0o755)

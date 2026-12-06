@@ -194,6 +194,34 @@ class ReleaseTests(unittest.TestCase):
             service.assemble(plan, ["pilot"])
         self.assertEqual(self.store.list()["releases"], [])
 
+    def test_production_gate_verification_rejects_tampering_and_baseline_drift(self):
+        from tools.cloud_release import ProductionCandidates
+
+        class Remote:
+            version = "1"
+
+            def live_published_regions(self):
+                return {"data_base": f"https://example.test/v{self.version}/",
+                        "data_version": self.version, "regions": ["pilot"],
+                        "checkout_matches_live": True}
+
+        remote = Remote()
+        service = ProductionCandidates(self.staging, self.store, remote)
+        plan = service.plan([self.stage()])
+        identifier = service.assemble(plan, ["pilot"])["release_id"]
+        with patch("tools.cloud_release.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 0, "gate passed\n", "")):
+            gate = service.gate(identifier)
+        self.assertEqual(service.verify_gate(identifier), gate)
+        remote.version = "2"
+        with self.assertRaisesRegex(ArtifactError, "changed"):
+            service.verify_gate(identifier)
+        remote.version = "1"
+        log = self.store.root / "production-plans" / f"{identifier}.gate.log"
+        log.write_text("changed")
+        with self.assertRaisesRegex(ArtifactError, "changed"):
+            service.verify_gate(identifier)
+
     def test_tampering_blocks_approval_and_activation(self):
         identifier = self.candidate()
         self.store.approve(identifier, 0, "Inspected")

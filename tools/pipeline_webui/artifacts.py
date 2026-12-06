@@ -15,13 +15,15 @@ from tools.regional_staging import StagingStore
 from tools.local_releases import AssemblyError, LocalReleases
 from tools.council_candidates import CouncilCandidateStore
 from tools.cloud_staging import CloudStaging, inventory_hash
+from tools.cloud_release import ProductionCandidates
 from tools.pipeline_webui.common import read_json, write_json_atomic, web_dir
 
 
 class Artifacts:
     def __init__(self, data: Path, staging_root: Path | None = None,
                  release_root: Path | None = None, frontend: Path | None = None,
-                 python: str | None = None, cloud_staging: CloudStaging | None = None):
+                 python: str | None = None, cloud_staging: CloudStaging | None = None,
+                 remote=None):
         self.staging = StagingStore(data, staging_root)
         self.cloud_staging = cloud_staging
         options = {}
@@ -30,6 +32,9 @@ class Artifacts:
         if python is not None:
             options["python"] = python
         self.releases = LocalReleases(self.staging, release_root, **options)
+        self.production = (ProductionCandidates(
+            self.staging, LocalReleases(self.staging, self.staging.data / "cloud_release_candidates", **options), remote)
+                           if remote is not None else None)
         self.candidates = CouncilCandidateStore(
             self.staging.data, staging=self.staging, root=None, **options)
         self.operations = web_dir(data) / "artifact_operations"
@@ -111,10 +116,13 @@ class Artifacts:
         if action not in {"stage", "stage_batch", "verify_staged", "release_create",
                           "release_verify", "release_compare", "release_approve", "release_activate",
                           "release_rollback", "release_policy", "release_cleanup", "release_publish",
-                          "cloud_submit", "cloud_submit_builds", "cloud_import"}:
+                          "cloud_submit", "cloud_submit_builds", "cloud_import", "cloud_catalog",
+                          "production_plan", "production_assemble", "production_gate", "production_verify"}:
             raise ArtifactError("Unknown operation")
-        if (action.startswith("release_") or action in {"stage_batch", "cloud_submit", "cloud_submit_builds", "cloud_import"}) and not isinstance(value, dict):
+        if (action.startswith(("release_", "production_")) or action in {"stage_batch", "cloud_submit", "cloud_submit_builds", "cloud_import", "cloud_catalog"}) and not isinstance(value, dict):
             raise ArtifactError("Operation request must be an object")
+        if action.startswith("production_") and self.production is None:
+            raise ArtifactError("Production candidate planning is unavailable", 503)
         if action == "stage_batch" and (not isinstance(value.get("regions"), list) or not value["regions"]):
             raise ArtifactError("Local staging batch needs one or more regions", 400)
         if action == "cloud_submit" and (value.get("upload_confirmed") is not True
@@ -132,6 +140,9 @@ class Artifacts:
             if (value.get("import_confirmed") is not True or self.cloud_staging is None
                     or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
                 raise ArtifactError("Cloud import needs confirmation and a source manifest SHA-256", 400)
+        if action == "cloud_catalog" and (value.get("catalog_confirmed") is not True
+                                           or self.cloud_staging is None):
+            raise ArtifactError("Cloud inventory needs confirmation and configured storage", 400)
         with self.lock:
             if self.busy:
                 raise ArtifactError("Another staging or release operation is running", 409)
@@ -149,6 +160,28 @@ class Artifacts:
             action, value = record["action"], record["value"]
             if action.startswith("release_"):
                 self._release_operation(record, action, value)
+                return
+            if action.startswith("production_"):
+                if action == "production_plan":
+                    result = self.production.plan(value.get("staging_ids"))
+                elif action == "production_assemble":
+                    if value.get("replacement_confirmation") != "Replace":
+                        raise ArtifactError("Type Replace to confirm the listed unverified replacements")
+                    reviewed = self.get(value.get("plan_operation_id"))
+                    if reviewed.get("action") != "production_plan" or reviewed.get("status") != "succeeded":
+                        raise ArtifactError("Review a successful production plan first", 409)
+                    plan = reviewed.get("result")
+                    if not isinstance(plan, dict):
+                        raise ArtifactError("Production plan result is invalid", 409)
+                    result = self.production.assemble(plan, plan.get("unverified_replacements"))
+                elif action == "production_gate":
+                    result = self.production.gate(value.get("release_id"))
+                else:
+                    result = self.production.verify_gate(value.get("release_id"))
+                record.update(status="succeeded", phase="complete", result=result)
+                return
+            if action == "cloud_catalog":
+                record.update(status="succeeded", phase="complete", result=self.cloud_staging.catalog())
                 return
             if action == "cloud_submit":
                 def progress(phase: str, **state) -> None:
