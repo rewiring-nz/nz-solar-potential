@@ -1945,7 +1945,7 @@ const CELL_BANDS = [[9, 0, 6], [12, 6, 9], [16, 9, 13]];
 // from the building zooms up is unaffected, and the invisible cells under it
 // still carry the sums the dashboard adds up.
 const SHOW_ZOOMED_OUT_HEAT = false;
-const LAYOUT_LAYERS = ["facets-fill", "facets-outline", "obstructions-fill", "obstructions-outline", "panels-fill", "panels-outline", "panel-areas-fill"];
+const LAYOUT_LAYERS = ["facets-fill", "facets-outline", "obstructions-fill", "obstructions-outline", "panels-fill", "panels-outline", "panels-cells", "panels-rows", "panels-split", "panel-areas-fill"];
 let obstructionsOn = false;  // default hidden
 let outlinesOn = false;      // building outlines, default hidden
 // Base filter per layout layer -- always shows every building's facets/
@@ -2020,6 +2020,9 @@ const LAYOUT_KIND_FILTER = {
   "obstructions-outline": ["==", ["get", "kind"], "obstruction"],
   "panels-fill": ["==", ["get", "kind"], "panel"],
   "panels-outline": ["==", ["get", "kind"], "panel"],
+  "panels-cells": ["all", ["==", ["get", "kind"], "panel"], ["==", ["get", "g"], 0]],
+  "panels-rows": ["all", ["==", ["get", "kind"], "panel"], ["==", ["get", "g"], 1]],
+  "panels-split": ["all", ["==", ["get", "kind"], "panel"], ["==", ["get", "g"], 2]],
   "panel-areas-fill": ["==", ["get", "kind"], "panel_area"],
 };
 
@@ -2378,6 +2381,7 @@ function applyRankStates() {
     if (_rankCut[r] === cut) continue;
     _rankCut[r] = cut;
     map.setFeatureState({ source: "layout", sourceLayer: "layout", id: r }, { cut });
+    if (map.getSource("panel-grid")) map.setFeatureState({ source: "panel-grid", id: r }, { cut });
   }
 }
 function densityOpacityExpr(baseOpacity) {
@@ -2411,8 +2415,120 @@ function densityOpacityExpr(baseOpacity) {
 // drawn from them showed some of its panels and filled in when clicked
 // (a Wanaka house: 54 of 96 at z15.5 before z15 shipped whole).
 const PANEL_MIN_ZOOM = 15;
-const PANEL_FILL_OPACITY = 0.72, PANEL_LINE_OPACITY = 0.5;
-const PANEL_BASE_COLOUR = "#081e3f";
+// Panels read as modules, not blue blocks: a near-black blue fill (the 3D
+// view's cell colour, buildings3d.js C.panelReal), nearly opaque, inside a
+// silver frame line, with the cell grid drawn close up (PANEL GRID below).
+const PANEL_FILL_OPACITY = 0.9, PANEL_LINE_OPACITY = 0.8;
+const PANEL_BASE_COLOUR = "#16213a";
+// PANEL GRID: each panel's cells as lines in its own frame, computed in the
+// browser from the panels in the loaded layout tiles (the style language can
+// only repeat a pattern along the screen axes, which cuts across any panel
+// not square to north). A common 1134 x 1722 mm half-cut module: 6 x 20
+// cells, a 35 mm frame (3.1% of the width, 2.0% of the length), split across
+// the middle. At latitude 45 S a pixel is 0.053 m at z20, so a cell column
+// (0.19 m) is 2.5 px at z19.5 and a row (0.086 m) 3.3 px at z21: columns and
+// the split from PANEL_GRID_MIN_ZOOM, rows from PANEL_ROWS_MIN_ZOOM, nothing
+// finer than about 2.5 px. Lines carry the panel's own properties, so the
+// density slider, economics filters and building-type filters hide them with
+// their panel; the open editor's panels (live-layout) get lines too.
+const PANEL_GRID_MIN_ZOOM = 19.5, PANEL_ROWS_MIN_ZOOM = 21;
+const PANEL_GRID = { cols: 6, rows: 20, fu: 0.031, fv: 0.020 };
+// the smallest rectangle around a set of points (local metres): the panel's
+// own frame, also when a tile edge clipped it into pieces
+function panelRect(pts) {
+  const P = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const lo = [], hi = [];
+  for (const p of P) { while (lo.length >= 2 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+  for (let i = P.length - 1; i >= 0; i--) { const p = P[i]; while (hi.length >= 2 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+  const H = lo.slice(0, -1).concat(hi.slice(0, -1));
+  if (H.length < 3) return null;
+  let best = null;
+  for (let i = 0; i < H.length; i++) {
+    const a = H[i], b = H[(i + 1) % H.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 1e-9) continue;
+    const ex = (b[0] - a[0]) / L, ey = (b[1] - a[1]) / L;
+    let s0 = Infinity, s1 = -Infinity, t0 = Infinity, t1 = -Infinity;
+    for (const p of H) {
+      const s = p[0] * ex + p[1] * ey, t = -p[0] * ey + p[1] * ex;
+      if (s < s0) s0 = s; if (s > s1) s1 = s; if (t < t0) t0 = t; if (t > t1) t1 = t;
+    }
+    const area = (s1 - s0) * (t1 - t0);
+    if (!best || area < best.area) best = { area, ex, ey, s0, s1, t0, t1 };
+  }
+  return best;
+}
+// grid lines of one panel (rings in [lng, lat]): g 0 = cell columns, 1 = cell rows, 2 = the split
+function panelGridLines(rings, props, out) {
+  const lat0 = rings[0][0][1] * Math.PI / 180, kx = 111320 * Math.cos(lat0), ky = 110540;
+  const pts = [];
+  for (const r of rings) for (const p of r) pts.push([p[0] * kx, p[1] * ky]);
+  const R = panelRect(pts);
+  if (!R || R.area < 0.3 || R.area > 6) return;   // not a module-sized rectangle
+  const sLong = R.s1 - R.s0 >= R.t1 - R.t0;
+  // (u across the short side, v along the long side) -> [lng, lat]
+  const at = (u, v) => {
+    const s = R.s0 + (sLong ? v : u) * (R.s1 - R.s0), t = R.t0 + (sLong ? u : v) * (R.t1 - R.t0);
+    return [(s * R.ex - t * R.ey) / kx, (s * R.ey + t * R.ex) / ky];
+  };
+  const { cols, rows, fu, fv } = PANEL_GRID;
+  const line = (g, a, b) => out.push({ type: "Feature", properties: Object.assign({}, props, { g }),
+    geometry: { type: "LineString", coordinates: [a, b] } });
+  for (let k = 1; k < cols; k++) { const u = fu + (1 - 2 * fu) * k / cols; line(0, at(u, fv), at(u, 1 - fv)); }
+  for (let k = 1; k < rows; k++) {
+    if (2 * k === rows) continue;
+    const v = fv + (1 - 2 * fv) * k / rows; line(1, at(fu, v), at(1 - fu, v));
+  }
+  line(2, at(fu, 0.5), at(1 - fu, 0.5));
+}
+function buildPanelGrid() {
+  const out = [];
+  if (map.getZoom() < PANEL_GRID_MIN_ZOOM - 0.25 || !map.getSource("layout")) return out;
+  // only panels in view (and half a screen around it): the loaded tiles,
+  // overzoomed from z16, hold about 8,600 panels at z20 (214,584 lines, 46 ms
+  // a rebuild) where a screen shows about 150
+  const b = map.getBounds(), padX = (b.getEast() - b.getWest()) / 2, padY = (b.getNorth() - b.getSouth()) / 2;
+  const W = b.getWest() - padX, E = b.getEast() + padX, S = b.getSouth() - padY, N = b.getNorth() + padY;
+  const inView = p => p[0] >= W && p[0] <= E && p[1] >= S && p[1] <= N;
+  const pieces = new Map();
+  let feats = [];
+  try { feats = map.querySourceFeatures("layout", { sourceLayer: "layout", filter: ["==", ["get", "kind"], "panel"] }); } catch (e) { feats = []; }
+  for (const f of feats) {
+    const q = f.properties, g = f.geometry;
+    if (!g) continue;
+    const p0 = g.type === "Polygon" ? g.coordinates[0] && g.coordinates[0][0]
+      : g.type === "MultiPolygon" ? g.coordinates[0] && g.coordinates[0][0] && g.coordinates[0][0][0] : null;
+    if (!p0 || !inView(p0)) continue;
+    const key = q.building_id + "/" + (q.fill_order != null ? q.fill_order : JSON.stringify(g.coordinates[0] && g.coordinates[0][0]));
+    let e = pieces.get(key);
+    if (!e) pieces.set(key, e = { q, rings: [] });
+    const polys = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    for (const poly of polys) if (poly[0]) e.rings.push(poly[0]);
+  }
+  for (const { q, rings } of pieces.values()) if (rings.length) panelGridLines(rings, q, out);
+  // the editor's panels: no building id or fill order, so the exclusion
+  // filter and the density slider leave them alone, as they do the live fill
+  const live = window.__liveLayoutData;
+  if (live && live.features) for (const f of live.features) {
+    if (!f.properties || f.properties.kind !== "panel" || !f.geometry || f.geometry.type !== "Polygon") continue;
+    const { building_id, fill_order, fill_rank, ...rest } = f.properties;
+    panelGridLines([f.geometry.coordinates[0]], rest, out);
+  }
+  return out;
+}
+let _panelGridPending = 0, _panelGridEmpty = true;
+function refreshPanelGrid() {
+  if (_panelGridPending) return;
+  _panelGridPending = requestAnimationFrame(() => {
+    _panelGridPending = 0;
+    const src = map.getSource("panel-grid");
+    if (!src) return;
+    const feats = buildPanelGrid();
+    if (!feats.length && _panelGridEmpty) return;
+    _panelGridEmpty = !feats.length;
+    src.setData({ type: "FeatureCollection", features: feats });
+  });
+}
 // Which panels earn back their own share of the install: whether a south-
 // facing panel is economic depends on how much electricity that panel itself
 // would generate, applying the
@@ -2604,6 +2720,11 @@ function applyPanelDensityPaint() {
     map.setFilter("panel-areas-fill", panelLayerFilter("panel-areas-fill", layoutExcludedBuildingId));
   map.setPaintProperty("panels-fill", "fill-opacity", densityOpacityExpr(PANEL_FILL_OPACITY));
   map.setPaintProperty("panels-outline", "line-opacity", densityOpacityExpr(PANEL_LINE_OPACITY));
+  if (map.getLayer("panels-cells")) {
+    map.setPaintProperty("panels-cells", "line-opacity", densityOpacityExpr(0.32));
+    map.setPaintProperty("panels-rows", "line-opacity", densityOpacityExpr(0.32));
+    map.setPaintProperty("panels-split", "line-opacity", densityOpacityExpr(0.6));
+  }
   repaintPanelColours();
 }
 
@@ -5647,7 +5768,7 @@ map.on("load", async () => {
     type: "fill",
     source: "layout",
     filter: panelLayerFilter("panels-fill"),
-    paint: { "fill-color": "#081e3f", "fill-opacity": densityOpacityExpr(PANEL_FILL_OPACITY) }
+    paint: { "fill-color": PANEL_BASE_COLOUR, "fill-opacity": densityOpacityExpr(PANEL_FILL_OPACITY) }
   });
   map.addLayer({
     id: "panels-outline",
@@ -5660,8 +5781,36 @@ map.on("load", async () => {
     type: "line",
     source: "layout",
     filter: panelLayerFilter("panels-outline"),
-    paint: { "line-color": "#9fc8e8", "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.05, 15, 0.3, 17, 0.6], "line-opacity": densityOpacityExpr(PANEL_LINE_OPACITY) }
+    // the silver frame: a hairline until it can be its real width, 35 mm
+    // (0.66 px at z20, doubling each zoom). Far out it is a muted blue-grey:
+    // at z18 a silver hairline round each panel outweighed the dark fill and
+    // panels read as grey wireframes.
+    paint: { "line-color": ["interpolate", ["linear"], ["zoom"], 17, "#4a5873", 19.5, "#c9ced6"], "line-width": ["interpolate", ["exponential", 2], ["zoom"], 13, 0.05, 15, 0.3, 17, 0.6, 20, 0.7, 22, 2.6], "line-opacity": densityOpacityExpr(PANEL_LINE_OPACITY) }
   });
+  // PANEL GRID (see PANEL_GRID): the cell lines, recomputed when the view or
+  // the loaded tiles change. Ranks share the layout source's "cut" state.
+  map.addSource("panel-grid", { type: "geojson", data: { type: "FeatureCollection", features: [] }, promoteId: "fill_rank" });
+  for (let r = 0; r < _rankCut.length; r++) if (_rankCut[r] != null) map.setFeatureState({ source: "panel-grid", id: r }, { cut: _rankCut[r] });
+  map.addLayer({
+    id: "panels-cells", type: "line", source: "panel-grid", minzoom: PANEL_GRID_MIN_ZOOM,
+    filter: panelLayerFilter("panels-cells"),
+    paint: { "line-color": "#aeb6c3", "line-width": ["interpolate", ["exponential", 2], ["zoom"], 19.5, 0.35, 22, 0.8],
+             "line-opacity": densityOpacityExpr(0.32) }
+  });
+  map.addLayer({
+    id: "panels-rows", type: "line", source: "panel-grid", minzoom: PANEL_ROWS_MIN_ZOOM,
+    filter: panelLayerFilter("panels-rows"),
+    paint: { "line-color": "#aeb6c3", "line-width": ["interpolate", ["exponential", 2], ["zoom"], 21, 0.4, 22, 0.6],
+             "line-opacity": densityOpacityExpr(0.32) }
+  });
+  map.addLayer({
+    id: "panels-split", type: "line", source: "panel-grid", minzoom: PANEL_GRID_MIN_ZOOM,
+    filter: panelLayerFilter("panels-split"),
+    paint: { "line-color": "#c9ced6", "line-width": ["interpolate", ["exponential", 2], ["zoom"], 19.5, 0.5, 22, 1.2],
+             "line-opacity": densityOpacityExpr(0.6) }
+  });
+  map.on("moveend", refreshPanelGrid);
+  map.on("sourcedata", e => { if (e.sourceId === "layout" && e.tile) refreshPanelGrid(); });
 
   // Live-tuning preview: a separate source/layers that only ever hold the
   // /api/refit result for whichever single building is currently being
@@ -5678,6 +5827,7 @@ map.on("load", async () => {
     src.setData = data => {
       window.__liveLayoutData = data;
       const out = setData0(data);
+      refreshPanelGrid();
       if (pending) cancelAnimationFrame(pending);
       pending = requestAnimationFrame(() => {
         pending = null;
