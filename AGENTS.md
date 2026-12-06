@@ -123,6 +123,11 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   (`/api/catalog*`, `tests/test_pipeline_web_catalog.py`). The former
   `data-explorer.html` URL redirects to this page. See
   [docs/data-maintainers/web-pipeline.md](docs/data-maintainers/web-pipeline.md).
+- Developer Layers shows an advisory, timestamped source-footprint snapshot
+  captured at the end of a successful Developer build and transferred in the
+  job log (`tools/pipeline_webui/remote_source_catalog.py`). It may be stale or
+  incomplete, and viewing it never starts or contacts the VM. Published source
+  layers remain unavailable. This has not been validated on a real cloud build.
 - A successful whole-locality Build data selection automatically creates one
   immutable selected-set candidate (`tools/council_candidates.py`) after every
   selected locality succeeds. The existing council/town/locality tree is the

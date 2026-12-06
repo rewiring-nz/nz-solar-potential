@@ -103,6 +103,19 @@ def test_api_end_to_end():
                        for layer in unavailable["layers"])
             assert unavailable["availability"] == {"source": "developer", "local_cache": False}
             assert "unavailable" in unavailable["warnings"][0]
+            from tools.pipeline_webui import remote_source_catalog as RSC
+            snapshot = RSC.snapshot({"version": 1, "layers": [{
+                "id": "test", "label": "Remote DSM", "group": "source",
+                "representation": "footprint",
+                "data": {"type": "FeatureCollection", "features": []},
+            }]})
+            RSC.save(server.app.data, snapshot)
+            code, remote = c.request("GET", "/api/layers?source=developer")
+            assert code == 200 and remote == snapshot
+            assert "not a live VM inventory" in remote["warnings"][0]
+            RSC.path(server.app.data).write_text("invalid")
+            code, broken = c.request("GET", "/api/layers?source=developer")
+            assert code == 200 and any("Cannot read saved" in warning for warning in broken["warnings"])
             assert c.request("GET", "/api/layers?source=remote")[0] == 400
             status, loc = c.request("GET", "/api/localities?bbox=168.6,-45.1,168.7,-45.0")
             assert status == 200 and len(loc["features"]) == 2

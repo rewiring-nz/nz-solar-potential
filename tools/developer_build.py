@@ -60,6 +60,13 @@ def build(regions: list[str], user: str, selection_id: str | None,
          f"data/council_candidates/candidates/{identifier}/site"],
         cwd=ROOT, check=True,
     )
+    from tools.pipeline_webui import geo_worker, remote_source_catalog
+    try:
+        catalog = geo_worker.run(["catalog", str(ROOT / "data")], timeout=900)
+        for line in remote_source_catalog.lines(catalog):
+            print(line, flush=True)
+    except (LookupError, OSError, TypeError, ValueError) as exc:
+        print(f"WARNING: Developer source catalogue was not captured: {exc}", file=sys.stderr, flush=True)
 
 
 def main() -> int:

@@ -44,6 +44,7 @@ from tools.pipeline_webui import national_catalog as NC
 from tools.pipeline_webui import region_status as RS
 from tools.pipeline_webui import region_catalog as RC
 from tools.pipeline_webui import remote_catalog as RM
+from tools.pipeline_webui import remote_source_catalog as RSC
 from tools.pipeline_webui.artifacts import Artifacts
 from tools.artifact_common import ArtifactError, artifact_id
 from tools.regional_staging import StagingStore
@@ -393,7 +394,14 @@ class WebHandler(RangeHandler):
             source = (query.get("source") or ["local"])[0]
             if source == "local":
                 return 200, GW.run(["catalog", str(app.data)])
-            if source in {"developer", "published"}:
+            if source == "developer":
+                try:
+                    return 200, RSC.load(app.data) or MLC.unavailable_catalog(source)
+                except ValueError as exc:
+                    catalog = MLC.unavailable_catalog(source)
+                    catalog["warnings"].append(str(exc))
+                    return 200, catalog
+            if source == "published":
                 return 200, MLC.unavailable_catalog(source)
             raise HttpError(400, "source must be local, developer or published")
         if head == "regions" and method == "GET":

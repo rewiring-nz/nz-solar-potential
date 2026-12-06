@@ -1192,8 +1192,11 @@ class JobManager:
             self._finish(job)
 
     def _run_cloud(self, lane: Lane, job: dict) -> None:
+        from tools.pipeline_webui import remote_source_catalog
+
         job_dir = self._job_dir(job["job_id"])
         run = job["runs"][0]
+        source_catalog = remote_source_catalog.Collector()
         self._begin(job)
         try:
             with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
@@ -1211,6 +1214,8 @@ class JobManager:
                     log.flush()
 
                     def on_line(line):
+                        if job["target"] == "developer":
+                            source_catalog.accept(line)
                         before = (job.get("preview_url"), job.get("gate_result"),
                                   job.get("published_version"), job.get("candidate"))
                         parse_cloud_line(line, job)
@@ -1240,6 +1245,17 @@ class JobManager:
                     code = self._stream(self._launch(lane, cmd, log, env), log, on_line)
                     with self.lock:
                         lane.process = None
+                    if job["target"] == "developer" and code == 0 and not lane.cancel_requested:
+                        try:
+                            catalog = source_catalog.result()
+                            if catalog is None:
+                                raise ValueError("the build did not return a source catalogue")
+                            remote_source_catalog.save(self.data, catalog)
+                            job["source_catalogue_captured_at"] = catalog["captured_at"]
+                        except (OSError, ValueError) as exc:
+                            job["source_catalogue_warning"] = str(exc)
+                            log.write(f"WARNING: Developer source catalogue unavailable: {exc}\n")
+                            log.flush()
                     run["exit_code"] = code
                     run["finished"] = _now()
                     run["status"] = ("cancelled" if lane.cancel_requested

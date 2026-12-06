@@ -5,7 +5,10 @@ Developer previews now run the local regional executor in a separate
 candidate. Production continues through the district build and deploy gate.
 The isolated preview reports the production comparison as not run. Offline
 tests cover the orchestration; no cloud build or browser review has run.
-Remote source-layer inventory and mapped raster-plan parity remain future work.
+Developer Layers now shows an advisory source-footprint snapshot captured by a
+successful build; it never starts the VM and may be stale or incomplete. Offline
+tests cover transfer and recovery; no real VM capture has run. Mapped raster-plan
+parity remains future work.
 Cloud staging now supports a manually confirmed CLI upload on either machine
 and verified import by staging ID and source-manifest hash. Imported copies can
 join locally staged regions in a local release candidate; terrain and markup
@@ -243,8 +246,8 @@ available intermediate layers. Analysis stacking is panels above building
 outlines above the heat map. The simple map is `rooftop-solar.html`, with
 `preview.html` retained as a compatibility redirect. Local cache layers are
 isolated from cloud targets. Documentation renders from `docs/index.md`.
-Remaining: remote source catalogues, valid-data masks rather than file
-extents, and full raster viewing for intermediate datasets.
+Remaining: Published source catalogues, live Developer inventory, valid-data
+masks rather than file extents, and full raster viewing for intermediate datasets.
 Follow-up baseline (superseded): the simple rooftop map linked to the explorer,
 local pipeline panel and documentation through a collapsed navigation menu.
 The map-user guide distinguished catalogue layers from the simple map's

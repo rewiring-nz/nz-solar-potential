@@ -80,6 +80,7 @@
   let highlighted = null;
   let queueJobs = [];
   let recentQueueJobs = [];
+  let developerLayerSignature = null;
   let stream = null;
   let shownJob = null;
   let jobRequest = 0;
@@ -1709,6 +1710,12 @@
         (localJobs.some(job => job.status === "running") && Date.now() - rasterLayersCheckedAt > 15000))) {
       rasterQueueSignature = rasterSignature;
       rasterLayersCheckedAt = Date.now();
+      loadLayers();
+    }
+    const developerSignature = JSON.stringify([...queueJobs, ...recentQueueJobs]
+      .filter(job => job.target === "developer").map(job => [job.job_id, job.status]));
+    if (target === "developer" && developerSignature !== developerLayerSignature) {
+      developerLayerSignature = developerSignature;
       loadLayers();
     }
     const total = queueJobs.length + stagingTasks.filter((task) => task.status === "running").length;

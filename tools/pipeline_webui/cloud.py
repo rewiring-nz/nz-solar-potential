@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import shutil
 import subprocess
 import threading
@@ -223,7 +224,7 @@ def cloud_env(cloud: Cloud) -> dict:
 
 def parse_cloud_line(line: str, record: dict) -> None:
     """Record preview URL, gate result and published version from build output."""
-    text = line.strip()
+    text = re.sub(r"^\[QS-\d+\] ", "", line.strip())
     if text.startswith("PREVIEW_URL="):
         record["preview_url"] = text.split("=", 1)[1].strip()
         if record.get("candidate_selection_id"):

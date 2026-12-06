@@ -531,6 +531,29 @@ def test_cloud_lane_runs_beside_local_and_records_outputs():
         assert _wait(m, local)["status"] == "cancelled"
 
 
+def test_developer_records_verified_source_snapshot_without_vm_calls():
+    from tools.pipeline_webui import remote_source_catalog as RSC
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _cloud_manager(Path(tmp))
+        lines = RSC.lines({"version": 1, "layers": [{
+            "id": "dsm", "label": "DSM", "group": "source", "representation": "footprint",
+            "data": {"type": "FeatureCollection", "features": []},
+        }]})
+        script = "import sys; " + "; ".join(f"print({('[QS-06] ' + line)!r})" for line in lines)
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [py, "-c", script]
+        job = _wait(m, m.start(_cloud_estimate("developer", "a")))
+        assert job["status"] == "succeeded"
+        assert job.get("source_catalogue_captured_at")
+        previous = RSC.load(m.data)
+        assert previous["layers"][0]["id"] == "dsm"
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+            py, "-c", f"print({lines[0]!r})"]
+        bad = _wait(m, m.start(_cloud_estimate("developer", "a")))
+        assert bad["status"] == "succeeded"
+        assert "incomplete" in bad["source_catalogue_warning"]
+        assert RSC.load(m.data) == previous
+
+
 def test_developer_selection_runs_once_and_records_candidate_preview():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         old = os.environ.get("FAKE_CANDIDATE_ID")
@@ -721,6 +744,7 @@ if __name__ == "__main__":
                  test_workspace_lock_makes_local_jobs_wait_and_stale_jobs_recover,
                  test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner,
                  test_cloud_lane_runs_beside_local_and_records_outputs,
+                 test_developer_records_verified_source_snapshot_without_vm_calls,
                  test_developer_selection_runs_once_and_records_candidate_preview,
                  test_developer_job_passes_pinned_sources_to_launcher,
                  test_queued_job_can_be_removed_and_cloud_needs_a_builder,

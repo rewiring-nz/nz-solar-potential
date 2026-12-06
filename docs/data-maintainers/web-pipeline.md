@@ -726,9 +726,13 @@ the catalogue; existing dataset visibility is retained where the dataset
 still exists.
 
 **Developer** and **Published** never inherit this computer's cached-source
-overlays. Until remote source catalogues are supplied, the legend explicitly
-reports that those dataset layers are unavailable; their existing area listings
-and preview links remain usable.
+overlays. A successful Developer build captures source metadata and inline
+footprints from the VM into a local snapshot, refreshed on job transitions.
+Its capture time is shown with the catalogue. It may be stale or incomplete,
+and does not verify valid-pixel coverage, integrity or freshness. A failed
+capture leaves the previous snapshot in place and warns in the job log.
+Viewing the snapshot never starts or connects to the VM. Published source
+layers remain unavailable; area listings and preview links remain usable.
 
 Jobs run in two lanes: the **local** lane on this computer and the **cloud**
 lane on the shared VM. A submitted job waits behind other jobs in its lane;

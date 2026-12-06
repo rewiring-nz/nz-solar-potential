@@ -22,6 +22,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from tools.pipeline_webui import cloud as C
 from tools.pipeline_webui import estimate as E
 from tools.pipeline_webui import remote_catalog as RM
+from tools.pipeline_webui import remote_source_catalog as RSC
 from tools import developer_build
 
 LOCALITY = "queenstown-lakes-district/queenstown/frankton"
@@ -39,7 +40,9 @@ def test_developer_uses_local_executor_and_candidate_before_preview():
                                                json.dumps({"candidate_id": identifier}), "")
         return subprocess.CompletedProcess(command, 0, "", "")
 
-    with patch.object(developer_build.subprocess, "run", side_effect=run):
+    with patch.object(developer_build.subprocess, "run", side_effect=run), \
+            patch("tools.pipeline_webui.geo_worker.run",
+                  return_value={"version": 1, "layers": []}):
         developer_build.build(["a", "b"], "tester", "selection-1", False, False)
     assert len(calls) == 6
     for command, region in zip(calls[:2], ("a", "b")):
@@ -157,6 +160,42 @@ def test_output_parsing():
     C.parse_cloud_line("PREVIEW_URL=https://x/candidate.html", rec)
     assert rec["candidate"]["candidate_id"] == "a" * 32
     assert rec["candidate_preview_url"] == "https://x/candidate.html"
+    rec = {"candidate_selection_id": "selection-123"}
+    C.parse_cloud_line("[QS-06] CANDIDATE_ID=" + "a" * 32, rec)
+    C.parse_cloud_line("[QS-06] GATE_RESULT=not-run", rec)
+    assert rec["candidate"]["candidate_id"] == "a" * 32
+    assert rec["gate_result"] == "not-run"
+
+
+def test_developer_source_catalogue_is_bounded_and_verified():
+    catalog = {"version": 1, "layers": [
+        {"id": "dsm", "label": "DSM", "group": "source", "representation": "footprint",
+         "data": {"type": "FeatureCollection", "features": []}},
+        {"id": "analysis", "label": "Analysis", "group": "analysis", "representation": "vector",
+         "url": "data/anything"},
+    ]}
+    messages = RSC.lines(catalog)
+    collector = RSC.Collector()
+    for line in messages:
+        assert len(line) < 220
+        collector.accept("[QS-06] " + line)
+    value = collector.result()
+    assert [layer["id"] for layer in value["layers"]] == ["dsm"]
+    assert value["availability"]["source"] == "developer"
+    with tempfile.TemporaryDirectory() as tmp:
+        data = Path(tmp) / "data"
+        RSC.save(data, value)
+        assert RSC.load(data) == value
+    for incomplete in (messages[:-1], messages[:-1] + [RSC.END + "0" * 64]):
+        collector = RSC.Collector()
+        for line in incomplete:
+            collector.accept(line)
+        try:
+            collector.result()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("incomplete or altered source catalogue was accepted")
 
 
 def test_cost_hours_and_wording():
@@ -516,6 +555,7 @@ if __name__ == "__main__":
                  test_developer_stops_before_preview_on_regional_failure,
                  test_developer_workspace_uses_separate_worktree,
                  test_commands_never_publish_past_the_gate, test_output_parsing,
+                 test_developer_source_catalogue_is_bounded_and_verified,
                  test_cost_hours_and_wording, test_vm_status_is_cached_and_reports_errors,
                  test_vm_status_failure_detail_and_single_describe,
                  test_publish_blockers, test_cloud_estimates, test_remote_catalog,
