@@ -552,6 +552,57 @@ def test_direct_cloud_staging_confirms_current_build_without_local_staging():
             server.server_close()
 
 
+def test_finished_operation_frees_its_regions_before_its_outcome_is_readable():
+    """A client that reads an operation's outcome and acts at once is not refused.
+
+    The record write is slowed so the gap between "record says finished" and
+    "operation no longer current" is 300 ms instead of microseconds: with the
+    two updated separately, build-summary answers 409 "already being staged"
+    (CI failure on 76512822 at the build-summary after a failed submit)."""
+    import tools.pipeline_webui.artifacts as artifacts_module
+    real_write = artifacts_module.write_json_atomic
+
+    def slow_final_write(path, record, *args, **kwargs):
+        real_write(path, record, *args, **kwargs)
+        if isinstance(record, dict) and "finished_at" in record:
+            time.sleep(0.3)
+
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        server, c = _serve(Path(tmp))
+        source = Path(tmp) / "data" / "out" / "pilot"
+        source.mkdir(parents=True)
+        (source / "summary.json").write_text('{"region":"pilot"}')
+        (source / "panels.pmtiles").write_bytes(b"first")
+        server.app.artifacts.cloud_staging._runner = FakeGcloud()
+        server.app.artifacts.cloud_staging._gcloud = "/fake/gcloud"
+        from tools.regional_staging import StagingStore
+        stage_many = StagingStore.stage_many
+
+        def mutate_before_copy(store, *args, **kwargs):
+            (source / "panels.pmtiles").write_bytes(b"changed")
+            return stage_many(store, *args, **kwargs)
+
+        try:
+            code, summary = c.request("POST", "/api/staging/build-summary", {"regions": ["pilot"]})
+            assert code == 200, summary
+            with patch.object(artifacts_module, "write_json_atomic", slow_final_write), \
+                    patch.object(StagingStore, "stage_many", mutate_before_copy):
+                code, operation = c.request("POST", "/api/staging/build-submit", {
+                    "regions": ["pilot"], "upload_summary": summary, "upload_confirmed": True})
+                assert code == 202, operation
+                for _ in range(500):
+                    _, result = c.request("GET", f"/api/operations/{operation['operation_id']}")
+                    if result["status"] != "running":
+                        break
+                    time.sleep(0.01)
+                assert result["status"] == "failed", result
+                code, again = c.request("POST", "/api/staging/build-summary", {"regions": ["pilot"]})
+                assert code == 200, again
+        finally:
+            server.shutdown()
+            server.server_close()
+
+
 def test_release_readiness_reports_missing_busy_and_unverified_local_artifacts():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         server, c = _serve(Path(tmp))
@@ -656,6 +707,7 @@ if __name__ == "__main__":
     test_staging_web_workflow()
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
     test_direct_cloud_staging_confirms_current_build_without_local_staging()
+    test_finished_operation_frees_its_regions_before_its_outcome_is_readable()
     test_release_readiness_reports_missing_busy_and_unverified_local_artifacts()
     test_default_local_jobs_queue_before_planning_and_require_no_cloud_approval()
     test_staging_task_history_keeps_active_and_orders_by_finish_time()
