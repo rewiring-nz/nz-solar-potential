@@ -15,15 +15,14 @@ enqueued together in selection order. The last job in a multi-area local
 submission combines existing emitted regions once; it does not rebuild them.
 start still accepts legacy multi-region jobs for existing callers/history.
 
-The cloud lane runs developer and published builds on the shared VM, one
-command per job (see cloud.cloud_command), and records the preview URL, gate
-result and published version from the output.
+Developer observers can run together so approved selections join the VM-owned
+regional queue while previous work runs. Published builds and staging uploads
+wait for those observers to finish. Developer snapshots expose individual areas;
+only a complete successful selection gets a preview. Explicit cancellation is
+durable on the VM; closing the panel stops only the observer.
 
-Each lane runs one job at a time; later jobs queue in order and can be removed
-before they start. Cancelling a running job sends SIGINT: pipeline.py then
-stops its queue workers and they release the workspace lock, and
-remote_build.sh stops the VM only if it started it. SIGTERM would skip that
-cleanup, so SIGTERM and SIGKILL are only escalations after CANCEL_GRACE_S.
+Local jobs remain FIFO. Cancellation stops their process groups with SIGINT,
+escalating only after CANCEL_GRACE_S, before workspace ownership is released.
 """
 
 from __future__ import annotations
@@ -50,6 +49,7 @@ from tools.artifact_common import ArtifactError
 from tools.pipeline_webui.cloud import parse_cloud_line
 from tools.pipeline_webui.estimate import referee_note
 from tools.pipeline_webui.common import DATA, ROOT, read_json, web_dir, write_json_atomic
+from tools.developer_queue_client import command as developer_control
 
 TERMINAL = {"succeeded", "failed", "cancelled", "interrupted"}
 STEP_DONE = {"PASS", "DEGRADED", "SKIPPED"}
@@ -198,9 +198,11 @@ def progress_summary(job: dict, statuses: list[dict | None], weights: dict[str, 
     known = job.get("status") == "succeeded" or any(
         (s or {}).get("steps") or r.get("status") == "succeeded"
         for r, s in zip(runs, statuses))
-    cloud = job.get("target", "local") != "local"
+    cloud = job.get("target", "local") != "local" and not job.get("developer_queue")
     if job.get("waiting"):
         stage = "Waiting for workspace"
+    elif job.get("remote_disconnected"):
+        stage = "Disconnected: last-known VM status"
     elif (job.get("candidate") or {}).get("status") == "running":
         stage = "Creating selected-set candidate"
     elif (job.get("final_combine") or {}).get("status") == "running":
@@ -222,7 +224,8 @@ def progress_summary(job: dict, statuses: list[dict | None], weights: dict[str, 
     eta = max(0, round(float(estimate) - elapsed)) if active and estimate is not None else None
     return {
         "progress": progress(job, statuses, weights),
-        "progress_known": bool(known and not cloud) or job.get("status") == "succeeded",
+        "progress_known": (bool(known and not cloud) or job.get("status") == "succeeded")
+                          and not job.get("remote_disconnected"),
         "current_stage": stage if active else None,
         "current_region": runs[current]["region"] if current is not None and not cloud else None,
         "area_number": current + 1 if current is not None and not cloud else None,
@@ -254,9 +257,9 @@ def lane_for(target: str) -> str:
 class JobManager:
     """Two lanes: local builds in this checkout, and cloud builds on the shared VM.
 
-    Each lane runs one job at a time and queues the rest in order. Developer
-    and published builds share the cloud lane because they share one VM, whose
-    code sync refuses while it is building.
+    Local work is FIFO; Developer clients observe the VM-owned regional queue.
+    Published builds and staging uploads wait for Developer observers because
+    they share one VM; code sync refuses while its queue service is running.
     """
 
     def __init__(self, data: Path = DATA, root: Path = ROOT, python: str = "python3",
@@ -284,6 +287,7 @@ class JobManager:
         self.dir = web_dir(self.data) / "jobs"
         self.lock = threading.Lock()
         self.lanes = {name: Lane(name) for name in LANES}
+        self.remote_lanes: dict[str, Lane] = {}
         self.default_planner = None
         self.recover()
 
@@ -293,7 +297,12 @@ class JobManager:
         return self.lanes["local"].active
 
     def active_jobs(self) -> dict[str, str | None]:
-        return {name: lane.active for name, lane in self.lanes.items()}
+        out = {name: lane.active for name, lane in self.lanes.items()}
+        remote = list(self.remote_lanes)
+        if remote and out["cloud"] is None:
+            out["cloud"] = remote.pop(0)
+        out.update({f"developer-{identifier}": identifier for identifier in remote})
+        return out
 
     # ---- records -------------------------------------------------------
     def _job_dir(self, job_id: str) -> Path:
@@ -314,15 +323,26 @@ class JobManager:
         """Jobs left queued or running by a stopped server are marked interrupted."""
         if not self.dir.is_dir():
             return
+        reconnect = []
         for path in self.dir.glob("*/job.json"):
             job = read_json(path)
-            if isinstance(job, dict) and job.get("status") in ("queued", "running"):
+            if isinstance(job, dict) and job.get("status") in ("queued", "running", "interrupted"):
+                if job.get("developer_request_id") and job.get("cloud"):
+                    job.update(reconnect=True, status="queued", error=None)
+                    job.pop("finished", None)
+                    self._save(job)
+                    reconnect.append(job)
+                    continue
+                if job.get("status") == "interrupted":
+                    continue
                 job["status"] = "interrupted"
                 job["finished"] = _now()
                 for run in job.get("runs", []):
                     if run.get("status") in ("queued", "running"):
                         run["status"] = "interrupted"
                 write_json_atomic(path, job)
+        if reconnect:
+            self._enqueue(sorted(reconnect, key=lambda job: job["created"]))
 
     def list(self) -> list[dict]:
         if not self.dir.is_dir():
@@ -368,6 +388,7 @@ class JobManager:
         """Each lane's running job and its queued jobs, in run order."""
         with self.lock:
             snapshot = {n: (lane.active, list(lane.queue)) for n, lane in self.lanes.items()}
+            remote_active = list(self.remote_lanes)
         weights = step_weights(self.data)
         now = time.time()
         recent = [j for j in self.list() if j.get("status") in TERMINAL and j.get("finished")
@@ -386,9 +407,10 @@ class JobManager:
 
         out = {}
         for name, (active, queued) in snapshot.items():
+            running = (remote_active if name == "cloud" else []) + ([active] if active else [])
             jobs = []
             work_items = []
-            for job_id in ([active] if active else []) + queued:
+            for job_id in running + queued:
                 try:
                     job = self.load(job_id)
                 except JobError:
@@ -398,7 +420,7 @@ class JobManager:
                 aggregate["queue_position"] = queue_position
                 jobs.append(aggregate)
                 runs = job.get("runs") or []
-                if job.get("target") != "local" or len(runs) <= 1:
+                if not job.get("developer_queue") and (job.get("target") != "local" or len(runs) <= 1):
                     work_items.append(aggregate)
                     continue
                 for index, run in enumerate(runs):
@@ -411,7 +433,16 @@ class JobManager:
                         "batch_job_id": job_id,
                         "batch_status": job.get("status"),
                         "batch_size": len(runs),
+                        "cancel_region": run["region"] if job.get("developer_request_id") else None,
+                        "error": run.get("error"),
                     })
+                    if job.get("developer_queue"):
+                        item.update(progress_summary(
+                            {**job, "regions": [run["region"]], "runs": [run],
+                             "status": item["status"]},
+                            [run.get("status_json")], weights, now))
+                        work_items.append(item)
+                        continue
                     item.pop("progress", None)
                     item.pop("progress_known", None)
                     item.pop("current_stage", None)
@@ -420,8 +451,8 @@ class JobManager:
                     work_items.append(item)
             finished = [j for j in recent
                         if (j.get("lane") or lane_for(j.get("target", "local"))) == name
-                        and j["job_id"] not in ([active] if active else []) + queued]
-            out[name] = {"targets": list(LANES[name]), "active": active,
+                        and j["job_id"] not in running + queued]
+            out[name] = {"targets": list(LANES[name]), "active": active or (running[0] if running else None),
                          "jobs": jobs, "work_items": work_items,
                          "queued": len(queued),
                          "recent": [compact(j) for j in finished[:RECENT_QUEUE_LIMIT]]}
@@ -460,6 +491,10 @@ class JobManager:
                     "options": {"paid_referee": False}, "cloud": cloud}
         job = self._prepare_job(estimate, False, True)
         job["operation"] = "developer_staging"
+        job.pop("developer_queue", None)
+        job.pop("developer_queue_id", None)
+        job["runs"] = [{"region": " ".join(regions), "run_dir": None, "exit_code": None,
+                        "status": "queued"}]
         job["developer_staging_summary"] = summary
         job["approved"]["upload_confirmed"] = True
         job["approved"]["vm_cost_confirmation"] = "yes"
@@ -751,11 +786,17 @@ class JobManager:
                            for r in regions]
             job["final_combine"] = {"status": "not needed", "exit_code": None}
         else:
-            job["runs"] = [{"region": " ".join(regions), "run_dir": None, "exit_code": None,
-                            "status": "queued"}]
+            if target == "developer" and job.get("operation") != "developer_staging":
+                job["developer_queue"] = True
+                job["developer_queue_id"] = secrets.token_hex(16)
+                job["runs"] = [{"region": r, "run_dir": None, "exit_code": None, "status": "queued"}
+                               for r in regions]
+            else:
+                job["runs"] = [{"region": " ".join(regions), "run_dir": None, "exit_code": None,
+                                "status": "queued"}]
             job["final_combine"] = {"status": "not needed", "exit_code": None}
             job["cloud"] = {k: cloud.get(k) for k in ("project", "vm", "zone", "ref",
-                                                       "preview_user", "preview_url")}
+                                                       "preview_user", "preview_url", "ssh_user")}
             job["preview_url"] = None
             job["gate_result"] = None
             job["published_version"] = None
@@ -862,7 +903,8 @@ class JobManager:
                     if key in incoming:
                         duplicates.add(region)
                     incoming.add(key)
-            for job_id in ([lane.active] if lane.active else []) + lane.queue:
+            for job_id in ([lane.active] if lane.active else []) + lane.queue + (
+                    list(self.remote_lanes) if lane.name == "cloud" else []):
                 try:
                     active = self.load(job_id)
                 except JobError:
@@ -898,13 +940,31 @@ class JobManager:
                         continue
                     self._run_local(lane, job)
                 else:
-                    self._run_cloud(lane, job)
+                    if job.get("developer_queue"):
+                        remote = Lane("cloud")
+                        remote.active = job_id
+                        remote.thread = threading.Thread(target=self._observe_developer,
+                                                         args=(remote, job), daemon=True)
+                        with self.lock:
+                            self.remote_lanes[job_id] = remote
+                        remote.thread.start()
+                    else:
+                        while self.remote_lanes:
+                            time.sleep(0.1)
+                        self._run_cloud(lane, job)
             except Exception:  # noqa: BLE001 - one broken record must not stop the lane
                 pass
             finally:
                 with self.lock:
                     lane.active = None
                     lane.process = None
+
+    def _observe_developer(self, lane: Lane, job: dict) -> None:
+        try:
+            self._run_cloud(lane, job)
+        finally:
+            with self.lock:
+                self.remote_lanes.pop(job["job_id"], None)
 
     def _plan_default(self, lane: Lane, job: dict) -> bool:
         self._begin(job)
@@ -1259,6 +1319,22 @@ class JobManager:
             developer_staging.CHUNK, developer_staging.END, developer_staging.validate_snapshot)
         stage_result = remote_source_catalog.Collector(
             developer_staging.RESULT_CHUNK, developer_staging.RESULT_END, lambda value: value)
+        def validate_queue(value: dict) -> dict:
+            if value.get("request_id") != job.get("developer_queue_id") \
+                    or value.get("regions") != job["regions"]:
+                raise ValueError("VM queue snapshot differs from the approved request")
+            tasks = value.get("tasks")
+            if not isinstance(tasks, list) or any(not isinstance(task, dict) for task in tasks) \
+                    or [task.get("region") for task in tasks] != job["regions"]:
+                raise ValueError("VM queue task inventory differs from the approved areas")
+            allowed = {"pending", "running", *TERMINAL}
+            if any(task.get("status") not in allowed for task in tasks) \
+                    or value.get("status") not in allowed | {"queued", "ready", "finalizing"}:
+                raise ValueError("Invalid VM queue status")
+            return value
+        queue_collector = remote_source_catalog.Collector(
+            "DEVELOPER_QUEUE_CHUNK=", "DEVELOPER_QUEUE_END=", validate_queue)
+        snapshot_seen = False
         self._begin(job)
         try:
             with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
@@ -1277,24 +1353,58 @@ class JobManager:
                     log.flush()
 
                     def on_line(line):
+                        nonlocal queue_collector, snapshot_seen
+                        if "Developer status unavailable; VM work is retained" in line:
+                            job.update(remote_disconnected=True,
+                                       error="Connection lost; showing last-known VM status.")
+                            self._save(job)
                         if job["target"] == "developer":
                             source_catalog.accept(line)
                             stage_snapshot.accept(line)
                             stage_result.accept(line)
                         before = (job.get("preview_url"), job.get("gate_result"),
+                                  job.get("developer_request_id"),
                                   job.get("published_version"), job.get("candidate"))
                         parse_cloud_line(line, job)
                         if before != (job.get("preview_url"), job.get("gate_result"),
+                                      job.get("developer_request_id"),
                                       job.get("published_version"), job.get("candidate")):
                             self._save(job)
+                        queue_collector.accept(line)
+                        if queue_collector.digest is not None:
+                            remote = queue_collector.result()
+                            snapshot_seen = True
+                            job["developer_request_id"] = remote["request_id"]
+                            job["remote_status"] = remote["status"]
+                            job["remote_disconnected"] = bool(remote.get("service_error"))
+                            job["error"] = remote.get("service_error")
+                            for item, task in zip(job["runs"], remote["tasks"]):
+                                item.update(
+                                    status="queued" if task["status"] == "pending" else task["status"],
+                                    status_json=task.get("status_json"), error=task.get("error"),
+                                    cancel_requested=task.get("cancel_requested", False),
+                                    last_activity_at=task.get("last_activity_at"))
+                            candidate = job.get("candidate") or {}
+                            candidate["status"] = ("running" if remote["status"] == "finalizing"
+                                                   else remote["status"])
+                            job["candidate"] = candidate
+                            self._save(job)
+                            queue_collector = remote_source_catalog.Collector(
+                                "DEVELOPER_QUEUE_CHUNK=", "DEVELOPER_QUEUE_END=", validate_queue)
 
-                    if job.get("candidate_selection_id"):
+                    if job.get("reconnect"):
+                        cmd = [self.python, str(self.root / "tools" / "developer_queue_client.py"),
+                               "--connection", json.dumps(job["cloud"]),
+                               "--request-id", job["developer_request_id"]]
+                    elif job.get("candidate_selection_id"):
                         cmd = self.cloud_builder(
                             job["target"], self.python, job["regions"],
                             job["paid_referee"], job["candidate_selection_id"])
                     else:
                         cmd = self.cloud_builder(
                             job["target"], self.python, job["regions"], job["paid_referee"])
+                    if job.get("developer_queue") and not job.get("reconnect"):
+                        cmd.extend(["--developer-request-id", job["developer_queue_id"]])
                     if not job.get("include_imagery", True):
                         cmd.append("--no-imagery")
                     if job.get("operation") == "developer_staging":
@@ -1304,7 +1414,7 @@ class JobManager:
                         digest = hashlib.sha256(handoff_path.read_bytes()).hexdigest()
                         cmd.extend(["--developer-upload", str(handoff_path),
                                     "--developer-upload-sha256", digest])
-                    if job.get("developer_plans") is not None:
+                    if job.get("developer_plans") is not None and not job.get("reconnect"):
                         handoff = {
                             "version": 1, "regions": job["regions"],
                             "raster_plans": job["developer_plans"],
@@ -1331,9 +1441,15 @@ class JobManager:
                                for layer_set in overrides.values()):
                             cmd.append("--no-pointcloud")
                     env = self.cloud_env() if self.cloud_env else None
+                    if job.get("reconnect"):
+                        cmd = [self.python, str(self.root / "tools" / "developer_queue_client.py"),
+                               "--connection", json.dumps(job["cloud"]),
+                               "--request-id", job["developer_request_id"]]
                     code = self._stream(self._launch(lane, cmd, log, env), log, on_line)
                     with self.lock:
                         lane.process = None
+                    if job.get("developer_queue") and code == 0 and not snapshot_seen:
+                        raise ValueError("Developer build returned no verified VM queue snapshot")
                     if job.get("operation") == "developer_staging" and code == 0 and not lane.cancel_requested:
                         result = stage_result.result()
                         if not isinstance(result, dict) or not isinstance(result.get("submissions"), list):
@@ -1368,9 +1484,24 @@ class JobManager:
                             log.flush()
                     run["exit_code"] = code
                     run["finished"] = _now()
-                    run["status"] = ("cancelled" if lane.cancel_requested
-                                     else "succeeded" if code == 0 else "failed")
-            job["status"] = run["status"] if run["status"] != "queued" else "cancelled"
+                    if not job.get("developer_queue") or not snapshot_seen:
+                        run["status"] = ("cancelled" if lane.cancel_requested
+                                         else "succeeded" if code == 0 else "failed")
+            if job.get("developer_queue") and job.get("developer_request_id"):
+                if not snapshot_seen or job.get("remote_status") not in TERMINAL:
+                    job.update(status="interrupted", remote_disconnected=True,
+                               error="Observer disconnected; VM work retained. Reopen the panel to reconnect.")
+                else:
+                    job["status"] = job["remote_status"]
+                    if code != 0 and job["status"] == "succeeded":
+                        job.update(status="interrupted", remote_disconnected=True,
+                                   error="VM work succeeded but preview handoff was not fully received; reconnect.")
+            else:
+                job["status"] = run["status"] if run["status"] != "queued" else "cancelled"
+                if job.get("developer_queue") and lane.cancel_requested and run.get("started"):
+                    job.update(status="interrupted", remote_disconnected=True,
+                               developer_request_id=job["developer_queue_id"],
+                               error="Submission/cancellation outcome uncertain; reconnect to inspect the VM request.")
             if job.get("operation") == "developer_staging" and job["status"] == "cancelled":
                 job["error"] = ("The VM upload may still be running if the VM was already on; "
                                 "check the VM and cloud staging before retrying.")
@@ -1380,20 +1511,46 @@ class JobManager:
                     and job["candidate"].get("candidate_id")
                     else "cancelled" if job["status"] == "cancelled" else "failed")
         except Exception as exc:
-            job["status"] = "failed"
+            if lane.process is not None and lane.process.poll() is None:
+                try:
+                    os.killpg(lane.process.pid, signal.SIGHUP)
+                    lane.process.wait(timeout=10)
+                except ProcessLookupError:
+                    pass
+                except subprocess.TimeoutExpired:
+                    os.killpg(lane.process.pid, signal.SIGKILL)
+                    lane.process.wait()
+            job["status"] = "interrupted" if job.get("developer_request_id") else "failed"
+            job["remote_disconnected"] = bool(job.get("developer_request_id"))
             if job.get("operation") == "developer_staging":
                 run["status"] = "failed"
                 run["finished"] = _now()
                 job["error"] = (str(exc) if isinstance(exc, ValueError)
                                 else f"Developer staging job failed ({type(exc).__name__}); see log")
             else:
-                job["error"] = f"job runner failed ({type(exc).__name__})"
+                job["error"] = f"job runner failed ({type(exc).__name__}): {exc}"
         finally:
             self._finish(job)
 
-    def cancel(self, job_id: str) -> dict:
+    def cancel(self, job_id: str, region: str | None = None) -> dict:
         """Remove a queued job, or stop the running one."""
         job = self.load(job_id)
+        if job.get("developer_request_id"):
+            if region is not None and region not in job["regions"]:
+                raise JobError("Cancellation area is not in this request")
+            try:
+                result = subprocess.run(developer_control(
+                    {key: value for key, value in job["cloud"].items() if value is not None},
+                    job["developer_request_id"], "cancel", region),
+                    capture_output=True, text=True, timeout=90)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise JobError("VM cancellation not confirmed; work may still run") from exc
+            if result.returncode:
+                raise JobError("VM cancellation not confirmed: " +
+                               (result.stderr or result.stdout)[-500:])
+            return self.load(job_id)
+        if region is not None:
+            raise JobError("Per-area cancellation requires a submitted Developer request")
         with self.lock:
             for lane in self.lanes.values():
                 if job_id in lane.queue:
@@ -1404,7 +1561,8 @@ class JobManager:
                         run["status"] = "cancelled"
                     self._save(job)
                     return job
-            lane = next((ln for ln in self.lanes.values() if ln.active == job_id), None)
+            lane = self.remote_lanes.get(job_id) or next(
+                (ln for ln in self.lanes.values() if ln.active == job_id), None)
             if lane is None:
                 raise JobError("that job is not queued or running", 409)
             lane.cancel_requested = True
@@ -1443,9 +1601,14 @@ class JobManager:
             thread = lane.thread
             if thread:
                 thread.join(None if deadline is None else max(deadline - time.time(), 0))
+        for lane in list(self.remote_lanes.values()):
+            if lane.thread:
+                lane.thread.join(None if deadline is None else max(deadline - time.time(), 0))
 
     # ---- views ---------------------------------------------------------
     def run_status(self, run: dict) -> dict | None:
+        if run.get("status_json") is not None and not run.get("run_dir"):
+            return run["status_json"]
         if not run.get("run_dir"):
             return None
         path = Path(run["run_dir"])
@@ -1465,6 +1628,16 @@ class JobManager:
             job["queue_position"] = (lane.queue.index(job_id) + 1
                                      if lane and job_id in lane.queue else None)
         return job
+
+    def detach_developer(self, job_id: str) -> None:
+        """Close a local observer without cancelling durable VM work."""
+        with self.lock:
+            lane = self.remote_lanes.get(job_id)
+            if lane and lane.process and lane.process.poll() is None:
+                try:
+                    os.killpg(lane.process.pid, signal.SIGHUP)
+                except ProcessLookupError:
+                    pass
 
     def _view(self, job: dict, weights: dict[str, float], now: float) -> dict:
         statuses = [self.run_status(r) for r in job.get("runs", [])]

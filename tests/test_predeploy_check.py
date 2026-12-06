@@ -230,11 +230,15 @@ class RemoteDeployGateTests(unittest.TestCase):
 case "$*" in *uuid*) echo 0123456789abcdef0123456789abcdef ;; *) printf 'project\\tvm\\tzone\\tuser\\n' ;; esac
 """,
                 "sleep": "#!/bin/sh\nexit 0\n",
+                "git": "#!/bin/sh\necho aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n",
                 "gcloud": """#!/bin/bash
 printf '%s\\n' "$*" >> "$FAKE_CALLS"
 if [[ "$*" == *"instances describe"* ]]; then echo RUNNING; exit 0; fi
 cmd="${@: -1}"
 case "$cmd" in
+  *"rev-parse HEAD"*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+  *"--queue submit"*) echo DEVELOPER_REQUEST_ID=0123456789abcdef0123456789abcdef ;;
+  *"developer_queue.py status"*) printf 'GATE_RESULT=not-run\\nPREVIEW_URL=https://storage.googleapis.com/test-bucket/devel/tester/rooftop-solar.html\\nDEVELOPER_QUEUE_STATUS=succeeded\\n' ;;
   "echo up") echo up ;;
   *"grep -q"*"REMOTE_BUILD_RC"*) echo done ;;
   *"grep -q"*"GATE_RESULT"*) echo verified ;;
@@ -274,6 +278,9 @@ exit 0
             self.assertIn("--no-imagery", commands)
             self.assertIn("compute scp --tunnel-through-iap", commands)
             self.assertIn("--handoff-sha256", commands)
+            self.assertIn("--queue submit", commands)
+            self.assertIn("developer_queue.py status", commands)
+            self.assertNotIn("instances stop", commands)
             self.assertNotIn("src/run_district_build.sh", commands)
             self.assertNotIn("tools/predeploy_check.py", commands)
 

@@ -142,6 +142,7 @@
         ${targetName !== "local" ? `<span class="pill ${esc(targetName)}">${esc(targetName)}</span>` : ""}
         <span class="pill ${esc(job.status)}">${esc(job.status)}</span>
         ${writable && !done ? `<button class="small" data-q="${esc(job.job_id)}"
+          ${job.cancel_region ? `data-region="${esc(job.cancel_region)}"` : ""}
           data-running="${active}">${active ? "Cancel" : "Remove"}</button>` : ""}
       </summary>
       <div class="qbody">

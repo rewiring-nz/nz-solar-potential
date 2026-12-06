@@ -93,7 +93,7 @@ def _estimate(*regions):
 def _wait(manager, job_id, timeout=30):
     deadline = time.time() + timeout
     while time.time() < deadline:
-        if manager.load(job_id)["status"] in ("succeeded", "failed", "cancelled"):
+        if manager.load(job_id)["status"] in ("succeeded", "failed", "cancelled", "interrupted"):
             return manager.view(job_id)
         time.sleep(0.05)
     raise AssertionError("job did not finish")
@@ -486,7 +486,29 @@ if os.environ.get("FAKE_CANDIDATE_ID"):
 print("PREVIEW_URL=https://example.test/devel/me/preview.html", flush=True)
 if target == "published":
     print("PUSHED (data v68)", flush=True)
+if target == "developer":
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from tools.pipeline_webui.remote_source_catalog import encode
+    identifier = sys.argv[sys.argv.index("--developer-request-id") + 1]
+    value = {"request_id": identifier, "regions": regions.split(), "status": "succeeded",
+             "tasks": [{"region": region, "status": "succeeded"} for region in regions.split()]}
+    for line in encode(value, "DEVELOPER_QUEUE_CHUNK=", "DEVELOPER_QUEUE_END="):
+        print(line, flush=True)
 '''
+
+
+def _queue_output(regions):
+    return ("\nimport sys\n"
+            f"sys.path.insert(0, {str(ROOT)!r})\n"
+            "from tools.pipeline_webui.remote_source_catalog import encode\n"
+            "if '--developer-request-id' in sys.argv:\n"
+            "    identifier = sys.argv[sys.argv.index('--developer-request-id') + 1]\n"
+            f"    regions = {regions!r}\n"
+            "    value = {'request_id': identifier, 'regions': regions, 'status': 'succeeded',"
+            " 'tasks': [{'region': region, 'status': 'succeeded'} for region in regions]}\n"
+            "    for line in encode(value, 'DEVELOPER_QUEUE_CHUNK=', 'DEVELOPER_QUEUE_END='):\n"
+            "        print(line, flush=True)\n")
 
 
 def _cloud_manager(tmp: Path) -> JobManager:
@@ -531,6 +553,85 @@ def test_cloud_lane_runs_beside_local_and_records_outputs():
         assert _wait(m, local)["status"] == "cancelled"
 
 
+def test_developer_vm_tasks_accept_later_submissions_and_cancel_individually():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _cloud_manager(Path(tmp))
+        def build(target, py, regions, paid, candidate_selection_id=None):
+            script = ("from pathlib import Path\n"
+                      f"Path({str(Path(tmp) / ('submitted-' + regions[0]))!r}).touch()\n"
+                      + _queue_output(regions).replace("'succeeded'", "'running'")
+                      + "\nimport time; time.sleep(1)\n" + _queue_output(regions))
+            return [py, "-c", script]
+        m.cloud_builder = build
+        first = m.start(_cloud_estimate("developer", "a", "b"))
+        second = m.start(_cloud_estimate("developer", "c"))
+        deadline = time.monotonic() + 0.8
+        while time.monotonic() < deadline and not (
+                (Path(tmp) / "submitted-a").exists() and (Path(tmp) / "submitted-c").exists()):
+            time.sleep(0.01)
+        assert (Path(tmp) / "submitted-a").exists() and (Path(tmp) / "submitted-c").exists()
+        while not m.load(first).get("developer_request_id"):
+            assert time.monotonic() < deadline
+            time.sleep(0.01)
+        items = m.queue()["cloud"]["work_items"]
+        assert {item["regions"][0] for item in items} == {"a", "b", "c"}
+        assert all(len(item["regions"]) == 1 for item in items)
+        from unittest.mock import patch
+        import subprocess
+        with patch("tools.pipeline_webui.jobs.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 0, "", "")) as control:
+            m.cancel(first, "b")
+            command = control.call_args.args[0]
+            assert "--tunnel-through-iap" in command
+            assert "--region b" in command[-1]
+            assert "instances start" not in " ".join(command)
+        m.detach_developer(first)
+        interrupted = _wait(m, first)
+        assert interrupted["status"] == "interrupted" and interrupted["remote_disconnected"]
+        assert _wait(m, second)["status"] == "succeeded"
+        m.wait(5)
+
+
+def test_developer_rejects_missing_or_wrong_vm_snapshots():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _cloud_manager(Path(tmp))
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+            py, "-c", "print('no task status')"]
+        job = _wait(m, m.start(_cloud_estimate("developer", "a")))
+        assert job["status"] == "failed" and "no verified VM queue snapshot" in job["error"]
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+            py, "-c", _queue_output(["wrong-area"])]
+        job = _wait(m, m.start(_cloud_estimate("developer", "a")))
+        assert job["status"] == "failed" and "differs" in job["error"]
+
+
+def test_developer_reconnect_only_observes_original_request():
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _cloud_manager(Path(tmp))
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+            py, "-c", _queue_output(regions).replace("'succeeded'", "'running'")]
+        first = _wait(m, m.start(_cloud_estimate("developer", "a")))
+        assert first["status"] == "interrupted"
+        commands = []
+        launch = JobManager._launch
+        def fake_launch(self, lane, cmd, log, env=None):
+            commands.append(cmd)
+            script = _queue_output(["a"]).replace(
+                "sys.argv[sys.argv.index('--developer-request-id') + 1]",
+                repr(first["developer_request_id"])).replace(
+                    "if '--developer-request-id' in sys.argv:", "if True:")
+            return launch(self, lane, [self.python, "-c", script], log, env)
+        with patch.object(JobManager, "_launch", fake_launch):
+            reopened = JobManager(m.data, ROOT, sys.executable)
+            result = _wait(reopened, first["job_id"])
+            assert result["status"] == "succeeded", result.get("error")
+            reopened.wait(5)
+        assert len(commands) == 1 and "developer_queue_client.py" in commands[0][1]
+        assert "--request-id" in commands[0]
+        assert "--yes" not in commands[0] and "--cloud" not in commands[0]
+
+
 def test_developer_records_verified_source_snapshot_without_vm_calls():
     from tools.pipeline_webui import remote_source_catalog as RSC
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -540,14 +641,15 @@ def test_developer_records_verified_source_snapshot_without_vm_calls():
             "data": {"type": "FeatureCollection", "features": []},
         }]})
         script = "import sys; " + "; ".join(f"print({('[QS-06] ' + line)!r})" for line in lines)
-        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [py, "-c", script]
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+            py, "-c", script + _queue_output(regions)]
         job = _wait(m, m.start(_cloud_estimate("developer", "a")))
         assert job["status"] == "succeeded"
         assert job.get("source_catalogue_captured_at")
         previous = RSC.load(m.data)
         assert previous["layers"][0]["id"] == "dsm"
         m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
-            py, "-c", f"print({lines[0]!r})"]
+            py, "-c", f"print({lines[0]!r})" + _queue_output(regions)]
         bad = _wait(m, m.start(_cloud_estimate("developer", "a")))
         assert bad["status"] == "succeeded"
         assert "incomplete" in bad["source_catalogue_warning"]
@@ -567,7 +669,8 @@ def test_developer_staging_jobs_capture_candidate_and_require_verified_result():
                                  "manifest_sha256": digest, "bytes": 20, "artifact_count": 1}]}
         lines = [f"CANDIDATE_ID={candidate}"] + transfer.encode(snapshot, ds.CHUNK, ds.END)
         script = "; ".join(f"print({('[QS-06] ' + line)!r})" for line in lines)
-        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [py, "-c", script]
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+            py, "-c", script + _queue_output(regions)]
         built = _wait(m, m.start(_cloud_estimate("developer", "a")))
         assert built["developer_staging_snapshot"] == snapshot
         selected = m.developer_staging_summary(["a"])
@@ -612,7 +715,8 @@ def test_developer_cloud_job_persists_approved_plan_for_transfer():
         estimate["raster_plan"] = {
             "regions": [{"region": "a", "inputs": selected["inputs"]}], "batch": None}
         script = "import sys; print('HANDOFF_ARGS=' + repr(sys.argv[1:]))"
-        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [py, "-c", script]
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+            py, "-c", script + _queue_output(regions)]
         job = _wait(m, m.start(estimate))
         assert job["status"] == "succeeded"
         path = m._job_dir(job["job_id"]) / "developer-handoff.json"
@@ -654,7 +758,8 @@ def test_developer_job_passes_pinned_sources_to_launcher():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _cloud_manager(Path(tmp))
         (Path(tmp) / "cloud.py").write_text(
-            'import json, sys\nprint("ARGS=" + json.dumps(sys.argv[1:]), flush=True)\n')
+            'import json, sys\nprint("ARGS=" + json.dumps(sys.argv[1:]), flush=True)\n'
+            + _queue_output(["a", "b"]))
         estimate = _cloud_estimate("developer", "a", "b")
         pins = {"a": {"dsm_layer": 123, "pointcloud_bulk_url": None},
                 "b": {"dsm_layer": 456, "pointcloud_bulk_url": None}}
@@ -672,11 +777,11 @@ def test_developer_job_passes_pinned_sources_to_launcher():
 def test_queued_job_can_be_removed_and_cloud_needs_a_builder():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _cloud_manager(Path(tmp))
-        first = m.start(_cloud_estimate("developer", "slow"))
-        second = m.start(_cloud_estimate("developer", "a"))
+        first = m.start(_estimate("slow"))
+        second = m.start(_estimate("a"))
         m.cancel(second)
         assert m.load(second)["status"] == "cancelled"
-        assert second not in [j["job_id"] for j in m.queue()["cloud"]["jobs"]]
+        assert second not in [j["job_id"] for j in m.queue()["local"]["jobs"]]
         m.cancel(first)
         assert _wait(m, first)["status"] == "cancelled"
         try:
@@ -815,6 +920,9 @@ if __name__ == "__main__":
                  test_workspace_lock_makes_local_jobs_wait_and_stale_jobs_recover,
                  test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner,
                  test_cloud_lane_runs_beside_local_and_records_outputs,
+                 test_developer_vm_tasks_accept_later_submissions_and_cancel_individually,
+                 test_developer_rejects_missing_or_wrong_vm_snapshots,
+                 test_developer_reconnect_only_observes_original_request,
                  test_developer_records_verified_source_snapshot_without_vm_calls,
                  test_developer_staging_jobs_capture_candidate_and_require_verified_result,
                  test_developer_cloud_job_persists_approved_plan_for_transfer,

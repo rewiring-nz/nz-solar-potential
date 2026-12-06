@@ -553,7 +553,10 @@ class WebHandler(RangeHandler):
                 self._stream(parts[1])
                 return 200, None
             if len(parts) == 3 and parts[2] == "cancel" and method == "POST":
-                app.jobs.cancel(parts[1])
+                region = body.get("region")
+                if region is not None and not isinstance(region, str):
+                    raise HttpError(400, "region must be a string")
+                app.jobs.cancel(parts[1], region)
                 return 202, {"job_id": parts[1], "status": "cancelling"}
         raise HttpError(404, "no such API route")
 
@@ -950,7 +953,10 @@ def main(argv: list[str] | None = None) -> int:
         for job_id in [j for j in app.jobs.active_jobs().values() if j]:
             print(f"Cancelling job {job_id} ...", flush=True)
             try:
-                app.jobs.cancel(job_id)
+                if app.jobs.load(job_id).get("developer_queue"):
+                    app.jobs.detach_developer(job_id)
+                else:
+                    app.jobs.cancel(job_id)
             except JobError:
                 pass
         if any(app.jobs.active_jobs().values()):

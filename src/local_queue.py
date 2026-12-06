@@ -19,7 +19,7 @@ from urllib.request import ProxyHandler, Request, build_opener
 
 from src import region_ids
 
-TERMINAL = frozenset({"succeeded", "failed", "interrupted"})
+TERMINAL = frozenset({"succeeded", "failed", "interrupted", "cancelled"})
 SOURCE_ENVIRONMENT_KEYS = frozenset({
     "SOLAR_SURVEY_OVERRIDES", "SOLAR_SURVEY_OVERRIDES_B64", "SOLAR_RASTER_PLAN_JOB",
     "SOLAR_RASTER_PLAN_SHA256", "SOLAR_EXISTING_RASTER_POLICY",
@@ -149,6 +149,17 @@ class QueueState:
                 self.document["tasks"].append({"task": task, "status": "pending", "attempt": None, "worker": None})
                 self._save()
                 return {"id": task["id"]}
+            if operation == "cancel":
+                record = next((r for r in self.document["tasks"]
+                               if r["task"]["id"] == payload.get("id")), None)
+                if record is None:
+                    raise QueueError("Unknown task.")
+                if record["status"] == "pending":
+                    record.update(status="cancelled", error="Removed from queue.")
+                elif record["status"] == "running":
+                    record["cancel_requested"] = True
+                self._save()
+                return {"status": record["status"]}
             if operation == "claim":
                 worker = payload.get("worker")
                 if not isinstance(worker, str) or not worker or len(worker) > 128:
@@ -172,28 +183,29 @@ class QueueState:
             if operation == "heartbeat":
                 record["heartbeat"] = time.time()
             elif operation == "complete":
-                record.update(status="succeeded", exit_code=0)
+                record.update(status="cancelled" if record.get("cancel_requested") else "succeeded", exit_code=0)
             else:
                 error = payload.get("error")
                 if not isinstance(error, str) or not error:
                     raise QueueError("A failed task requires an error.")
-                record.update(status="failed", error=error[:4000])
+                record.update(status="cancelled" if record.get("cancel_requested") else "failed", error=error[:4000])
             self._save()
-            return {"status": record["status"]}
+            return {"status": record["status"], "cancel_requested": bool(record.get("cancel_requested"))}
 
-    def interrupt(self, reason: str) -> None:
+    def interrupt(self, reason: str, preserve_pending: bool = False) -> None:
         with self.lock:
             for record in self.document["tasks"]:
-                if record["status"] not in TERMINAL:
+                if record["status"] not in TERMINAL and not (preserve_pending and record["status"] == "pending"):
                     record.update(status="interrupted", error=reason)
             self._save()
 
 
 class Coordinator:
-    def __init__(self, directory: Path, port: int = 0):
+    def __init__(self, directory: Path, port: int = 0, *, preserve_pending: bool = False):
         if type(port) is not int or not 0 <= port <= 65535:
             raise QueueError("Coordinator port must be between 0 and 65535 (0 selects a free port).")
         self.directory = directory.resolve()
+        self.preserve_pending = preserve_pending
         self.directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.ownership = self.directory / "coordinator.lock"
         try:
@@ -281,7 +293,8 @@ class Coordinator:
             self.thread.join()
         self.server.server_close()
         try:
-            self.state.interrupt("Coordinator stopped; pending/running work was not completed.")
+            self.state.interrupt("Coordinator stopped; running work was not completed.",
+                                 preserve_pending=self.preserve_pending)
         finally:
             self._release()
 

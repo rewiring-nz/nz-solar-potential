@@ -105,6 +105,11 @@ def build(regions: list[str], user: str, selection_id: str | None,
         env.update(environments.get(region, {}))
         subprocess.run(command, cwd=ROOT, check=True, env=env)
 
+    finalize(regions, user, selection_id)
+
+
+def finalize(regions: list[str], user: str, selection_id: str | None) -> None:
+    """Freeze and publish a selection only after its regional tasks succeed."""
     command = [sys.executable, "tools/council_candidates.py", "create", *regions,
                "--target", "developer"]
     if selection_id:

@@ -141,9 +141,21 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   workflow input; candidates are selection-complete, not council-complete.
   Local candidates freeze into ignored `data/council_candidates/`, combine a
   standalone map with selected markup and both terrain layers, and open through
-  `/council-candidates/<id>/rooftop-solar.html`. Developer selections run one
-  shared-VM operation using the local regional executor and use the same candidate contract before updating the
-  alias preview pointer. Candidate creation does not itself push to private
+  `/council-candidates/<id>/rooftop-solar.html`. Developer selections persist
+  one task per area in the single VM's `data/developer_queue/`, using the shared
+  regional coordinator and worker (`tools/developer_queue.py`,
+  `tools/pipeline_queue.py`). The panel observes digest-bound snapshots and can
+  cancel an area independently; failures do not stop other queued areas.
+  Same-revision selections can join the running queue without a code checkout.
+  `tools/sync_vm.sh` holds the Developer workspace lock during source sync and
+  refuses an active queue even with its legacy `--force` option.
+  Closing the panel leaves accepted work running; reopening observes the original
+  request without VM startup, code sync or resubmission. Only a complete successful
+  selection finalizes the shared candidate contract and alias preview.
+  The service uses one regional worker and exits when idle. VM interruption needs
+  explicit recovery after consumers stop; uncertain preview outcomes are not retried.
+  This has offline tests only; multi-VM scheduling is not implemented.
+  Candidate creation does not itself push to private
   cloud staging or publish production; there is no automatic candidate cleanup.
 - **Push to cloud staging** submits selected completed local build outputs through
   `tools/cloud_staging.py` to the private bucket in

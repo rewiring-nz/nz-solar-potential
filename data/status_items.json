@@ -23,6 +23,12 @@
 
   "open": [
     {
+      "chip": "Offline tested",
+      "title": "Developer queue owned by the VM",
+      "body": "Developer selections now persist one regional task per area on the shared VM using the Local coordinator and worker. Later same-revision selections can join running work; each area can be cancelled without stopping later tasks. Only a complete successful selection gets its preview.",
+      "note": "Accepted work survives closing the local panel; reopening observes the original request without VM startup or resubmission. VM interruptions require explicit recovery after consumers stop. A real cloud rehearsal still needs separate cost approval; multi-VM scheduling and production promotion remain open."
+    },
+    {
       "chip": "Verified locally",
       "title": "Papanui wide DEM cache gap",
       "body": "The shared DEM VRT's outer rectangle enclosed Christchurch without any Christchurch terrain tiles. Acquisition now checks required tiles and retains previous coverage; terrain-observer checks prevent an open-horizon fallback from being accepted as success.",

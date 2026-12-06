@@ -1,8 +1,15 @@
 # Backlog
 
-Developer previews now run the local regional executor in a separate
-`~/solar-developer` VM worktree, then validate and publish a selected-set
-candidate. Production continues through the district build and deploy gate.
+Developer previews now use a durable VM-owned queue in the separate
+`~/solar-developer` worktree, with one independently observable/cancellable
+regional task per area using the Local coordinator and worker. Later approved
+same-revision selections can join running work. Failures leave later areas
+running; only a complete successful selection gets its preview. Closing the
+panel retains accepted work, and reopening observes the original request without
+starting a VM or resubmitting. Explicit recovery refuses live consumers and
+never automatically retries interrupted builds or uncertain previews.
+This is a single-VM, one-worker implementation, not multi-VM scheduling.
+Production continues through the district build and deploy gate.
 The isolated preview reports the production comparison as not run. Offline
 tests cover the orchestration; no cloud build or browser review has run.
 Developer Layers now shows an advisory source-footprint snapshot captured by a
@@ -93,7 +100,8 @@ Build data now turns each successful Local or Developer whole-locality
 selection into one immutable selected-set candidate. Candidates freeze the
 emitted regions, combine that exact selection with terrain and selected markup,
 and publish a pinned local or developer preview from the same manifest.
-Developer estimate chunks run as one VM operation. Candidate upload to private
+Developer estimate chunks become individually tracked VM queue tasks with one
+selected-set finalization. Candidate upload to private
 cloud staging and production promotion remain separate work; no real cloud
 candidate build or browser review has run yet.
 

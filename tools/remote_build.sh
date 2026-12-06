@@ -73,7 +73,7 @@ if ! command -v gcloud >/dev/null 2>&1; then
   exit 1
 fi
 
-REGIONS=""; FETCH=0; PUBLISH=0; REVIEWED=""; KEEP=0; MODE=""; REF=main; PREVIEW_USER=""; REFEREE=""; INTERACTIVE=0; INCLUDE_IMAGERY=1; SURVEY_OVERRIDES_B64=""; DISABLE_POINTCLOUD=0; CANDIDATE_SELECTION_ID=""; DEVELOPER_HANDOFF=""; DEVELOPER_HANDOFF_SHA256=""; DEVELOPER_UPLOAD=""; DEVELOPER_UPLOAD_SHA256=""
+REGIONS=""; FETCH=0; PUBLISH=0; REVIEWED=""; KEEP=0; MODE=""; REF=main; PREVIEW_USER=""; REFEREE=""; INTERACTIVE=0; INCLUDE_IMAGERY=1; SURVEY_OVERRIDES_B64=""; DISABLE_POINTCLOUD=0; CANDIDATE_SELECTION_ID=""; DEVELOPER_HANDOFF=""; DEVELOPER_HANDOFF_SHA256=""; DEVELOPER_UPLOAD=""; DEVELOPER_UPLOAD_SHA256=""; DEVELOPER_REQUEST_ID=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --regions)      REGIONS="$2"; shift 2 ;;
@@ -87,6 +87,7 @@ while [ $# -gt 0 ]; do
     --ref)          REF="$2"; shift 2 ;;
     --preview-user) PREVIEW_USER="$2"; shift 2 ;;
     --candidate-selection-id) CANDIDATE_SELECTION_ID="$2"; shift 2 ;;
+    --developer-request-id) DEVELOPER_REQUEST_ID="$2"; shift 2 ;;
     --paid-referee)    REFEREE=1; shift ;;
     --no-paid-referee) REFEREE=0; shift ;;
     --no-imagery)      INCLUDE_IMAGERY=0; shift ;;
@@ -99,6 +100,12 @@ while [ $# -gt 0 ]; do
     *) echo "unknown argument: $1"; exit 2 ;;
   esac
 done
+[ -n "$DEVELOPER_REQUEST_ID" ] && {
+  [ -n "$PREVIEW_USER" ] && [ -z "$DEVELOPER_UPLOAD" ] &&
+    printf '%s' "$DEVELOPER_REQUEST_ID" | grep -Eq '^[a-f0-9]{32}$' || {
+    echo "Developer request ID requires a Developer build and a 32-hex ID"; exit 2;
+  }
+}
 [ $FETCH -eq 1 ] && [ -z "$REGIONS" ] && { echo "--fetch needs --regions"; exit 2; }
 [ $PUBLISH -eq 1 ] && [ "$REF" != main ] && { echo "only main is published; drop --publish to test a branch"; exit 2; }
 [ $PUBLISH -eq 1 ] && [ -n "$PREVIEW_USER" ] && { echo "developer preview and production publish are separate actions"; exit 2; }
@@ -183,8 +190,17 @@ done
 }
 echo "  running"
 
-VM_USER="${VM_USER:-j}" SYNC_VM="$VM" SYNC_ZONE="$ZONE" SYNC_PROJECT="$PROJECT" \
-  tools/sync_vm.sh --ref "$REF" || exit 1
+skip_sync=0
+if [ -n "$PREVIEW_USER" ] && [ -z "$DEVELOPER_UPLOAD" ]; then
+  revision=$(git rev-parse "origin/$REF") || { echo "Cannot pin pushed Developer code"; exit 1; }
+  case "$revision" in *[!a-f0-9]*|"") echo "Invalid pushed revision"; exit 1 ;; esac
+  current=$(SSH "git -C ~/solar-developer rev-parse HEAD 2>/dev/null")
+  [ "$current" = "$revision" ] && skip_sync=1
+fi
+if [ "$skip_sync" -eq 0 ]; then
+  VM_USER="${VM_USER:-j}" SYNC_VM="$VM" SYNC_ZONE="$ZONE" SYNC_PROJECT="$PROJECT" \
+    tools/sync_vm.sh --ref "$REF" || exit 1
+fi
 
 REMOTE_HANDOFF=""
 if [ -n "$DEVELOPER_HANDOFF" ] || [ -n "$DEVELOPER_UPLOAD" ]; then
@@ -198,6 +214,47 @@ if [ -n "$DEVELOPER_HANDOFF" ] || [ -n "$DEVELOPER_UPLOAD" ]; then
 fi
 
 echo "=== build on the VM ==="
+if [ -n "$PREVIEW_USER" ] && [ -z "$DEVELOPER_UPLOAD" ]; then
+  [ -n "$DEVELOPER_REQUEST_ID" ] || DEVELOPER_REQUEST_ID=$(python3 -c 'import uuid; print(uuid.uuid4().hex)')
+  # The VM owns accepted tasks. Neither a disconnected observer nor its EXIT
+  # trap may power off a VM with durable queued work.
+  KEEP=1
+  cancel_developer() {
+    SSH "cd ~/solar-developer && .venv/bin/python tools/developer_queue.py cancel --request-id $DEVELOPER_REQUEST_ID" || {
+      echo "Cancellation not confirmed; inspect Developer queue $DEVELOPER_REQUEST_ID on the VM." >&2;
+    }
+    exit 130
+  }
+  trap cancel_developer INT TERM
+  command="cd ~/solar-map && bash tools/developer_workspace.sh --queue submit --request-id $DEVELOPER_REQUEST_ID --commit $revision --regions \"$REGIONS\" --user \"$PREVIEW_USER\""
+  [ -n "$REMOTE_HANDOFF" ] && command="$command --handoff \"$REMOTE_HANDOFF\" --handoff-sha256 \"$DEVELOPER_HANDOFF_SHA256\""
+  [ -n "$CANDIDATE_SELECTION_ID" ] && command="$command --selection-id \"$CANDIDATE_SELECTION_ID\""
+  [ "$REFEREE" -eq 1 ] && command="$command --paid-referee"
+  [ "$INCLUDE_IMAGERY" -eq 0 ] && command="$command --no-imagery"
+  SSH "$command" || { echo "Developer submission outcome uncertain; inspect request $DEVELOPER_REQUEST_ID before retrying"; exit 1; }
+  [ -n "$REMOTE_HANDOFF" ] && SSH "rm -f -- \"$REMOTE_HANDOFF\""
+  offset=0
+  while :; do
+    if ! output=$(SSH "cd ~/solar-developer && .venv/bin/python tools/developer_queue.py status --request-id $DEVELOPER_REQUEST_ID --offset $offset"); then
+      echo "Developer status unavailable; VM work is retained. Retrying."
+      sleep 5
+      continue
+    fi
+    printf '%s\n' "$output"
+    if printf '%s\n' "$output" | grep -q '^DEVELOPER_SERVICE_UNAVAILABLE='; then
+      echo "Developer service stopped; request retained. Recover on the VM before reconnecting."
+      exit 1
+    fi
+    next=$(printf '%s\n' "$output" | sed -n 's/^DEVELOPER_LOG_OFFSET=//p' | tail -1)
+    [ -n "$next" ] && offset="$next"
+    status=$(printf '%s\n' "$output" | sed -n 's/^DEVELOPER_QUEUE_STATUS=//p' | tail -1)
+    case "$status" in
+      succeeded) exit 0 ;;
+      failed|cancelled|interrupted) echo "Developer selection $status; completed areas retained"; exit 1 ;;
+    esac
+    sleep 5
+  done
+fi
 steps="cd ~/solar-map && export SOLAR_DEMOLISHED_REFEREE=$REFEREE SOLAR_INCLUDE_IMAGERY=$INCLUDE_IMAGERY"
 if [ -n "$SURVEY_OVERRIDES_B64" ]; then
   case "$SURVEY_OVERRIDES_B64" in *[!A-Za-z0-9+/=]*) echo "invalid encoded survey overrides"; exit 2 ;; esac

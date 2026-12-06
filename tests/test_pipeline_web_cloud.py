@@ -197,6 +197,20 @@ def test_developer_workspace_uses_separate_worktree():
         assert (source / "tracked.txt").read_text() == "original"
         assert (home / "invoked-args").read_text().splitlines() == [
             "tools/developer_build.py", "--regions", "pilot", "--user", "tester"]
+        # A busy queue admits same-revision submissions without checking out code.
+        flock.write_text("#!/bin/sh\nexit 1\n")
+        args = ["--queue", "submit", "--request-id", "a" * 32,
+                "--regions", "pilot", "--user", "tester"]
+        subprocess.run(["bash", str(ROOT / "tools/developer_workspace.sh"), *args],
+                       env=env, check=True, capture_output=True, text=True)
+        assert (home / "invoked-args").read_text().splitlines() == [
+            "tools/developer_queue.py", *args[1:]]
+        (source / "tracked.txt").write_text("new revision")
+        subprocess.run(["git", "add", "tracked.txt"], cwd=source, env=env, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", "next"], cwd=source, env=env, check=True, capture_output=True)
+        refused = subprocess.run(["bash", str(ROOT / "tools/developer_workspace.sh"), *args],
+                                 env=env, text=True, capture_output=True)
+        assert refused.returncode != 0 and "drain it" in refused.stderr
 
 
 class FakeRunner:

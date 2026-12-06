@@ -49,13 +49,15 @@ def provenance(workspace: Path) -> dict[str, Any]:
 def make_task(workspace: Path, region: str, python: str, *, port: int | None = None,
               no_open_browser: bool = False, step_offset: int = 0,
               paid_referee: bool = False, no_preview_server: bool = False,
-              include_imagery: bool = True, regional_only: bool = False) -> dict[str, Any]:
+              include_imagery: bool = True, regional_only: bool = False,
+              environment: dict[str, str] | None = None) -> dict[str, Any]:
     from tools.pipeline import _safe_area
     workspace = workspace.resolve()
     # Do not resolve the interpreter symlink: that discards virtualenv identity.
     executable = str(Path(python).expanduser().absolute())
     if not Path(executable).is_file():
         raise QueueError(f"Python executable not found: {executable}")
+    environment = os.environ if environment is None else environment
     task = {
         "id": uuid.uuid4().hex,
         "region": _safe_area(region),
@@ -64,12 +66,12 @@ def make_task(workspace: Path, region: str, python: str, *, port: int | None = N
         "options": {"port": port, "no_open_browser": no_open_browser, "step_offset": step_offset,
                     "paid_referee": paid_referee, "no_preview_server": no_preview_server,
                     "include_imagery": include_imagery, "regional_only": regional_only},
-        "source_environment": {key: os.environ[key] for key in SOURCE_ENVIRONMENT_KEYS
-                               if key in os.environ},
+        "source_environment": {key: environment[key] for key in SOURCE_ENVIRONMENT_KEYS
+                               if key in environment},
         "provenance": provenance(workspace),
     }
-    bounds_path = os.environ.get("SOLAR_RASTER_JOB_BOUNDS")
-    frozen_bounds_path = os.environ.get("SOLAR_RASTER_JOB_BOUNDS_SNAPSHOT")
+    bounds_path = environment.get("SOLAR_RASTER_JOB_BOUNDS")
+    frozen_bounds_path = environment.get("SOLAR_RASTER_JOB_BOUNDS_SNAPSHOT")
     if bounds_path or frozen_bounds_path:
         if os.name != "posix":
             raise QueueError("Raster admission requires POSIX.")
@@ -366,7 +368,9 @@ def execute(task: dict[str, Any], attempt: str, log_path: Path, client: QueueCli
                         print(output.read(), end="", flush=True)
                         return returncode
                     if time.monotonic() - last_heartbeat >= 5:
-                        client.call("heartbeat", id=task["id"], attempt=attempt, worker=worker)
+                        heartbeat = client.call("heartbeat", id=task["id"], attempt=attempt, worker=worker)
+                        if heartbeat.get("cancel_requested"):
+                            return 130
                         last_heartbeat = time.monotonic()
                     time.sleep(0.1)
     finally:

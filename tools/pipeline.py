@@ -1354,6 +1354,8 @@ def _run_shared_cloud_build(
         command.append("--interactive")
     if config.get("candidate_selection_id"):
         command.extend(["--candidate-selection-id", config["candidate_selection_id"]])
+    if config.get("developer_request_id"):
+        command.extend(["--developer-request-id", config["developer_request_id"]])
     if config.get("survey_overrides_b64") is not None:
         command.extend(["--survey-overrides-b64", config["survey_overrides_b64"]])
     if config.get("no_pointcloud"):
@@ -1887,6 +1889,8 @@ def _argument_parser(default_area: str) -> argparse.ArgumentParser:
                         help="do not start a preview server at the end (tools/pipeline_web.py serves the map)")
     parser.add_argument("--candidate-selection-id",
                         help="selected-set candidate ID passed through a shared developer build")
+    parser.add_argument("--developer-request-id",
+                        help="durable single-VM Developer queue submission ID")
     parser.add_argument("--survey-overrides-b64",
                         help="base64-encoded region-to-source selections for a shared cloud build")
     parser.add_argument("--developer-handoff",
@@ -1931,6 +1935,9 @@ def main() -> int:
     import config
     parser = _argument_parser(_default_region(config))
     args = parser.parse_args()
+    if args.developer_request_id and (
+            args.mode != "cloud" or not re.fullmatch(r"[a-f0-9]{32}", args.developer_request_id)):
+        parser.error("--developer-request-id requires a shared cloud build and a 32-hex ID")
     if bool(args.developer_handoff) != bool(args.developer_handoff_sha256):
         parser.error("--developer-handoff and --developer-handoff-sha256 must be supplied together")
     if bool(args.developer_upload) != bool(args.developer_upload_sha256):
@@ -2053,6 +2060,7 @@ def main() -> int:
                     values = dict(values)
                     values["regions"] = regions
                     values["candidate_selection_id"] = args.candidate_selection_id
+                    values["developer_request_id"] = args.developer_request_id
                     values["survey_overrides_b64"] = args.survey_overrides_b64
                     values["no_pointcloud"] = args.no_pointcloud
                     values["developer_handoff"] = args.developer_handoff

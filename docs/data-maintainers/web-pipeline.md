@@ -83,9 +83,10 @@ Options:
 | `--staging-root PATH` | Store staged copies here instead of ignored `data/regional_staging/`. Use an untracked location outside emitted outputs. |
 | `--release-root PATH` | Store isolated local candidates, deployment state and purge records here instead of ignored `data/local_releases/`. Must not overlap staging or working outputs. |
 
-`Ctrl+C` stops the panel. Running builds are cancelled first and queued
-ones are dropped. Cancelling a cloud build stops the local command; the VM
-is stopped only if that build started it.
+`Ctrl+C` stops the panel. Local running builds are cancelled; accepted Developer
+requests stay on the VM and the panel closes only their local observers.
+Published builds and staging uploads retain their launcher cancellation rules:
+the VM is stopped only if that operation started it.
 
 Closing the browser tab does not stop the panel. If its terminal is still
 open, return to it and press `Ctrl+C`. If the terminal is gone, starting a new
@@ -196,9 +197,49 @@ failed, cancelled or blocked locality prevents candidate creation.
 Tasks tracks the whole selection through locality work, frozen capture, combine,
 terrain, verification and preview. The 25-region estimate limit is an internal
 planning chunk; it does not create unrelated candidates. A Developer selection
-uses the local regional executor sequentially in an isolated shared-VM worktree
-and produces one candidate. The isolated selection does not run the live
+persists one task per locality in the isolated shared-VM worktree. The VM owns
+the queue and uses the same regional coordinator, source admission and worker
+as Local. Tasks shows each area's state and offers per-area cancellation.
+An area failure or cancellation does not stop later queued areas, but prevents
+that selection's preview. One successful complete selection produces one candidate.
+The isolated selection does not run the live
 production comparison; it reports `GATE_RESULT=not-run`.
+
+#### Developer queue ownership and recovery
+
+Accepted requests and task state live in `~/solar-developer/data/developer_queue/`
+on the single Developer VM, not on the computer displaying the panel.
+The service runs one regional worker, then exits after idle time so normal VM
+idle shutdown remains effective. Later approved selections can join it while
+work runs, provided they use the same pushed code revision and do not overlap
+areas already being built or finalized. Changing code requires draining the
+queue first. This is not a multi-VM scheduler.
+
+Closing the panel or losing its connection does not cancel accepted VM work
+or power off that VM. Reopening the same checkout reconnects to its stored
+request ID and replays the preview handoff. Reconnect only observes: it never
+starts a stopped VM, syncs code, resubmits tasks or grants new spending approval.
+The panel marks disconnected results as last-known, not live success or cancellation.
+Explicit Cancel sends a durable VM request; a running area stops its process
+group before releasing its disk reservation and region lock. Finished areas stay.
+
+A stopped VM or crashed service is different from a disconnected observer.
+Pending tasks remain recorded, while interrupted running tasks are not
+automatically retried. Before recovery, stop and inspect every recorded consumer.
+Escaped process-group descendants cannot be detected. After separately approving
+any VM use/start cost, run through an IAP session in `~/solar-developer`:
+
+```bash
+.venv/bin/python tools/developer_queue.py recover
+bash tools/developer_workspace.sh --serve
+```
+
+Recovery refuses live recorded consumers and unsafe region locks. It does not
+retry failed/interrupted areas; submit a new, estimated and approved selection
+for those. An interrupted preview is uncertain: inspect the request's
+`preview.log` and the preview pointer before deciding what to submit next.
+Request records and per-area attempt logs are retained; there is no automatic
+queue-record cleanup. These paths have offline tests, not a real VM rehearsal.
 
 Local candidates open through an immutable loopback URL:
 
@@ -482,7 +523,8 @@ The **Tasks** and **History** panels sit over the map.
   than job ID. Submitting two regions creates two jobs; submitting two grid
   cells creates two jobs, rather than one grouped selection. Jobs from a
   submission are added together in order (grid cells in row/column ID order)
-  and run sequentially within their lane. Each job has independent progress,
+  and run sequentially in the Local lane or VM-owned Developer queue. Developer
+  tasks retain one enclosing request for selected-set finalization. Each task has independent progress,
   logs and cancellation; failure of one does not prevent the next from running.
   Existing multi-area job history remains readable. Each job is one line —
   its areas, a short summary (*42% · 25 min left*, *Queued #2 · ≈ 12 min*),

@@ -78,6 +78,171 @@ class LocalQueueTests(unittest.TestCase):
     def idle_client(self):
         return unittest.mock.Mock(**{"call.return_value": {"tasks": []}})
 
+    def test_cancel_pending_and_fenced_running_tasks(self):
+        with Coordinator(self.directory) as coordinator:
+            client = QueueClient(self.directory)
+            pending, running = self.task(region="pending"), self.task(region="running")
+            for task in (pending, running):
+                client.call("submit", task=task)
+            self.assertEqual(client.call("cancel", id=pending["id"])["status"], "cancelled")
+            claim = client.call("claim", worker="worker")
+            self.assertEqual(claim["task"]["id"], running["id"])
+            client.call("cancel", id=running["id"])
+            fence = dict(id=running["id"], worker="worker", attempt=claim["attempt"])
+            self.assertTrue(client.call("heartbeat", **fence)["cancel_requested"])
+            with self.assertRaises(QueueError):
+                client.call("complete", **{**fence, "attempt": "not-owner"})
+            self.assertEqual(client.call("fail", error="stopped", **fence)["status"], "cancelled")
+            self.assertTrue(client.call("claim", worker="worker")["finished"])
+
+    def test_developer_shutdown_preserves_only_pending_work(self):
+        with Coordinator(self.directory, preserve_pending=True):
+            client = QueueClient(self.directory)
+            for region in ("first", "next"):
+                client.call("submit", task=self.task(region=region))
+            client.call("claim", worker="worker")
+        state = QueueState(self.directory / "state.json")
+        statuses = [record["status"] for record in state.document["tasks"]]
+        self.assertEqual(statuses, ["interrupted", "pending"])
+
+    def test_developer_request_identity_snapshot_and_recovery(self):
+        from tools.developer_queue import DeveloperQueue
+        queue = DeveloperQueue(self.directory)
+        # This fixture's actual tasks use the repository's verified code identity.
+        with patch("tools.developer_queue.make_task", side_effect=lambda *a, **kw: self.task(region=a[1])):
+            first = queue.submit("a" * 32, ["first", "next"], "tester", None, False, True, None, None)
+            self.assertEqual(queue.submit("a" * 32, ["first", "next"], "tester", None,
+                                          False, True, None, None), first)
+            with self.assertRaisesRegex(ValueError, "another submission"):
+                queue.submit("a" * 32, ["other"], "tester", None, False, True, None, None)
+            with self.assertRaisesRegex(ValueError, "already queued"):
+                queue.submit("b" * 32, ["first"], "tester", None, False, True, None, None)
+        queue.cancel("a" * 32, "next")
+        self.assertEqual(json.loads((queue.path("a" * 32) / "cancel.json").read_text())["tasks"],
+                         [first["tasks"][1]["id"]])
+        records = {task["id"]: {"status": status}
+                   for task, status in zip(first["tasks"], ["failed", "succeeded"])}
+        self.assertEqual(queue._snapshot(first, records)["status"], "failed")
+        from src.local_queue import atomic_json
+        atomic_json(queue.directory / "owner.json", {"pid": os.getpid(), "children": []})
+        with self.assertRaisesRegex(QueueError, "still alive"):
+            queue.recover()
+        (queue.directory / "owner.json").unlink()
+        (queue.requests / ("c" * 32)).mkdir()
+        from tools.artifact_common import ArtifactError
+        with self.assertRaises(ArtifactError):
+            queue.request_records()
+
+    def test_developer_service_continues_after_failure_without_partial_preview(self):
+        from tools.developer_queue import DeveloperQueue
+        workspace = self.fixture("developer-worker", "return 1 if area == 'bad' else 0")
+        queue = DeveloperQueue(workspace)
+        queue.submit("a" * 32, ["bad", "good"], "tester", None, False, True, None, None)
+        with patch.dict(os.environ, {"PYTHONPATH": str(ROOT)}):
+            queue.serve(idle_seconds=0.1)
+        snapshot = queue.status("a" * 32)
+        self.assertEqual([item["status"] for item in snapshot["tasks"]], ["failed", "succeeded"])
+        self.assertEqual(snapshot["status"], "failed")
+        self.assertFalse((queue.path("a" * 32) / "preview.log").exists())
+        self.assertFalse((queue.directory / "owner.json").exists())
+
+    def test_running_cancel_stops_consumers_and_worker_takes_next_task(self):
+        workspace = self.fixture("cancel-worker", "time.sleep(60) if area == 'slow' else None\nreturn 0")
+        queue = self.directory / "regional"
+        with Coordinator(queue):
+            client = QueueClient(queue)
+            slow = make_task(workspace, "slow", sys.executable, no_open_browser=True)
+            client.call("submit", task=slow)
+            client.call("submit", task=make_task(workspace, "next", sys.executable, no_open_browser=True))
+            worker = self.start_worker(queue, "worker")
+            self.wait_for(lambda: (workspace / "started").exists())
+            client.call("cancel", id=slow["id"])
+            worker.communicate(timeout=15)
+            records = client.call("status")["tasks"]
+            self.assertEqual([record["status"] for record in records], ["cancelled", "succeeded"])
+            self.assertEqual((workspace / "started").read_text(), "next")
+            self.assertFalse((workspace / "data/pipeline-region-locks/slow").exists())
+
+    def test_developer_finalizes_complete_selection_once_and_not_cancelled_selection(self):
+        from tools.developer_queue import DeveloperQueue
+        real_popen = subprocess.Popen
+        finalizations = []
+        def launch(command, **kwargs):
+            if len(command) > 2 and command[2] == "finalize":
+                finalizations.append(command)
+                return unittest.mock.Mock(pid=99999999, **{"poll.return_value": 0, "wait.return_value": 0})
+            return real_popen(command, **kwargs)
+        for cancelled in (False, True):
+            workspace = self.fixture("preview-" + str(cancelled))
+            queue = DeveloperQueue(workspace)
+            queue.submit("a" * 32, ["first", "next"], "tester", None, False, True, None, None)
+            if cancelled:
+                queue.cancel("a" * 32, "next")
+            with patch.dict(os.environ, {"PYTHONPATH": str(ROOT)}), \
+                    patch("tools.developer_queue.subprocess.Popen", side_effect=launch):
+                queue.serve(idle_seconds=0.1)
+            self.assertEqual(queue.status("a" * 32)["status"], "cancelled" if cancelled else "succeeded")
+        self.assertEqual(len(finalizations), 1)
+
+    def test_developer_ingests_later_requests_while_preview_finalizes(self):
+        from tools.developer_queue import DeveloperQueue
+        import threading
+        workspace = self.fixture("live-finalizer")
+        queue = DeveloperQueue(workspace)
+        queue.submit("a" * 32, ["first"], "tester", None, False, True, None, None)
+        started, finish = threading.Event(), threading.Event()
+        real_popen = subprocess.Popen
+        def launch(command, **kwargs):
+            if len(command) > 2 and command[2] == "finalize":
+                started.set()
+                return unittest.mock.Mock(
+                    pid=99999999, **{"poll.side_effect": lambda: 0 if finish.is_set() else None,
+                                    "wait.return_value": 0})
+            return real_popen(command, **kwargs)
+        with patch.dict(os.environ, {"PYTHONPATH": str(ROOT)}), \
+                patch("tools.developer_queue.subprocess.Popen", side_effect=launch), \
+                concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            service = pool.submit(queue.serve, 0.1)
+            try:
+                self.assertTrue(started.wait(10))
+                queue.submit("b" * 32, ["later"], "tester", None, False, True, None, None)
+                self.wait_for(lambda: queue.status("b" * 32)["tasks"][0]["status"] == "succeeded")
+                self.assertEqual(queue.status("a" * 32)["status"], "finalizing")
+            finally:
+                finish.set()
+            service.result(timeout=10)
+        self.assertEqual(queue.status("b" * 32)["status"], "succeeded")
+
+    def test_developer_preview_pagination_preserves_digest_bound_lines(self):
+        from tools import developer_queue
+        from tools.pipeline_webui.remote_source_catalog import Collector, encode
+        queue = developer_queue.DeveloperQueue(self.directory)
+        with patch("tools.developer_queue.make_task", side_effect=lambda *a, **kw: self.task(region=a[1])):
+            request = queue.submit("a" * 32, ["first"], "tester", None, False, True, None, None)
+        records = {task["id"]: {"status": "succeeded"} for task in request["tasks"]}
+        status = queue._snapshot(request, records)
+        status["status"] = "succeeded"
+        from src.local_queue import atomic_json
+        atomic_json(queue.path("a" * 32) / "status.json", status)
+        payload = {"test": "preview handoff"}
+        lines = encode(payload, "TEST_CHUNK=", "TEST_END=")
+        (queue.path("a" * 32) / "preview.log").write_text(
+            "x\n" * 65530 + "\n".join(lines) + "\n")
+        collector = Collector("TEST_CHUNK=", "TEST_END=", lambda value: value)
+        offset = 0
+        for expected in ("finalizing", "succeeded"):
+            output = io.StringIO()
+            with patch.object(developer_queue, "DeveloperQueue", return_value=queue), \
+                    patch.object(sys, "argv", ["queue", "status", "--request-id", "a" * 32,
+                                              "--offset", str(offset)]), contextlib.redirect_stdout(output):
+                self.assertEqual(developer_queue.main(), 0)
+            for line in output.getvalue().splitlines():
+                collector.accept(line)
+                if line.startswith("DEVELOPER_LOG_OFFSET="):
+                    offset = int(line.split("=", 1)[1])
+            self.assertIn("DEVELOPER_QUEUE_STATUS=" + expected, output.getvalue())
+        self.assertEqual(collector.result(), payload)
+
     def test_competing_claims_and_attempt_ownership(self):
         with Coordinator(self.directory) as coordinator:
             client = QueueClient(self.directory)

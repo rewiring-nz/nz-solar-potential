@@ -1882,7 +1882,7 @@
       return `
         <div class="lane"><h3>${name === "local" ? "Local lane (this computer)" : "Cloud lane (shared VM)"}
           <span class="muted">· ${summary}</span></h3>
-          ${items.map(j => PipelineProgress.renderQueueCard(j, j.job_id === lane.active, writable,
+          ${items.map(j => PipelineProgress.renderQueueCard(j, j.status === "running" || j.job_id === lane.active, writable,
             undefined, openQueueJobs.has(j.job_id))).join("")}
         </div>`;
     }).join("");
@@ -1891,7 +1891,7 @@
       button.addEventListener("click", () => showAreaOnMap(button.dataset.mapRegion)));
     $("queue-list").querySelectorAll("[data-q]").forEach((b) => b.addEventListener("click", (e) => {
       e.preventDefault();  // the button sits in the row summary; don't toggle the row
-      cancelJob(b.dataset.q, b.dataset.running === "true", b).then(loadQueue);
+      cancelJob(b.dataset.q, b.dataset.running === "true", b, b.dataset.region).then(loadQueue);
     }));
     if ($("stage-jobs").open) loadJobs();
     renderActions();
@@ -1902,13 +1902,15 @@
     }
   }
 
-  async function cancelJob(jobId, running, btn) {
-    const msg = running
-      ? "Cancel this running build? The region being built stops; finished regions are kept. For a cloud build the VM stops only if this run started it."
+  async function cancelJob(jobId, running, btn, region) {
+    const msg = region
+      ? "Cancel this area on the Developer VM? Other areas continue; finished outputs are kept. The selected-set preview requires every area to succeed."
+      : running
+      ? "Cancel this running build? Finished regions are kept. Accepted Developer work is cancelled on the VM; the VM remains on for other queued work."
       : "Remove this job from the queue?";
     if (!confirm(msg)) return;
     if (btn) btn.disabled = true;
-    try { await api(`jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: {} }); }
+    try { await api(`jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", body: region ? { region } : {} }); }
     catch (e) { alert(e.message); if (btn) btn.disabled = false; }
     loadStatus();
   }

@@ -109,6 +109,16 @@ the missing areas and rerun the gate.
 
 ### Developer preview
 
+The shared Developer workflow queues each selected area on the VM using the
+Local regional worker, then publishes one selected-set preview only after every
+area succeeds. Accepted work survives a disconnected local observer. The VM
+stays on for remaining work rather than being stopped by that observer's exit;
+normal idle shutdown still applies. Same-revision submissions can join the
+queue; code changes wait until it drains. Per-area cancellation, reconnection
+and explicit VM-interruption recovery are described in the
+[Developer queue guide](web-pipeline.md#developer-queue-ownership-and-recovery).
+This single-VM queue has offline tests only, not a live cloud rehearsal.
+
 A verified selected-set preview is published to:
 
 ```text

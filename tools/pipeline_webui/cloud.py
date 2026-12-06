@@ -234,6 +234,11 @@ def parse_cloud_line(line: str, record: dict) -> None:
         record["preview_url"] = text.split("=", 1)[1].strip()
         if record.get("candidate_selection_id"):
             record["candidate_preview_url"] = record["preview_url"]
+    elif text.startswith("DEVELOPER_REQUEST_ID="):
+        identifier = text.split("=", 1)[1]
+        if identifier != record.get("developer_queue_id"):
+            raise ValueError("Developer VM returned a different request ID")
+        record["developer_request_id"] = identifier
     elif text.startswith("Developer preview: "):
         record.setdefault("preview_url", text.split(": ", 1)[1].strip())
         if record.get("candidate_selection_id"):

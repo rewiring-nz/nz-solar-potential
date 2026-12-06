@@ -78,6 +78,8 @@ fi
 
 echo "=== pulling $REF on the VM ==="
 $SSH "set -e; cd ~/solar-map
+exec 9>\"\$HOME/.solar-developer.lock\"
+flock -n 9 || { echo 'REFUSING TO SYNC: Developer queue/workspace is busy; drain it first.'; exit 1; }
 git config user.name >/dev/null || git config user.name 'build VM'
 git config user.email >/dev/null || git config user.email 'vm@claude-doing-things'
 git fetch -q origin '$REF'
