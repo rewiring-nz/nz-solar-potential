@@ -583,8 +583,29 @@ Cloud cleanup is not implemented. A crash can leave `cloud-upload-*` temporary
 directories under `data/pipeline_web/artifact_operations/`; after confirming
 the owning operation and process have stopped, remove only the abandoned
 directory. Inspect regional and lifecycle lock owners before recovering stale
-locks. Uploading does not build, assemble a candidate or publish. Developer-VM
-staging, cloud candidate assembly and production promotion are not implemented.
+locks. Uploading does not build, assemble a candidate or publish. The page
+does not upload Developer-VM output; cloud candidate assembly and production
+promotion are not implemented.
+
+An operator can submit frozen staging copies from either machine with
+`tools/cloud_staging_cli.py upload <staging-id> [<staging-id> ...]`.
+For a Developer candidate the IDs are in its `manifest.json` under
+`region_builds`. The command prints verified bytes, destination and a cost
+estimate, then requires `Upload` at a terminal. It does not start the VM;
+obtain the separate VM-cost approval before using it. Storage continues to
+incur charges, and the estimate is not a spending cap.
+
+The upload result records `staging_id` and `source_manifest_sha256`. On another
+machine, `tools/cloud_staging_cli.py import <staging-id> <source-manifest-sha256>`
+requires `Import` at a terminal and warns about retrieval and transfer charges.
+It verifies the committed cloud inventory and original manifest, then places
+the immutable copy in local staging without changing its current selection.
+Existing submissions without the original manifest embedded cannot be imported;
+make a fresh staging copy and submit it. Import supports schema-two staged
+copies. Use `tools/local_releases.py create <staging-id> ...` to assemble a
+local candidate from imported and local copies; its existing contract,
+compatibility and review checks apply. This is not a cloud release or a
+production comparison, and terrain and markup remain unavailable.
 
 Local staging and local release controls have been retired from the page.
 Existing local files are preserved. For recovery, use

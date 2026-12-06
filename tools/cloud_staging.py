@@ -10,7 +10,7 @@ import shutil
 import subprocess
 import tempfile
 from decimal import Decimal, ROUND_CEILING
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Callable
 
 from tools.artifact_common import ArtifactError, artifact_id, artifact_lock, inventory
@@ -20,6 +20,8 @@ from tools.regional_staging import StagingStore, manifest_hash
 SUBMISSION_PREFIX = "pipeline-staging/submissions"
 SCHEMA = 1
 _BUCKET = re.compile(r"gs://[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
+_ARTIFACT_PATH = re.compile(r"[A-Za-z0-9._/-]+")
+_SHA256 = re.compile(r"[a-f0-9]{64}")
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess]
 
@@ -154,6 +156,91 @@ class CloudStaging:
                 results.append(result)
         return {"submissions": results}
 
+    def import_submission(self, identifier: str, expected_manifest_sha256: str) -> dict:
+        """Import one explicitly pinned cloud submission without selecting it as current."""
+        identifier = artifact_id(identifier)
+        if not isinstance(expected_manifest_sha256, str) or not _SHA256.fullmatch(expected_manifest_sha256):
+            raise ArtifactError("Import requires the expected source manifest SHA-256")
+        if not self._gcloud:
+            raise ArtifactError("gcloud is not installed or not on PATH", 503)
+        root = f"{self.root}/{identifier}"
+        with artifact_lock(self.staging.data):
+            self.staging._persist_current_if_missing()
+            destination = self._directory(identifier)
+            if destination.exists() or destination.is_symlink():
+                manifest = self.staging.verify(identifier)
+                if manifest_hash(destination) != expected_manifest_sha256:
+                    raise ArtifactError("Existing staging copy has a different manifest", 409)
+                return manifest
+            raw = self._cat(f"{root}/manifest.json")
+            try:
+                submission = json.loads(raw)
+            except (TypeError, ValueError) as exc:
+                raise ArtifactError("Cloud submission manifest is invalid", 409) from exc
+            if not isinstance(submission, dict):
+                raise ArtifactError("Cloud submission manifest is invalid", 409)
+            source = submission.get("source_manifest")
+            if (submission.get("schema_version") != SCHEMA
+                    or submission.get("submission_id") != identifier
+                    or submission.get("staging_id") != identifier
+                    or submission.get("source_manifest_sha256") != expected_manifest_sha256
+                    or not isinstance(source, dict)
+                    or source.get("schema_version") != 2
+                    or source.get("staging_id") != identifier
+                    or source.get("region_id") != submission.get("region_id")
+                    or source.get("artifacts") != submission.get("artifacts")):
+                raise ArtifactError("Cloud submission identity or source manifest differs", 409)
+            try:
+                validate(source["region_id"])
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ArtifactError("Cloud submission has an invalid region", 409) from exc
+            try:
+                source_bytes = base64.b64decode(submission["source_manifest_base64"], validate=True)
+                decoded_source = json.loads(source_bytes)
+            except (KeyError, TypeError, ValueError) as exc:
+                raise ArtifactError("Cloud submission lacks a valid original source manifest", 409) from exc
+            if (hashlib.sha256(source_bytes).hexdigest() != expected_manifest_sha256
+                    or decoded_source != source):
+                raise ArtifactError("Cloud source manifest checksum differs", 409)
+            entries = source.get("artifacts")
+            if not isinstance(entries, list) or not entries:
+                raise ArtifactError("Cloud submission has no artifact inventory", 409)
+            paths = set()
+            for item in entries:
+                if not isinstance(item, dict):
+                    raise ArtifactError("Invalid cloud artifact inventory", 409)
+                name = item.get("path")
+                if (not isinstance(name, str) or not _ARTIFACT_PATH.fullmatch(name)
+                        or PurePosixPath(name).is_absolute()
+                        or any(part in {"", ".", ".."} for part in name.split("/"))
+                        or name in paths or type(item.get("bytes")) is not int
+                        or item["bytes"] < 0 or not isinstance(item.get("sha256"), str)
+                        or not _SHA256.fullmatch(item["sha256"])):
+                    raise ArtifactError("Invalid cloud artifact inventory", 409)
+                paths.add(name)
+            self.staging.root.mkdir(parents=True, exist_ok=True)
+            with tempfile.TemporaryDirectory(prefix=".import-", dir=self.staging.root) as temporary:
+                partial = Path(temporary)
+                artifacts = partial / "artifacts"
+                artifacts.mkdir()
+                expected = {}
+                for item in entries:
+                    name = item["path"]
+                    target = artifacts / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    self._run(["storage", "cp", "-q", f"{root}/artifacts/{name}", str(target)])
+                    sha256, md5_hash = self._local_checksums(target)
+                    if sha256 != item["sha256"] or target.stat().st_size != item["bytes"]:
+                        raise ArtifactError(f"Cloud artifact checksum differs: {name}", 409)
+                    expected[f"artifacts/{name}"] = {**item, "md5_hash": md5_hash}
+                if inventory(artifacts) != entries:
+                    raise ArtifactError("Imported artifact inventory differs", 409)
+                self._verify_remote(root, expected, raw, hashlib.sha256(raw).hexdigest())
+                (partial / "manifest.json").write_bytes(source_bytes)
+                self.staging._verify(partial, identifier)
+                partial.rename(destination)
+            return self.staging.verify(identifier)
+
     def _submit_one(self, identifier: str, source_manifest: dict, source_hash: str,
                     submission: dict, progress: Callable[..., None] | None) -> dict:
         if not self._gcloud:
@@ -176,7 +263,14 @@ class CloudStaging:
 
         remote_manifest = self._cat(f"{root}/manifest.json", missing_ok=True)
         if remote_manifest is not None and remote_manifest != manifest_bytes:
-            raise ArtifactError("Cloud submission ID already exists with different content", 409)
+            legacy = dict(submission)
+            legacy.pop("source_manifest_base64")
+            legacy_bytes = (json.dumps(legacy, indent=2, sort_keys=True) + "\n").encode()
+            if remote_manifest != legacy_bytes:
+                raise ArtifactError("Cloud submission ID already exists with different content", 409)
+            manifest_bytes = legacy_bytes
+            manifest_sha = hashlib.sha256(manifest_bytes).hexdigest()
+            manifest_md5 = base64.b64encode(hashlib.md5(manifest_bytes).digest()).decode("ascii")
 
         existing = self._list(root)
         allowed = {f"{root}/{name}" for name in expected}
@@ -331,9 +425,13 @@ class CloudStaging:
         return result
 
     def _submission(self, identifier: str, manifest: dict, source_hash: str) -> dict:
+        source_bytes = (self._directory(identifier) / "manifest.json").read_bytes()
+        if hashlib.sha256(source_bytes).hexdigest() != source_hash:
+            raise ArtifactError("Staging manifest changed before upload", 409)
         return {"schema_version": SCHEMA, "submission_id": identifier, "staging_id": identifier,
                 "region_id": manifest.get("region_id"), "staged_at": manifest.get("staged_at"),
                 "source_manifest_sha256": source_hash, "source_manifest": manifest,
+                "source_manifest_base64": base64.b64encode(source_bytes).decode("ascii"),
                 "artifacts": manifest["artifacts"]}
 
     def _directory(self, identifier: str) -> Path:

@@ -142,9 +142,13 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   locks, uploads create-only, verifies remote size/SHA metadata and server MD5,
   and writes manifests last. A retry creates new objects; incomplete cloud
   objects can incur charges. No cloud cleanup is implemented. Task history is
-  not a bucket inventory. Uploading a developer-VM candidate and promoting a
-  cloud candidate remain separate lifecycle work. See the web-pipeline guide
-  for recovery.
+  not a bucket inventory. `tools/cloud_staging_cli.py` can manually upload
+  immutable staging IDs on either machine and import a pinned submission on
+  another machine without changing its current selection. The CLI asks for
+  explicit terminal confirmation; it never starts a VM. Older cloud submissions
+  without the original source manifest cannot be imported. The web panel does
+  not upload Developer-VM output, and cloud candidate promotion is not implemented.
+  See the web-pipeline guide for recovery.
 - The retired local staging and release interfaces remain available through
   `tools/regional_staging.py` and `tools/local_releases.py`, preserving existing
   files. Local releases assemble verified complete staged regions into ignored

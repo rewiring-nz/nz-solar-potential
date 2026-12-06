@@ -7,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -26,6 +27,12 @@ class FakeGcloud:
         self.calls.append(command)
         args = command[1:]
         if args[:2] == ["storage", "cp"]:
+            if args[-2].startswith("gs://"):
+                item = self.objects.get(args[-2])
+                if item is None:
+                    return subprocess.CompletedProcess(command, 1, "", "not found")
+                Path(args[-1]).write_bytes(item["bytes"])
+                return subprocess.CompletedProcess(command, 0, "", "")
             uri = args[-1]
             if self.fail_once and uri.endswith("summary.json"):
                 self.fail_once = False
@@ -176,10 +183,151 @@ def test_server_checksum_and_unexpected_objects_are_rejected():
             raise AssertionError("unexpected cloud object was accepted")
 
 
+def test_import_verified_submission_without_changing_current_selection():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, identifier, cloud, runner = _fixture(Path(tmp) / "producer")
+        result = cloud.submit([identifier])["submissions"][0]
+        consumer = StagingStore(Path(tmp) / "consumer" / "data")
+        receiver = CloudStaging(consumer, cloud.bucket, cloud.cost_model,
+                                runner=runner, gcloud="/fake/gcloud")
+        digest = result["source_manifest_sha256"]
+        imported = receiver.import_submission(identifier, digest)
+        assert imported["region_id"] == "pilot"
+        assert consumer.verify(identifier) == imported
+        assert consumer.current()["regions"] == {}
+        assert receiver.import_submission(identifier, digest) == imported
+        try:
+            receiver.import_submission(identifier, "0" * 64)
+        except ArtifactError as exc:
+            assert "different manifest" in str(exc)
+        else:
+            raise AssertionError("different pinned manifest was accepted")
+
+
+def test_import_rejects_partial_or_corrupted_submission():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, identifier, cloud, runner = _fixture(Path(tmp) / "producer")
+        result = cloud.submit([identifier])["submissions"][0]
+        consumer = StagingStore(Path(tmp) / "consumer" / "data")
+        receiver = CloudStaging(consumer, cloud.bucket, cloud.cost_model,
+                                runner=runner, gcloud="/fake/gcloud")
+        uri = next(uri for uri in runner.objects if uri.endswith("panel.pmtiles"))
+        runner.objects[uri]["bytes"] = b"corrupted"
+        try:
+            receiver.import_submission(identifier, result["source_manifest_sha256"])
+        except ArtifactError as exc:
+            assert "checksum differs" in str(exc)
+        else:
+            raise AssertionError("corrupted cloud artifact was accepted")
+        assert not (consumer.root / identifier).exists()
+        assert consumer.current()["regions"] == {}
+
+
+def test_import_rejects_unsafe_paths_before_downloading_artifacts():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, identifier, cloud, runner = _fixture(Path(tmp) / "producer")
+        cloud.submit([identifier])
+        uri = f"{cloud.root}/{identifier}/manifest.json"
+        remote = runner.objects[uri]
+        submission = json.loads(remote["bytes"])
+        source = submission["source_manifest"]
+        source["artifacts"][0]["path"] = "../escape"
+        submission["artifacts"] = source["artifacts"]
+        source_bytes = json.dumps(source, indent=2).encode()
+        digest = hashlib.sha256(source_bytes).hexdigest()
+        submission["source_manifest_sha256"] = digest
+        submission["source_manifest_base64"] = base64.b64encode(source_bytes).decode()
+        remote["bytes"] = (json.dumps(submission, indent=2, sort_keys=True) + "\n").encode()
+        consumer = StagingStore(Path(tmp) / "consumer" / "data")
+        receiver = CloudStaging(consumer, cloud.bucket, cloud.cost_model,
+                                runner=runner, gcloud="/fake/gcloud")
+        before = len(runner.calls)
+        try:
+            receiver.import_submission(identifier, digest)
+        except ArtifactError as exc:
+            assert "Invalid cloud artifact inventory" in str(exc)
+        else:
+            raise AssertionError("unsafe cloud artifact path was accepted")
+        assert all(call[1:3] != ["storage", "cp"] for call in runner.calls[before:])
+        assert not (consumer.root / identifier).exists()
+
+
+def test_imported_and_local_regions_assemble_together():
+    from test_local_releases import emitted, fixture_assembler
+    from tools.local_releases import LocalReleases
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        producer = StagingStore(root / "producer" / "data")
+        emitted(producer.data, "remote", "1")
+        remote_id = producer.stage("remote")["staging_id"]
+        runner = FakeGcloud()
+        cloud = CloudStaging(producer, "gs://private-test-bucket", {
+            "egress_per_gb_nzd": "0.12", "storage_monthly_per_gb_nzd": "0.03",
+            "round_up_nzd": "0.50",
+        }, runner=runner, gcloud="/fake/gcloud")
+        result = cloud.submit([remote_id])["submissions"][0]
+        consumer = StagingStore(root / "consumer" / "data")
+        emitted(consumer.data, "local", "2")
+        local_id = consumer.stage("local")["staging_id"]
+        receiver = CloudStaging(consumer, cloud.bucket, cloud.cost_model,
+                                runner=runner, gcloud="/fake/gcloud")
+        receiver.import_submission(remote_id, result["source_manifest_sha256"])
+        store = LocalReleases(consumer, assembler=fixture_assembler)
+        candidate = store.create([local_id, remote_id], 0)
+        assert set(candidate["region_builds"]) == {"local", "remote"}
+        assert store.verify(candidate["release_id"]) == candidate
+        assert store.state()["active"] is None
+
+
+def test_existing_legacy_cloud_submission_can_be_retried():
+    with tempfile.TemporaryDirectory() as tmp:
+        _, identifier, cloud, runner = _fixture(tmp)
+        cloud.submit([identifier])
+        uri = f"{cloud.root}/{identifier}/manifest.json"
+        remote = runner.objects[uri]
+        manifest = json.loads(remote["bytes"])
+        del manifest["source_manifest_base64"]
+        raw = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+        remote["bytes"] = raw
+        remote["metadata"]["sha256"] = hashlib.sha256(raw).hexdigest()
+        remote["md5Hash"] = base64.b64encode(hashlib.md5(raw).digest()).decode()
+        assert cloud.submit([identifier])["submissions"][0]["status"] == "complete"
+        consumer = StagingStore(Path(tmp) / "consumer" / "data")
+        receiver = CloudStaging(consumer, cloud.bucket, cloud.cost_model,
+                                runner=runner, gcloud="/fake/gcloud")
+        digest = cloud.estimate([identifier])["staging"][0]["manifest_sha256"]
+        try:
+            receiver.import_submission(identifier, digest)
+        except ArtifactError as exc:
+            assert "original source manifest" in str(exc)
+        else:
+            raise AssertionError("legacy submission without original manifest was imported")
+        assert not (consumer.root / identifier).exists()
+
+
+def test_cli_refuses_noninteractive_cloud_operations():
+    from tools import cloud_staging_cli
+
+    with tempfile.TemporaryDirectory() as tmp:
+        _, identifier, cloud, runner = _fixture(tmp)
+        with patch.object(cloud_staging_cli, "CloudStaging", return_value=cloud), \
+                patch.object(cloud_staging_cli.sys.stdin, "isatty", return_value=False):
+            assert cloud_staging_cli.main(["upload", identifier]) == 1
+            assert cloud_staging_cli.main(["import", identifier, "0" * 64]) == 1
+        assert runner.calls == []
+
+
 if __name__ == "__main__":
     test_quote_is_bound_to_verified_staged_inputs_and_cost()
     test_upload_is_idempotent_and_manifest_is_commit_marker()
     test_interrupted_upload_resumes_and_remote_mismatch_is_rejected()
     test_local_corruption_prevents_any_upload()
     test_server_checksum_and_unexpected_objects_are_rejected()
+    test_import_verified_submission_without_changing_current_selection()
+    test_import_rejects_partial_or_corrupted_submission()
+    test_import_rejects_unsafe_paths_before_downloading_artifacts()
+    test_imported_and_local_regions_assemble_together()
+    test_existing_legacy_cloud_submission_can_be_retried()
+    test_cli_refuses_noninteractive_cloud_operations()
     print("cloud staging tests passed")

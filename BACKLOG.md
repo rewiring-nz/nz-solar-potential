@@ -6,6 +6,11 @@ candidate. Production continues through the district build and deploy gate.
 The isolated preview reports the production comparison as not run. Offline
 tests cover the orchestration; no cloud build or browser review has run.
 Remote source-layer inventory and mapped raster-plan parity remain future work.
+Cloud staging now supports a manually confirmed CLI upload on either machine
+and verified import by staging ID and source-manifest hash. Imported copies can
+join locally staged regions in a local release candidate; terrain and markup
+remain unavailable. This has offline tests only: Developer UI staging,
+cloud assembly, production promotion and a real cloud round-trip remain open.
 
 Normal build VM starts temporarily bypass the Monitoring uptime lookup and
 monthly budget cap, with an explicit warning. Status and fleet checks remain
@@ -70,8 +75,8 @@ refuses a configuration change while reading the baseline. It flags
 unverified, missing and queued/building areas and can select missing tree
 areas for a grouped build estimate. The check does not inspect the VM or
 remote staging, establish a match to the live release, or gate publishing.
-Developer-to-staging, cloud candidate assembly and production promotion remain
-unimplemented.
+Developer staging in the panel, cloud candidate assembly and production
+promotion remain unimplemented.
 
 Build data now groups active builds and cloud staging pushes under Tasks, with
 completed outcomes in History. Staging progress reports measured
@@ -148,7 +153,7 @@ unchanged).
 Cloud staging submission (#66): the area list uploads completed local builds
 directly after verified-byte/destination confirmation. Temporary checksummed
 copies are not added to the old local staging set; existing local staging and
-release files and their CLIs remain available. Developer-VM staging, cloud
+release files and their CLIs remain available. Developer-VM staging in the panel, cloud
 candidate assembly and production promotion remain unimplemented. The full local run found synthetic and golden
 geometry-output mismatches; the golden remainder was interrupted, and no
 baselines were rewritten. No real cloud action ran for these UX refinements.
