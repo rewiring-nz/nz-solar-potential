@@ -230,6 +230,33 @@ class LocalQueueTests(unittest.TestCase):
             self.assertFalse((other / "coordinator.lock").exists())
             self.assertTrue((self.directory / ".connection.json").is_file())
 
+    def test_connection_descriptor_is_complete_as_soon_as_it_exists(self):
+        """Clients wait for .connection.json to exist and read it at once.
+
+        A reader spinning on exists() caught the descriptor empty in 500 of 500
+        starts while it was created by touch() before being filled (CI failure
+        on 55dc1d42: JSONDecodeError in QueueClient)."""
+        import threading
+        for attempt in range(20):
+            queue = self.directory / f"descriptor-{attempt}"
+            outcome = {}
+
+            def read_when_present():
+                deadline = time.monotonic() + 10
+                while not (queue / ".connection.json").exists() and time.monotonic() < deadline:
+                    pass
+                try:
+                    outcome["url"] = QueueClient(queue).url
+                except (ValueError, KeyError, OSError) as exc:
+                    outcome["error"] = repr(exc)
+
+            reader = threading.Thread(target=read_when_present)
+            reader.start()
+            with Coordinator(queue):
+                reader.join(10)
+            self.assertNotIn("error", outcome)
+            self.assertTrue(outcome.get("url", "").startswith("http://127.0.0.1:"), outcome)
+
     @unittest.skipUnless(os.name == "posix", "foreground signal cleanup uses POSIX/WSL")
     def test_foreground_coordinator_cli_is_responsive_without_cloud_profile(self):
         queue = self.directory / "cli"
