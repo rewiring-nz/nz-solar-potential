@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import json
 import importlib
 import io
@@ -407,6 +408,75 @@ class CloudProfileTests(unittest.TestCase):
         self.assertEqual(command[command.index("--preview-user") + 1], "alice")
         self.assertEqual(result[1], expected_url)
         self.assertIn("preview was published", result[0])
+
+    def test_developer_command_forwards_pinned_sources_to_remote_build(self) -> None:
+        from tools.pipeline_webui.cloud import cloud_command
+
+        regions = ["christchurch-city/christchurch/edgeware", "christchurch-city/christchurch/papanui"]
+        pins = {region: {"dsm_layer": 123194, "pointcloud_bulk_url": None}
+                for region in regions}
+        encoded = base64.b64encode(json.dumps(pins).encode()).decode()
+        command = cloud_command("developer", sys.executable, regions, False, "selection-123")
+        command.extend(["--survey-overrides-b64", encoded, "--no-pointcloud"])
+        process = MagicMock()
+        process.stdout = io.StringIO(
+            "PREVIEW_URL=https://storage.googleapis.com/rewiring-solar-previews/"
+            "devel/alice/rooftop-solar.html\n")
+        process.wait.return_value = 0
+        with tempfile.TemporaryDirectory() as log_dir:
+            with (
+                patch.object(sys, "argv", command[1:]),
+                patch.dict(os.environ, {"SOLAR_CLOUD_PROFILE": ""}),
+                patch.object(cloud_pipeline, "CLOUD_RUNS", Path(log_dir)),
+                patch.object(cloud_pipeline.shutil, "which", return_value="/usr/bin/git"),
+                patch.object(cloud_pipeline.subprocess, "run",
+                             return_value=MagicMock(stdout=str(ROOT))),
+                patch.object(cloud_pipeline.subprocess, "Popen", return_value=process) as popen,
+                patch.object(cloud_pipeline, "_gcloud", return_value="/usr/bin/gcloud"),
+                patch.object(cloud_pipeline, "_shared_cloud_preflight", return_value="verified"),
+                patch.object(cloud_pipeline, "_shared_vm_readiness", return_value="ready"),
+                patch.object(cloud_pipeline, "_github_alias", return_value="alice"),
+            ):
+                self.assertEqual(cloud_pipeline.main(), 0)
+        remote_command = popen.call_args.args[0]
+        self.assertEqual(remote_command[remote_command.index("--survey-overrides-b64") + 1], encoded)
+        self.assertIn("--no-pointcloud", remote_command)
+        self.assertIn("--fetch", remote_command)
+        self.assertEqual(remote_command[remote_command.index("--candidate-selection-id") + 1],
+                         "selection-123")
+
+    def test_shared_build_rejects_bad_source_handoff_before_cloud_access(self) -> None:
+        invalid = [
+            ("--survey-overrides-b64", "not-base64"),
+            ("--survey-overrides-b64", base64.b64encode(b'{"other": {}}').decode()),
+            ("--survey-overrides-b64", base64.b64encode(b'{"pilot": null}').decode()),
+        ]
+        for option, value in invalid:
+            with (
+                self.subTest(value=value),
+                patch.object(sys, "argv", ["pipeline.py", "pilot", "--mode", "cloud", option, value]),
+                patch.dict(os.environ, {"SOLAR_CLOUD_PROFILE": ""}),
+                patch.object(cloud_pipeline, "_gcloud") as gcloud,
+                patch.object(sys, "stderr", io.StringIO()),
+            ):
+                with self.assertRaises(SystemExit) as result:
+                    cloud_pipeline.main()
+                self.assertEqual(result.exception.code, 2)
+                gcloud.assert_not_called()
+
+    def test_source_handoff_options_are_rejected_outside_shared_build(self) -> None:
+        for args in (["pilot", "--no-pointcloud"],
+                     ["pilot", "--mode", "cloud", "--cloud", "preflight", "--no-pointcloud"],
+                     ["pilot", "--mode", "cloud", "--profile", "test", "--no-pointcloud"]):
+            with (
+                self.subTest(args=args),
+                patch.object(sys, "argv", ["pipeline.py", *args]),
+                patch.dict(os.environ, {"SOLAR_CLOUD_PROFILE": ""}),
+                patch.object(sys, "stderr", io.StringIO()),
+            ):
+                with self.assertRaises(SystemExit) as result:
+                    cloud_pipeline.main()
+                self.assertEqual(result.exception.code, 2)
 
     def test_shared_cloud_config_has_expected_project_vm_and_calculated_cost(self) -> None:
         values = cloud_pipeline._load_shared_cloud_config()

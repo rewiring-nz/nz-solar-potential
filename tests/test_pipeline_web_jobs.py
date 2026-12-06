@@ -3,6 +3,7 @@
 Run: .venv/bin/python tests/test_pipeline_web_jobs.py
 """
 
+import base64
 import json
 import os
 import sys
@@ -555,6 +556,25 @@ def test_developer_selection_runs_once_and_records_candidate_preview():
                 os.environ["FAKE_CANDIDATE_ID"] = old
 
 
+def test_developer_job_passes_pinned_sources_to_launcher():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _cloud_manager(Path(tmp))
+        (Path(tmp) / "cloud.py").write_text(
+            'import json, sys\nprint("ARGS=" + json.dumps(sys.argv[1:]), flush=True)\n')
+        estimate = _cloud_estimate("developer", "a", "b")
+        pins = {"a": {"dsm_layer": 123, "pointcloud_bulk_url": None},
+                "b": {"dsm_layer": 456, "pointcloud_bulk_url": None}}
+        for row in estimate["regions"]:
+            row["source_layers"] = pins[row["region"]]
+        job = m.start(estimate)
+        assert _wait(m, job)["status"] == "succeeded"
+        line = next(line for line in m.log(job)["text"].splitlines() if line.startswith("ARGS="))
+        args = json.loads(line.removeprefix("ARGS="))
+        encoded = args[args.index("--survey-overrides-b64") + 1]
+        assert json.loads(base64.b64decode(encoded)) == pins
+        assert "--no-pointcloud" in args
+
+
 def test_queued_job_can_be_removed_and_cloud_needs_a_builder():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _cloud_manager(Path(tmp))
@@ -702,6 +722,7 @@ if __name__ == "__main__":
                  test_health_lock_check_recovers_dead_region_owner_but_keeps_live_owner,
                  test_cloud_lane_runs_beside_local_and_records_outputs,
                  test_developer_selection_runs_once_and_records_candidate_preview,
+                 test_developer_job_passes_pinned_sources_to_launcher,
                  test_queued_job_can_be_removed_and_cloud_needs_a_builder,
                  test_progress_weights_finished_steps,
                  test_progress_does_not_count_abandoned_steps_or_finish_before_combine,

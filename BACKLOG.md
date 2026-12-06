@@ -1,5 +1,9 @@
 # Backlog
 
+The Developer build launcher now accepts and forwards the web estimate's
+survey pins and point-cloud choice to the shared VM command. Offline tests
+cover the handoff; a real cloud build has not yet been rerun.
+
 The wide 8 m DEM cache accepted Papanui inside the outer rectangle of a VRT
 with no Christchurch source tiles. Acquisition now checks required cached
 tiles, preserves previous VRT coverage, and rejects missing ground at regional

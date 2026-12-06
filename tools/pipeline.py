@@ -1348,6 +1348,10 @@ def _run_shared_cloud_build(
         command.append("--interactive")
     if config.get("candidate_selection_id"):
         command.extend(["--candidate-selection-id", config["candidate_selection_id"]])
+    if config.get("survey_overrides_b64") is not None:
+        command.extend(["--survey-overrides-b64", config["survey_overrides_b64"]])
+    if config.get("no_pointcloud"):
+        command.append("--no-pointcloud")
     from src import region_ids
     if any(region_ids.is_locality_id(r) for r in region.split()):
         # A locality's inputs are fetched on the VM (src/fetch_regions.py,
@@ -1861,6 +1865,10 @@ def _argument_parser(default_area: str) -> argparse.ArgumentParser:
                         help="do not start a preview server at the end (tools/pipeline_web.py serves the map)")
     parser.add_argument("--candidate-selection-id",
                         help="selected-set candidate ID passed through a shared developer build")
+    parser.add_argument("--survey-overrides-b64",
+                        help="base64-encoded region-to-source selections for a shared cloud build")
+    parser.add_argument("--no-pointcloud", action="store_true",
+                        help="disable point-cloud acquisition in a shared cloud build")
     parser.add_argument("--regional-only", action="store_true",
                         help="emit only this region; a batch coordinator owns combine, terrain and validation")
     parser.add_argument("--no-imagery", dest="include_imagery", action="store_false",
@@ -1900,6 +1908,22 @@ def main() -> int:
         args.profile or os.environ.get("SOLAR_CLOUD_PROFILE")
         if args.mode == "cloud" else args.profile
     )
+    if args.survey_overrides_b64 is not None or args.no_pointcloud:
+        action = args.cloud or ("build" if not selected_profile_name else "run")
+        if args.mode != "cloud" or selected_profile_name or action != "build":
+            parser.error("--survey-overrides-b64 and --no-pointcloud require a shared cloud build")
+        if args.survey_overrides_b64 is not None:
+            from src.surveys import environment_overrides
+            try:
+                overrides = environment_overrides(
+                    {"SOLAR_SURVEY_OVERRIDES_B64": args.survey_overrides_b64})
+            except LookupError as exc:
+                parser.error(str(exc))
+            regions = set((args.region or config.CLOUD_SHARED_BUILD["regions"]).split())
+            if not overrides or not set(overrides).issubset(regions) or not all(
+                isinstance(value, dict) for value in overrides.values()
+            ):
+                parser.error("survey overrides must map selected regions to source objects")
     try:
         if args.mode == "cloud" and args.region:
             # A shared cloud build takes several space-separated regions in one VM session.
@@ -1970,6 +1994,8 @@ def main() -> int:
                     values = dict(values)
                     values["regions"] = regions
                     values["candidate_selection_id"] = args.candidate_selection_id
+                    values["survey_overrides_b64"] = args.survey_overrides_b64
+                    values["no_pointcloud"] = args.no_pointcloud
                     if action == "build":
                         values["preview_user"] = _github_alias()
                     description = (

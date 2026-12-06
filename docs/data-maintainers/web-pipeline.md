@@ -15,6 +15,10 @@ applies:
 
 The panel never publishes past a failed gate: `--reviewed` is left to the
 command line, after someone has rendered and judged the gate's list.
+The local panel coordinates cloud jobs and passes estimated survey selections
+and point-cloud availability to the shared VM; the regional build runs there.
+Restart the panel after updating its local launcher. The VM pulls the configured
+Git ref, so code needed on the VM must also be pushed before the build.
 
 The current council/town/locality selection in this page is the input to the
 workflow. There is no separate candidate area picker: tick localities in the

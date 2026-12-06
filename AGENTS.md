@@ -95,6 +95,8 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   an NZD cost, not a spending cap), typed `yes`, queued builds in a local lane
   and a cloud lane (shared VM), live log, cancel. Developer runs
   `tools/pipeline.py --mode cloud --cloud build` (preview under `devel/<alias>/`);
+  the local launcher forwards the estimated survey pins and point-cloud choice
+  to the shared VM build.
   Published runs `tools/remote_build.sh --publish`, which publishes only when the
   deploy gate passes; the panel never passes `--reviewed`. Published is blocked
   unless the checkout is on a clean, pushed `main`. Loopback with a per-launch
