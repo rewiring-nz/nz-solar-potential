@@ -46,6 +46,11 @@ id overrides it.
 Keep the launcher connected until publication: the detached build alone
 does not make the whole workflow survive a disconnect.
 
+**Temporary workaround:** normal starts in `tools/vm_start.sh` bypass the
+Monitoring uptime lookup and monthly budget cap with a warning. Per-build cost
+approval and idle shutdown remain; `--status` and fleet checks still use
+Monitoring. Remove the marked workaround block once Monitoring access works.
+
 The cloud quickstart builds complete configured regions. Partial-area grid
 selection is available only in the local web-pipeline panel and uses the
 LINZ locality boundary; it needs no additional API key or dataset.

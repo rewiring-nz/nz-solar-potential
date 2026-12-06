@@ -1,5 +1,10 @@
 # Backlog
 
+Normal build VM starts temporarily bypass the Monitoring uptime lookup and
+monthly budget cap, with an explicit warning. Status and fleet checks remain
+unchanged. Remove the marked block in tools/vm_start.sh after Monitoring access
+is restored; no cloud action was run to validate this workaround.
+
 The Developer build launcher now accepts and forwards the web estimate's
 survey pins and point-cloud choice to the shared VM command. Offline tests
 cover the handoff; a real cloud build has not yet been rerun.

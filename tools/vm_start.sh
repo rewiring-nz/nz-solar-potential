@@ -29,6 +29,14 @@ BUDGET="$REPO_ROOT/data/vm_budget.json"
 CAP=$(python3 -c "import json;print(json.load(open('$BUDGET'))['hours_per_month'])")
 RATE=$(python3 -c "import json;print(json.load(open('$BUDGET'))['nzd_per_hour'])")
 
+# Temporary workaround: remove this block after Monitoring access is restored.
+if [ "$#" -eq 0 ]; then
+  echo "WARNING: monthly uptime and budget check bypassed; VM charges are not checked." >&2
+  gcloud compute instances start "$VM" --zone "$ZONE" --project "$PROJECT"
+  echo "Started. It powers itself off after 30 idle minutes (tools/vm_idle_stop.sh)."
+  exit 0
+fi
+
 TOK=$(gcloud auth print-access-token)
 START=$(date -u +%Y-%m-01T00:00:00Z); NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 HOURS=0

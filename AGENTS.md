@@ -313,6 +313,9 @@ figure for the same thing. Code enforces this:
   (1) `tools/vm_start.sh` is the only way to start a build VM. It sums the
   month's uptime of every build VM from Cloud Monitoring and refuses once it
   reaches `data/vm_budget.json` `hours_per_month`; only the owner raises it.
+  Temporary workaround in `tools/vm_start.sh`: no-argument starts bypass the
+  uptime lookup and monthly cap with a warning; status and fleet checks retain
+  the lookup. Remove the marked block after Monitoring access is restored.
   `tools/remote_build.sh` starts through it, and a Claude Code PreToolUse
   hook (`.claude/hooks/block_vm_start.py` in the parent folder) blocks a bare
   `gcloud compute instances start|resume|create`.
