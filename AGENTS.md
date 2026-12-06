@@ -767,6 +767,14 @@ figure for the same thing. Code enforces this:
   (`Buildings3D.setDrape`) drapes the LINZ aerial photo over the 3D roofs,
   for checking the drawn shape against the photo; the panels stay on unless
   the page's overlay is switched off.
+  How 3D panels are drawn: `?SOLAR_PANEL_LOOK=real|flat`, `SITE.panelLook`
+  or `Buildings3D.setPanelLook` (`PANEL_LOOK` in `buildings3d.js`, default
+  `real`). `real` draws cells, frame, busbars and glass in the fragment
+  shader from a per-vertex panel frame (no textures or extra geometry),
+  fading detail under about 3 px; cells are near-black blue (`C.panelReal`)
+  or the panel's economics band. `flat` keeps one navy colour per panel, as
+  on the 2D map. Measured on a Mac at zoom 18.6: both looks hold
+  the 60 fps cap (median 16.7 ms a frame).
 - Two prepare steps in `src/build_plan.py` (every engine), both on by default
   (`=0` turns either off). `SOLAR_OUTLINE_FIT`: `src/outline_fit.py` slides an outline that is
   clearly offset from the roof the LiDAR sees onto it (writes
@@ -1023,6 +1031,18 @@ figure for the same thing. Code enforces this:
   makes MapLibre re-parse every loaded tile (measured: 350-600 ms a step on
   4 tiles; feature state about 2 ms, no reload). It relies on `fill_rank`
   never falling as `fill_order` rises within a roof (checked on 539 roofs).
+- 2D panels match the 3D look (`rooftop-solar.html`, PANEL GRID): a
+  near-black blue fill (`PANEL_BASE_COLOUR`, the 3D `C.panelReal`) at 0.9
+  opacity, a frame line that turns from muted blue-grey at z17 to silver
+  at z19.5 and reaches its real 35 mm width close up, and each panel's cell
+  lines computed in the browser from the panels in view in the loaded layout
+  tiles (`buildPanelGrid`, geojson source `panel-grid`, layers
+  `panels-cells` and `panels-split` from z19.5 and `panels-rows` from z21).
+  The lines carry their panel's properties and share its `cut` state, so the
+  density slider, economics filters, building-type filters and the editor's
+  exclusion treat them as the panel. Measured at z20 in Wānaka: 152 of 152
+  panels on screen gridded, 44 of 44 at 20% density, a 16 ms rebuild on
+  `moveend`.
 - The selection spotlight (the dimming around a selected building) fades
   out while every selected building is off screen and returns when one is
   back in view (`focusBox` in `rooftop-solar.html`).
