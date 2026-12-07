@@ -275,7 +275,7 @@ def execute(task: dict[str, Any], attempt: str, log_path: Path, client: QueueCli
             if os.name != "posix" or not task["options"].get("no_preview_server", False):
                 raise QueueError("Raster admission requires POSIX and --no-preview-server.")
             from src.raster_job_bounds import (
-                job_resources, processing_for_snapshot, validate_job_bounds,
+                job_cleanup_policy, job_resources, processing_for_snapshot, validate_job_bounds,
             )
             from src.raster_job_admission import admission_binding
             from src.raster_cache import RasterCacheError
@@ -283,7 +283,7 @@ def execute(task: dict[str, Any], attempt: str, log_path: Path, client: QueueCli
                 RasterPlanError, optional_approved_raster_plan, plan_for_regions,
             )
             from src.raster_reservations import (
-                DiskReservationError, DiskReservations,
+                DiskReservationError, DiskReservations, reserve_with_queue_cleanup,
             )
 
             environment = task.get("source_environment", {})
@@ -317,17 +317,35 @@ def execute(task: dict[str, Any], attempt: str, log_path: Path, client: QueueCli
                           flush=True)
             registry = cache.directory / "reservations"
             reservations = DiskReservations(registry)
-            admission = reservations.reserve(
-                lambda: cache.inspect_plan(plan), requirements,
-                consumers_stopped=lambda: not launch_attempted or (
+
+            def consumers_stopped() -> bool:
+                return not launch_attempted or (
                     process is not None and process.poll() is not None
-                    and process_group_stopped(process.pid)),
-                binding=admission_binding(bounds), exclusive=False)
+                    and process_group_stopped(process.pid))
+
+            if bounds.get("cleanup") is not None:
+                # Reclaim expired partials and unleased cached assets before
+                # refusing a job the emptied cache could hold; queued approved
+                # plans are retention preferences, active leases stay protected.
+                cleanup = job_cleanup_policy(bounds)
+                admission = reserve_with_queue_cleanup(
+                    reservations, cache, plan, requirements,
+                    upcoming_raster_plans(client, cache.directory, cleanup.lookahead - 1),
+                    cleanup, consumers_stopped=consumers_stopped,
+                    binding=admission_binding(bounds))
+            else:
+                # Tasks frozen before cleanup policies existed admit or fail.
+                admission = reservations.reserve(
+                    lambda: cache.inspect_plan(plan), requirements,
+                    consumers_stopped=consumers_stopped,
+                    binding=admission_binding(bounds), exclusive=False)
             try:
                 forecast = admission.__enter__()
             except (DiskReservationError, RasterCacheError) as exc:
                 admission = None
                 raise QueueError(f"Raster disk admission failed: {exc}") from exc
+            if isinstance(forecast.get("cleanup"), dict):
+                report_raster_cleanup(forecast["cleanup"])
             owner["reservation_id"] = forecast["reservation_id"]
             owner["reservation_registry"] = str(registry.resolve())
             atomic_json(ownership / "owner.json", owner)

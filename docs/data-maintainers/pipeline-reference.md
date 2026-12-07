@@ -132,9 +132,11 @@ is re-downloaded on each lease rather than treated as fresh solely because its
 URL and size match; inspection reports an intact entry as `unversioned`, not
 corrupt. Its separate experimental queue cleanup ranks a bounded set of
 caller-supplied plans by exact asset membership and distance to their individual
-footprints; plans are preferences, not leases. An admitted local queue task
-does not run this cleanup: insufficient capacity blocks admission without deleting
-cached assets or partials. `src/raster_disk_plan.py` can forecast a conservative sum
+footprints; plans are preferences, not leases. Local queue admission runs this
+cleanup when the task froze a cleanup policy at submission: expired partials and
+unleased cached assets are reclaimed before a job the emptied cache could hold
+is refused, and the reclaimed bytes are reported in the queue log. Tasks frozen
+before cleanup policies existed still fail admission without deleting anything. `src/raster_disk_plan.py` can forecast a conservative sum
 of transfers, exports, mosaics, scratch and output allocations by filesystem,
 using caller-supplied size bounds and cache inspection. It includes a free-space
 reserve and a conservative cache-budget check. Callers may also supply named
@@ -367,7 +369,10 @@ errors can change the outcome. Unmanaged files and interrupted replacements
 are excluded from the reclaimable figure; partial downloads and metadata are
 not counted in the asset budget. These figures are not physical-block usage.
 Alternatively, `--cache-policy PATH` reads a version 1 JSON object and reports
-effective values and their sources in `cache_policy`. For example:
+effective values and their sources in `cache_policy`. The local web panel and
+preview server read `SOLAR_RASTER_CACHE_POLICY`, else an existing
+`data/raster-cache-policy.json`, before falling back to derived display
+defaults. For example:
 
 ```json
 {"version": 1, "directory": "raster_cache", "max_bytes": 10737418240}

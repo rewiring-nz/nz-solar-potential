@@ -452,7 +452,9 @@ To use operator-supplied bounds instead of the automatic estimate for one local 
    job fails.
 
 Optionally set `SOLAR_RASTER_CACHE_POLICY` to the path of an experimental
-cache-policy JSON file before starting the panel (see
+cache-policy JSON file before starting the panel, or write the policy to
+`data/raster-cache-policy.json`, which the panel and preview server read by
+default when it exists (see
 [pipeline reference](pipeline-reference.md)). Local estimates then show a
 point-in-time cache inventory: logical bytes leased, currently eligible for
 cleanup, or unmanaged/awaiting recovery. This inventory is not a reservation.
@@ -808,7 +810,8 @@ requested LiDAR tiles are not shown as cached. Layer data is loaded on demand
 when enabled.
 The experimental native raster cache defaults to `data/raster_cache`. If
 `SOLAR_RASTER_CACHE_POLICY` is set, its resolved cache directory takes
-precedence; otherwise `SOLAR_RASTER_CACHE_DIR` overrides the display default.
+precedence; otherwise an existing `data/raster-cache-policy.json` is read, then
+`SOLAR_RASTER_CACHE_DIR` overrides the display default.
 Both the local panel and preview server use this precedence. The panel's local
 national DSM builds use the same location; the preview server only displays it. The
 **Native raster cache tiles** layer is on by default and separate from regional DSM, imagery and

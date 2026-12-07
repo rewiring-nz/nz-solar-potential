@@ -663,10 +663,57 @@ class LocalQueueTests(unittest.TestCase):
                 patch("src.raster_cache.RasterCache.cleanup_partials") as partials:
             with self.assertRaisesRegex(QueueError, "admission failed"):
                 execute(task, "attempt", self.directory / "full.log", self.idle_client(), "worker")
+            # Cleanup is attempted, but emptying the cache cannot fit 2**62 bytes.
+            partials.assert_called_once()
             cleanup.assert_not_called()
-            partials.assert_not_called()
         self.assertFalse((workspace / "started").exists())
         self.assertFalse((workspace / "data/pipeline-region-locks/pilot").exists())
+
+    @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
+    def test_queue_admission_reclaims_unleased_cache_for_frozen_cleanup_policy(self):
+        import base64
+        import hashlib
+
+        from src.raster_cache import CachePolicy, RasterCache, _key
+        from src.raster_reservations import DiskReservations
+        from src.s3_rasters import _LERC_PROBE
+
+        payload = base64.b64decode(_LERC_PROBE)
+        size = len(payload)
+        workspace = self.fixture("admission-reclaim")
+        # The whole requirement only fits once the unleased asset is reclaimed.
+        task, _, _ = self.admission_task(workspace, mosaic_bytes=size - 8)
+        source = self.directory / "reclaim-source.tif"
+        source.write_bytes(payload)
+        asset = {
+            "collection_url": "https://example.test/collection.json",
+            "collection_id": "survey", "item_id": "stale", "asset_key": "data",
+            "url": source.as_uri(), "size_bytes": size,
+            "checksum": "1220" + hashlib.sha256(payload).hexdigest(),
+            "revision": "1", "bbox_wgs84": [0, 0, 1, 1],
+        }
+        cache_dir = Path(task["raster_admission"]["cache"]["directory"])
+        cache = RasterCache(cache_dir, CachePolicy(1000000, 0, 10000))
+        with cache.lease(asset) as cached:
+            pass
+        self.assertTrue(cached.exists())
+        real = DiskReservations
+
+        def constrained(registry):
+            # Free space grows as cleanup empties the cache directory.
+            return real(registry, probe=lambda _: (1, size - cache._usage()))
+
+        output = io.StringIO()
+        with patch("src.raster_reservations.DiskReservations", constrained), \
+                contextlib.redirect_stdout(output):
+            self.assertEqual(execute(task, "attempt", self.directory / "reclaim.log",
+                                     self.idle_client(), "worker"), 0)
+        self.assertFalse(cached.exists())
+        self.assertNotIn(f"{_key(asset)}.tif",
+                         [path.name for path in (cache_dir / "assets").glob("*.tif")])
+        self.assertIn("Raster assets cleanup", output.getvalue())
+        self.assertTrue((workspace / "started").exists())
+        self.assertEqual(list((cache_dir / "reservations").glob("*.json")), [])
 
     @unittest.skipUnless(os.name == "posix", "POSIX reservations required")
     def test_changed_approval_fails_before_queue_launch_and_admission(self):

@@ -52,7 +52,8 @@ When national DSM STAC items omit `file:size`, local web estimates obtain
 selected tile sizes by HTTP `HEAD`; missing or invalid lengths block estimation.
 Due metadata rechecks repeat the size lookup (`src/raster_freshness.py`).
 The local dataset catalogue shows native cache tile header rectangles by default from
-the configured cache policy, then `SOLAR_RASTER_CACHE_DIR`, or by default
+the configured cache policy (`SOLAR_RASTER_CACHE_POLICY`, else an existing
+`data/raster-cache-policy.json`), then `SOLAR_RASTER_CACHE_DIR`, or by default
 `data/raster_cache`. Its header-only display does not verify freshness or
 integrity (`src/map_layer_catalog.py`). At zoom 9 or closer, the local panel
 automatically inspects national DSM tiles in the map viewport, in batches of
@@ -740,8 +741,11 @@ figure for the same thing. Code enforces this:
   Its opt-in cleanup admission rechecks capacity after reclaiming expired
   partials and unleased entries using bounded caller-supplied queue preferences;
   it does not reclaim assets for a shortfall on another filesystem. The
-  experimental local queue instead admits without automatic cleanup and fails
-  when capacity is insufficient (`tools/pipeline_queue.py`).
+  experimental local queue runs this cleanup admission when the task froze a
+  cleanup policy at submission, reporting reclaimed bytes in the queue log, and
+  still fails when the emptied cache could not fit the job; tasks frozen without
+  a cleanup policy admit or fail without deleting anything
+  (`tools/pipeline_queue.py`).
 - `src/raster_job_supervisor.py` experimentally holds an admission while a POSIX
  process group runs, signals it to stop on interruption, and leaves an orphan
  record if its consumers may survive.

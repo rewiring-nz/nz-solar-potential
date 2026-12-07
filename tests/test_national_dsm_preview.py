@@ -21,6 +21,13 @@ class NationalDsmPreviewTests(unittest.TestCase):
             self.assertEqual(display_cache_config(data)[0].directory, data / "raster_cache")
             os.environ["SOLAR_RASTER_CACHE_DIR"] = str(Path(tmp).resolve() / "display")
             self.assertEqual(display_cache_config(data)[0].directory, Path(tmp).resolve() / "display")
+            data.mkdir()
+            default_policy = data / "raster-cache-policy.json"
+            default_policy.write_text(json.dumps({"version": 1, "max_bytes": 161061273600}))
+            config, sources = display_cache_config(data)
+            self.assertEqual(config.directory, data / "raster_cache")
+            self.assertEqual(config.max_bytes, 161061273600)
+            self.assertEqual(sources["max_bytes"], f"file:{default_policy}")
             policy = Path(tmp).resolve() / "policy.json"
             policy.write_text(json.dumps({"version": 1, "directory": "actual"}))
             os.environ["SOLAR_RASTER_CACHE_POLICY"] = str(policy)

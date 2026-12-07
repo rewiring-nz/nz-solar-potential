@@ -112,14 +112,22 @@ def load_cache_config(path: Path) -> tuple[RasterCacheConfig, dict[str, str]]:
 
 
 def display_cache_config(data: Path) -> tuple[RasterCacheConfig, dict[str, str]]:
-    """Use the configured cache policy, or the local display-only default."""
+    """Use the configured cache policy file, or the local display-only default.
+
+    Precedence: SOLAR_RASTER_CACHE_POLICY, then <data>/raster-cache-policy.json
+    when it exists (the path web jobs record as their default policy), then
+    SOLAR_RASTER_CACHE_DIR over derived defaults.
+    """
     import os
 
     policy = os.environ.get("SOLAR_RASTER_CACHE_POLICY")
     if policy:
         return load_cache_config(Path(policy))
+    default_policy = Path(data).resolve() / "raster-cache-policy.json"
+    if default_policy.is_file():
+        return load_cache_config(default_policy)
     directory = os.environ.get("SOLAR_RASTER_CACHE_DIR")
     raw: dict = {"version": 1}
     if directory:
         raw["directory"] = str(Path(directory).expanduser().resolve())
-    return _cache_config(raw, Path(data).resolve() / "raster-cache-policy.json")
+    return _cache_config(raw, default_policy)
