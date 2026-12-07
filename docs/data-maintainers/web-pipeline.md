@@ -13,11 +13,11 @@ applies:
 | **Developer** | The selected locality set in one immutable developer candidate | `tools/pipeline.py "<regions>" --mode cloud --cloud build` on the shared build VM, assembling and publishing only that selection under your `devel/<alias>/` preview, as the [cloud quickstart](quickstart-cloud.md) does | Google Cloud, shown before you start |
 | **Published** | Built areas in the live map data version | `tools/remote_build.sh --regions "<regions>" --publish` on the shared build VM; it publishes only if the [deploy gate](../../tools/predeploy_check.py) passes | Google Cloud, shown before you start |
 
-**Staging** is a separate workspace for browsing committed submissions in the
-private cloud staging bucket. It is not a build target. The current candidate
-workflow imports selected submissions and assembles a local preview using
-matching outputs in this checkout; shared-VM assembly and production promotion
-are not available from the panel.
+**Staging** uses the locality tree and map to browse committed submissions in
+the private cloud staging bucket. It is not a build target. Review the cloud
+inventory request to load staged-area status; expand a locality to choose a
+submission version. Shared-VM assembly and production promotion are not yet
+available from the panel.
 
 The panel never publishes past a failed gate: `--reviewed` is left to the
 command line, after someone has rendered and judged the gate's list.
@@ -696,12 +696,15 @@ Existing submissions without the original manifest embedded cannot be imported;
 make a fresh staging copy and submit it. Import supports schema-two staged
 copies.
 
-**Staging** lists committed submission manifests after the operator confirms
-the cloud inventory request; listing and retrieval can incur charges. Manifest
+**Staging** shows committed submissions in the locality tree and colours their
+localities on the map after the operator confirms the cloud inventory request;
+listing and retrieval can incur charges. Expand a locality to select a version
+(the latest staged version is selected initially). Areas outside the national
+catalogue appear under Other; their map boundaries may be unavailable. Manifest
 identity and metadata are checked, but artifact payloads are not verified until
-candidate assembly imports them. Rows show region summary metadata and can
-locate a submission's centroid on the map. Listing errors are shown and an
-unavailable listing is not treated as an empty bucket.
+import. Listing errors are shown; when the inventory is incomplete, absence is
+unknown rather than not staged. A failed refresh retains the last results with
+a stale warning.
 
 **Config → Mixed-source local candidate** can also import a pinned submission
 after a separate Import confirmation. It can capture completed Local areas
@@ -718,15 +721,16 @@ production region list and shows every unverified replacement. Type `Replace`
 to assemble the candidate on this machine, open its pinned preview, and run or
 recheck the production gate. It disables 3D and does not publish.
 
-In the Staging workspace, select remote submissions and choose **Review local
-candidate plan**. Selected submissions replace their matching live regions;
+Under **Config → Experimental local preview from cloud submissions**, select
+remote submissions and choose **Review local candidate plan**. Selected submissions replace their matching live regions;
 untouched regions are carried forward only when emitted outputs in this
 checkout match the published summary exactly. The plan shows a conservative
 transfer estimate for downloading the selected submissions; it is not a
 spending cap, and retrieval requests, taxes or price changes may add cost. Type
 `Import and Replace` to approve the download and listed replacements, then
 assemble and gate the local preview candidate. It is not a cloud-hosted
-candidate and cannot be promoted through the panel.
+candidate and cannot be promoted through the panel. Selecting a version in the
+Staging locality tree does not yet create a candidate or publish.
 
 To prepare a candidate covering the current production region list from
 already-imported staging copies, run `tools/cloud_release.py assemble

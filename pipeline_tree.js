@@ -5,15 +5,15 @@
   "use strict";
 
   // Lifecycle order for map colours and the status sort; failed stands apart.
-  const STATES = ["none", "queued", "running", "built", "published", "failed"];
+  const STATES = ["none", "queued", "running", "built", "staged", "published", "failed"];
   const STATE_LABELS = {
     none: "Not built", queued: "Queued", running: "Running", built: "Built",
-    published: "Live", failed: "Failed",
+    staged: "Staged", published: "Live", failed: "Failed",
   };
   // Okabe-Ito based, colour-blind safe.
   const STATE_COLOURS = {
     none: "#c9ced4", queued: "#e6c229", running: "#56b4e9", built: "#009e73",
-    published: "#5b3f99", failed: "#d55e00",
+    staged: "#0072b2", published: "#5b3f99", failed: "#d55e00",
   };
   const ACTIVE = new Set(["queued", "running"]);
   const UNSUCCESSFUL = new Set(["failed", "cancelled", "interrupted"]);
@@ -24,6 +24,23 @@
   // the panel have no job and ran locally.
   function forTarget(history, target) {
     return (history || []).filter((h) => (h.target || "local") === target);
+  }
+
+  function stagingRegions(submissions, selectedVersions = new Map()) {
+    const regions = new Map();
+    for (const submission of submissions || []) {
+      if (!regions.has(submission.region_id)) regions.set(submission.region_id, { versions: [] });
+      regions.get(submission.region_id).versions.push(submission);
+    }
+    for (const [region, entry] of regions) {
+      entry.versions.sort((a, b) =>
+        String(b.staged_at || "").localeCompare(String(a.staged_at || "")) ||
+        String(a.staging_id).localeCompare(String(b.staging_id)));
+      const selected = selectedVersions.get(region);
+      entry.selected_id = entry.versions.some((version) => version.staging_id === selected)
+        ? selected : entry.versions[0].staging_id;
+    }
+    return regions;
   }
 
   // One row's view for a target. Local reads the status join; developer and
@@ -41,6 +58,17 @@
       };
     }
     remote = remote || {};
+    if (target === "staging") {
+      const versions = remote.versions || [];
+      const chosen = versions.find((version) => version.staging_id === remote.selected_id) || versions[0];
+      return {
+        latest: null, history: [], built: false, staged: versions.length > 0,
+        built_at: chosen && chosen.summary && chosen.summary.built_at,
+        n: chosen && chosen.summary && chosen.summary.n, kwp: null,
+        stale: false, options: null, live: null, preview_url: null, versions,
+        selected_id: chosen && chosen.staging_id,
+      };
+    }
     return {
       latest, history, built: remote.state === "built", built_at: remote.built_at || null,
       stale: false, options: null, staged: null,
@@ -53,6 +81,7 @@
     const latest = view.latest;
     if (latest && ACTIVE.has(latest.status)) return latest.status;
     if (latest && UNSUCCESSFUL.has(latest.status) && latest.status !== "cancelled") return "failed";
+    if (view.staged) return "staged";
     if (view.live) return "published";
     if (view.built) return "built";
     if (latest && latest.status === "cancelled") return "none";
@@ -192,7 +221,7 @@
   const api = {
     STATES, STATE_LABELS, STATE_COLOURS, FILTERS, SORTS, OTHER_ID, GRID_BUILDINGS_PER_CELL,
     autoGridSize, breadcrumb, buildTree, checkState, forTarget, leavesOf, lifecycle,
-    matchesQuery, passesFilters, roughSeconds, rowView,
+    matchesQuery, passesFilters, roughSeconds, rowView, stagingRegions,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipelineTree = api;

@@ -19,6 +19,7 @@
     local: { label: "Local", start: "Build" },
     developer: { label: "Developer", start: "Build on VM" },
     published: { label: "Published", start: "Build, gate and publish" },
+    staging: { label: "Staging", start: "Push to production" },
   };
 
   let storageError = false;
@@ -67,6 +68,9 @@
   let status = { regions: {}, grids: {}, calibration: null };
   let statusSignature = "";
   const remote = new Map();     // region id -> developer/published area record
+  const stagingVersions = new Map();
+  let stagingInventoryLoaded = false;
+  let stagingInventoryIncomplete = false;
   let remoteMeta = "";
   let tree = T.buildTree([], [], {});
   const byLinz = new Map();     // LINZ locality id -> locality leaf
@@ -119,14 +123,13 @@
 
   function showView() {
     const config = location.hash === "#config";
-    const staging = location.hash === "#staging";
+    if (location.hash === "#staging" && target !== "staging") setTarget("staging");
     document.body.classList.toggle("config", config);
-    document.body.classList.toggle("staging", staging);
     document.querySelectorAll("#targets button").forEach((button) => {
-      button.classList.toggle("active", button.dataset.target === (staging ? "staging" : target));
+      button.classList.toggle("active", button.dataset.target === target);
     });
     if (config) { loadCatalogInfo(); loadStagingTasks(); }
-    else if (!staging) setTimeout(() => map.resize(), 0);
+    else setTimeout(() => map.resize(), 0);
   }
 
   let artifactBusy = false;
@@ -368,6 +371,7 @@
                       "production-plan", "production-gate", "production-verify",
                       "staging-catalog", "staging-plan", "staging-gate", "staging-verify"])
       $(id).disabled = !writable || mixedBusy;
+    $("staging-tree-catalog").disabled = !writable || mixedBusy;
     const selectedRemote = $("staging-submissions").querySelectorAll("input:checked").length;
     $("staging-plan").disabled = !writable || mixedBusy || !selectedRemote;
   }
@@ -404,6 +408,27 @@
   }
   function renderStagingSubmissions(catalog) {
     stagingSubmissions = catalog.submissions || [];
+    stagingInventoryLoaded = true;
+    const groups = T.stagingRegions(stagingSubmissions, stagingVersions);
+    const changedSelection = [];
+    for (const region of target === "staging" ? selected : []) {
+      const previous = stagingVersions.get(region);
+      if (previous && (!groups.has(region) || groups.get(region).selected_id !== previous)) {
+        selected.delete(region);
+        changedSelection.push(region);
+      }
+    }
+    stagingVersions.clear();
+    for (const [region, entry] of groups) stagingVersions.set(region, entry.selected_id);
+    const errors = catalog.errors || [];
+    stagingInventoryIncomplete = errors.length > 0;
+    $("staging-tree-status").textContent =
+      `${fmtInt(stagingSubmissions.length)} committed submissions across ${fmtInt(groups.size)} areas. ` +
+      `Manifest metadata checked; payloads are not verified. ${changedSelection.length
+        ? `Selection cleared because a chosen version disappeared: ${changedSelection.join(", ")}. ` : ""}${errors.length
+        ? `${errors.length} submission(s) could not be read: ${errors.map((item) => `${item.staging_id}: ${item.error}`).join("; ")}`
+        : ""}`;
+    if (target === "staging") rebuildTree();
     $("staging-catalog-status").textContent =
       `${fmtInt(stagingSubmissions.length)} committed submission(s) · ${catalog.verification}`;
     $("staging-submissions").innerHTML =
@@ -479,6 +504,7 @@
     } catch (error) { $("staging-catalog-status").textContent = `Cannot review inventory: ${error.message}`; }
     finally { mixedBusy = false; mixedButtons(); }
   });
+  $("staging-tree-catalog").addEventListener("click", () => $("staging-catalog").click());
   $("mixed-catalog-cancel").addEventListener("click", () => $("mixed-catalog-dialog").close());
   $("mixed-catalog-confirm").addEventListener("click", async () => {
     if (mixedBusy) return;
@@ -505,6 +531,10 @@
     } catch (error) {
       $("mixed-status").textContent = `Cloud inventory unavailable: ${error.message}`;
       $("staging-catalog-status").textContent = `Cloud inventory unavailable: ${error.message}`;
+      stagingInventoryIncomplete = true;
+      $("staging-tree-status").textContent =
+        `Cloud inventory unavailable: ${error.message}. ${stagingInventoryLoaded ? "Showing the last successful inventory; it may be stale." : "Staging status is unknown."}`;
+      if (target === "staging") render();
     }
     finally { mixedBusy = false; $("mixed-catalog-confirm").disabled = false; mixedButtons(); }
   });
@@ -766,14 +796,11 @@
 
   // ---- target toggle ---------------------------------------------------
   document.querySelectorAll("#targets button").forEach((b) => b.addEventListener("click", () => {
-    if (b.dataset.target === "staging") {
-      location.hash = "#staging";
-      return;
-    }
-    if (location.hash === "#staging") location.hash = "";
+    if (location.hash === "#staging" || location.hash === "#config") location.hash = "";
     setTarget(b.dataset.target);
   }));
   function setTarget(name) {
+    const previous = target;
     const changed = name !== target;
     target = name;
     store("pipelineTarget", name);
@@ -781,6 +808,14 @@
     Object.keys(TARGETS).forEach((t) => document.body.classList.toggle("target-" + t, t === name));
     if (changed) {
       if (build) closeBuild();
+      if (previous === "staging" || name === "staging") selected.clear();
+      if (previous === "staging" || name === "staging") {
+        activeFilters.clear();
+        hiddenStates.clear();
+        document.querySelectorAll("#filters .chip").forEach((chip) => {
+          chip.classList.remove("on"); chip.setAttribute("aria-pressed", "false");
+        });
+      }
       remote.clear();
       remoteMeta = "";
       if (name !== "local") {
@@ -795,7 +830,7 @@
   }
 
   async function loadVm(refresh) {
-    if (target === "local" || !writable) { $("vm-info").textContent = ""; return; }
+    if (target === "local" || target === "staging" || !writable) { $("vm-info").textContent = ""; return; }
     try {
       const vm = await api("cloud/status" + (refresh ? "?refresh=1" : ""));
       $("vm-info").innerHTML = `VM ${esc(vm.vm)} <span class="pill ${esc(vm.status)}">${esc(vm.status || "unknown")}</span>
@@ -808,7 +843,7 @@
 
   // Developer and published states come from the VM or live site.
   async function loadRemote(refresh) {
-    if (target === "local" || !writable) return;
+    if (target === "local" || target === "staging" || !writable) return;
     const source = target;
     try {
       const fc = await api("regions?source=" + source + (refresh ? "&refresh=1" : ""));
@@ -875,6 +910,7 @@
       layersTarget = source;
       baseCatalogue = null;
     }
+    if (source === "staging") return;
     try {
       const catalogue = await api("layers?source=" + source);
       if (request !== layerRequest || source !== target) return;
@@ -1041,11 +1077,14 @@
     if (!mapReady || !writable) return;
     try {
       const res = await fetch("/api/catalog/geometry", { headers: { "X-Pipeline-Token": token } });
-      if (!res.ok) return;
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       map.getSource("localities").setData(await res.json());
+      $("staging-map-status").textContent = "";
       mapStates.clear();
       syncMap();
-    } catch (e) { /* the tree still works without boundaries */ }
+    } catch (e) {
+      $("staging-map-status").textContent = `Locality boundaries unavailable: ${e.message}. The tree remains usable.`;
+    }
   }
 
   // Feature-state changes only where a locality's colour or selection moved.
@@ -1198,7 +1237,8 @@
   function rebuildTree() {
     const ids = new Set(Object.keys(status.regions || {}));
     remote.forEach((_, id) => ids.add(id));
-    tree = T.buildTree(catalog ? catalog.regions : [], [...ids], status.grids || {});
+    if (target === "staging") stagingSubmissions.forEach((item) => ids.add(item.region_id));
+    tree = T.buildTree(catalog ? catalog.regions : [], [...ids], target === "staging" ? {} : status.grids || {});
     byLinz.clear();
     for (const leaf of tree.leaves.values()) {
       if (leaf.kind === "locality" && leaf.linz_id != null) byLinz.set(leaf.linz_id, leaf);
@@ -1209,13 +1249,17 @@
       if (mapReady) map.getSource("grid-cells").setData(empty);
     }
     computeViews();
+    if (target === "staging") {
+      for (const id of [...selected]) if ((views.get(id) || {}).state !== "staged") selected.delete(id);
+    }
     render();
   }
 
   function computeViews() {
     views.clear();
+    const staging = target === "staging" ? T.stagingRegions(stagingSubmissions, stagingVersions) : null;
     for (const leaf of tree.leaves.values()) {
-      const view = T.rowView(status.regions[leaf.id], remote.get(leaf.id), target);
+      const view = T.rowView(status.regions[leaf.id], staging ? staging.get(leaf.id) : remote.get(leaf.id), target);
       views.set(leaf.id, { view, state: T.lifecycle(view) });
     }
   }
@@ -1233,13 +1277,17 @@
     leaves.forEach((l) => { const s = views.get(l.id).state; counts[s] = (counts[s] || 0) + 1; });
     const bar = T.STATES.filter((s) => counts[s]).map((s) =>
       `<span style="flex:${counts[s]};background:${T.STATE_COLOURS[s]}"></span>`).join("");
-    const title = T.STATES.filter((s) => counts[s]).map((s) => `${T.STATE_LABELS[s]}: ${counts[s]}`).join(", ");
-    const built = (counts.built || 0) + (counts.published || 0);
-    return `<span class="meta"><span class="rollup" title="${esc(title)}">${bar}</span> ${fmtInt(leaves.length)} · ${fmtInt(built)} built</span>`;
+    const title = T.STATES.filter((s) => counts[s]).map((s) => `${stateLabel(s)}: ${counts[s]}`).join(", ");
+    const built = target === "staging" ? counts.staged || 0 : (counts.built || 0) + (counts.published || 0);
+    return `<span class="meta"><span class="rollup" title="${esc(title)}">${bar}</span> ${fmtInt(leaves.length)} · ${fmtInt(built)} ${target === "staging" ? "staged" : "built"}</span>`;
   }
 
+  function stateLabel(state) {
+    if (target === "staging" && state === "none") return stagingInventoryLoaded && !stagingInventoryIncomplete ? "Not staged" : "Unknown";
+    return T.STATE_LABELS[state];
+  }
   function stateHtml(state) {
-    return `<span class="state"><span class="dot ${state}" style="background:${T.STATE_COLOURS[state]}"></span>${esc(T.STATE_LABELS[state])}</span>`;
+    return `<span class="state"><span class="dot ${state}" style="background:${T.STATE_COLOURS[state]}"></span>${esc(stateLabel(state))}</span>`;
   }
 
   function tagsHtml(leaf, v) {
@@ -1247,13 +1295,15 @@
     if (v.view.stale) tags.push('<span class="tag stale" title="Built with an older solar model">stale</span>');
     if (v.view.options && v.view.options.include_imagery === false) tags.push('<span class="tag" title="Built without aerial imagery">no imagery</span>');
     if (leaf.grid) tags.push(`<span class="tag" title="Building as grid cells">grid ${leaf.grid.built_cells}/${Object.keys(leaf.grid.cells).length}</span>`);
-    if (leaf.legacy) tags.push('<span class="tag" title="Not in the national catalogue">local</span>');
+    if (leaf.legacy) tags.push(target === "staging"
+      ? '<span class="tag" title="Not in the national catalogue; a locality boundary may be unavailable">other</span>'
+      : '<span class="tag" title="Not in the national catalogue">local</span>');
     return tags.join("");
   }
 
   function groupRow(node, depth, leaves, open) {
-    const all = T.leavesOf(node).filter(visible);
-    const check = T.checkState(node, selected, visible);
+    const all = T.leavesOf(node).filter((leaf) => visible(leaf) && selectable(leaf));
+    const check = T.checkState(node, selected, (leaf) => visible(leaf) && selectable(leaf));
     const total = T.leavesOf(node).reduce((n, l) => n + (l.buildings || 0), 0);
     return `<div class="row lvl-${Math.min(depth, 2)}" style="--depth:${depth}" data-id="${esc(node.id)}" role="treeitem" aria-expanded="${open}">
       <span class="twisty" data-twisty="${esc(node.id)}" aria-label="${open ? "Collapse" : "Expand"}">${open ? "▾" : "▸"}</span>
@@ -1269,7 +1319,7 @@
     const open = openDetail.has(leaf.id);
     return `<div class="row lvl-3${highlighted === leaf.id ? " hl" : ""}" style="--depth:${depth}" data-id="${esc(leaf.id)}" role="treeitem">
       <span class="twisty" data-twisty="${esc(leaf.id)}" aria-label="Details">${open ? "▾" : "▸"}</span>
-      <input type="checkbox" data-leaf="${esc(leaf.id)}" ${selected.has(leaf.id) ? "checked" : ""} ${writable ? "" : "disabled"}
+      <input type="checkbox" data-leaf="${esc(leaf.id)}" ${selected.has(leaf.id) ? "checked" : ""} ${writable && selectable(leaf) ? "" : "disabled"}
         aria-label="Select ${esc(leaf.name)}">
       <span class="name" data-zoom="${esc(leaf.id)}" title="${esc(leaf.id)}">${esc(leaf.name)}${tagsHtml(leaf, v)}
         ${crumb ? `<div class="crumb">${esc(T.breadcrumb(tree, leaf.id))}</div>` : ""}</span>
@@ -1288,6 +1338,21 @@
 
   function detailHtml(leaf, depth) {
     const { view, state } = views.get(leaf.id);
+    if (target === "staging") {
+      const versions = view.versions || [];
+      return `<div class="detail" style="--depth:${depth}">
+        ${versions.length ? `<label>Submission version
+          <select data-staging-version="${esc(leaf.id)}" aria-label="Submission version for ${esc(leaf.name)}">
+          ${versions.map((item) => `<option value="${esc(item.staging_id)}" ${item.staging_id === view.selected_id ? "selected" : ""}>${esc(fmtDate(item.staged_at) || "Date unknown")} · ${esc(item.staging_id)}</option>`).join("")}
+          </select></label>
+          ${versions.map((item) => item.staging_id === view.selected_id
+            ? `<div>${esc(fmtInt(item.bytes))} bytes · ${esc(fmtInt(item.artifact_count))} files · source SHA-256 <code>${esc(item.source_manifest_sha256)}</code></div>`
+            : "").join("")}
+          <div class="muted">Manifest metadata checked; artifact payloads are not verified.</div>`
+        : `<div class="muted">${!stagingInventoryLoaded ? "Cloud inventory has not been loaded." : stagingInventoryIncomplete
+          ? "This area may be among submissions that could not be read." : "No committed submission found in the last inventory."}</div>`}
+      </div>`;
+    }
     const rough = T.roughSeconds(leaf.buildings, status.calibration);
     const facts = [];
     if (leaf.buildings != null) facts.push(["Buildings", fmtInt(leaf.buildings) + (leaf.area_km2 != null ? ` · ${fmtArea(leaf.area_km2)}` : "")]);
@@ -1376,10 +1441,11 @@
   function renderLegend(all) {
     const counts = {};
     all.forEach((l) => { const s = views.get(l.id).state; counts[s] = (counts[s] || 0) + 1; });
-    $("status-legend").innerHTML = `<b>${esc(TARGETS[target].label)} status</b>` + T.STATES.map((s) =>
+    const states = target === "staging" ? ["none", "staged"] : T.STATES.filter((s) => s !== "staged");
+    $("status-legend").innerHTML = `<b>${esc(TARGETS[target].label)} status</b>` + states.map((s) =>
       `<button class="item${hiddenStates.has(s) ? " off" : ""}" data-state="${s}" aria-pressed="${!hiddenStates.has(s)}"
-         title="Show or hide ${esc(T.STATE_LABELS[s].toLowerCase())} areas in the list and map">
-        <span class="dot" style="background:${T.STATE_COLOURS[s]}"></span>${esc(T.STATE_LABELS[s])}
+         title="Show or hide ${esc(stateLabel(s).toLowerCase())} areas in the list and map">
+        <span class="dot" style="background:${T.STATE_COLOURS[s]}"></span>${esc(stateLabel(s))}
         <span class="muted" style="margin-left:auto">${fmtInt(counts[s] || 0)}</span></button>`).join("") +
       (remoteMeta ? `<div class="muted">${remoteMeta}</div>` : "");
   }
@@ -1404,8 +1470,13 @@
     if (row) row.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
+  function selectable(leaf) {
+    return target !== "staging" || (views.get(leaf.id) || {}).state === "staged";
+  }
   function toggleLeaves(leaves) {
     if (!writable) return;
+    leaves = leaves.filter(selectable);
+    if (!leaves.length) return;
     const on = !leaves.every((l) => selected.has(l.id));
     leaves.forEach((l) => (on ? selected.add(l.id) : selected.delete(l.id)));
     if (on && target !== "local") leaves.filter((l) => l.kind === "cell").forEach((l) => selected.delete(l.id));
@@ -1442,13 +1513,16 @@
 
   $("tree").addEventListener("change", (e) => {
     const el = e.target;
-    if (el.dataset.leaf) {
+    if (el.dataset.stagingVersion) {
+      stagingVersions.set(el.dataset.stagingVersion, el.value);
+      computeViews();
+    } else if (el.dataset.leaf) {
       if (el.checked) selected.add(el.dataset.leaf); else selected.delete(el.dataset.leaf);
     } else if (el.dataset.group) {
       const node = findNode(el.dataset.group);
       if (!node) return;
-      const leaves = T.leavesOf(node).filter(visible);
-      if (T.checkState(node, selected, visible) === "all") leaves.forEach((l) => selected.delete(l.id));
+      const leaves = T.leavesOf(node).filter((leaf) => visible(leaf) && selectable(leaf));
+      if (T.checkState(node, selected, (leaf) => visible(leaf) && selectable(leaf)) === "all") leaves.forEach((l) => selected.delete(l.id));
       else toggleLeaves(leaves.filter((l) => !selected.has(l.id)));
     }
     render();
@@ -1476,7 +1550,7 @@
   $("collapse-all").addEventListener("click", () => { expanded.clear(); openDetail.clear(); render(); });
   $("select-matching").addEventListener("click", () => {
     const leaves = [...tree.leaves.values()].filter((l) => !(l.children && l.children.length) && visible(l))
-      .filter((l) => target === "local" || l.kind !== "cell");
+      .filter((l) => (target === "local" || l.kind !== "cell") && selectable(l));
     if (leaves.length > 200 && !confirm(`Select all ${fmtInt(leaves.length)} matching areas?`)) return;
     leaves.forEach((l) => selected.add(l.id));
     render();
@@ -2231,6 +2305,8 @@
   function invalidateAuth() {
     authVersion++;
     writable = false;
+    stagingInventoryIncomplete = true;
+    $("staging-tree-status").textContent = "Session disconnected. The last cloud inventory may be stale; reconnect and review it again.";
     mixedButtons();
     jobRequest++;
     if (stream) { stream.close(); stream = null; }
@@ -2250,6 +2326,8 @@
     token = next;
     authVersion++;
     writable = false;
+    stagingInventoryIncomplete = true;
+    $("staging-tree-status").textContent = "Session changed. The last cloud inventory may be stale; review it again.";
     mixedButtons();
     jobRequest++;
     if (stream) { stream.close(); stream = null; }

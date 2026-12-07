@@ -125,8 +125,10 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   (`/api/catalog*`, `tests/test_pipeline_web_catalog.py`). The former
   `data-explorer.html` URL redirects to this page. See
   [docs/data-maintainers/web-pipeline.md](docs/data-maintainers/web-pipeline.md).
-  Staging lists committed remote submission manifests and their summary metadata.
-  Its overlay-candidate workflow imports submissions and carries forward matching
+  Staging uses the same tree and map to show committed remote submissions after
+  an explicitly confirmed inventory request. A locality's details select one
+  version; manifest metadata does not verify its payload. The separate Config
+  overlay-candidate workflow imports submissions and carries forward matching
   emitted outputs from this checkout; it creates a local preview only and does
   not provide shared-VM assembly or production promotion. Before import, the
   reviewed plan shows a conservative transfer estimate (not a spending cap) and

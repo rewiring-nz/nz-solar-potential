@@ -68,6 +68,24 @@ assert.equal(T.lifecycle(view({ history: [{ status: "running", target: "develope
 assert.equal(T.lifecycle(view({}, "developer", { state: "built" })), "built");
 assert.equal(T.lifecycle(view({}, "published", { state: "built", data_version: 7 })), "published");
 
+const staged = [
+  { region_id: "pilot", staging_id: "old", staged_at: "2026-01-01", summary: { n: 1 } },
+  { region_id: "pilot", staging_id: "new", staged_at: "2026-02-01", summary: { n: 2 } },
+  { region_id: "other", staging_id: "other", staged_at: null },
+];
+let staging = T.stagingRegions(staged);
+assert.deepEqual(staging.get("pilot").versions.map((v) => v.staging_id), ["new", "old"]);
+assert.equal(T.lifecycle(view({}, "staging", staging.get("pilot"))), "staged");
+assert.equal(view({}, "staging", staging.get("pilot")).n, 2);
+assert.equal(T.lifecycle(view({}, "staging")), "none");
+staging = T.stagingRegions(staged, new Map([["pilot", "old"]]));
+assert.equal(view({}, "staging", staging.get("pilot")).selected_id, "old");
+assert.equal(view({}, "staging", staging.get("pilot")).n, 1);
+staging = T.stagingRegions(staged.filter((v) => v.staging_id !== "old"), new Map([["pilot", "old"]]));
+assert.equal(view({}, "staging", staging.get("pilot")).selected_id, "new", "removed version is not selected");
+assert.equal(T.lifecycle(view({}, "developer", staging.get("pilot"))), "none",
+  "cloud staging does not change Developer status");
+
 const pass = (key, v) => T.passesFilters(v, T.lifecycle(v), new Set([key]));
 assert.ok(pass("built", view(base)));
 assert.ok(!pass("built", view({})));

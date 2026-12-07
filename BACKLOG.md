@@ -33,6 +33,10 @@ and verified import by staging ID and source-manifest hash. Imported copies can
 join locally staged regions in a local release candidate; terrain and markup
 remain unavailable. This has offline tests only: cloud assembly, production
 promotion and a real cloud round-trip remain open.
+The Staging workspace now reuses the locality tree and status map; after a
+confirmed inventory it shows staged areas and allows one version per area.
+Production promotion remains disabled. Browser checks use mocked cloud inventory,
+not a live bucket.
 Developer candidate uploads can now be submitted from the candidate's machine
 with `tools/cloud_staging_cli.py upload-candidate`, which verifies and binds its
 regional copies before terminal confirmation. `tools/cloud_release.py` prepares

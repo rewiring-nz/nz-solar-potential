@@ -145,7 +145,7 @@
   .cost { padding: 6px 8px; border-radius: 4px; background: #e3f2fd; }
   body.target-published .cost { background: #ffebee; }
   #config { display: none; padding: 16px 24px; max-width: 920px; height: calc(100vh - 42px); overflow: auto; }
-  #staging { display: none; padding: 16px 24px; max-width: 1100px; height: calc(100vh - 42px); overflow: auto; }
+  #staging { padding: 8px 0; }
   #config > section, #config > details { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
   #staging > section { background: #fff; border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
   #config h2 { font-size: 14px; margin: 0 0 6px; }
@@ -157,9 +157,10 @@
   #staging .submission input { margin-top: 3px; }
   body.config #app { display: none; }
   body.config #config { display: block; }
-  body.config #staging { display: none; }
-  body.staging #app, body.staging #config { display: none; }
-  body.staging #staging { display: block; }
+  body.target-staging #filters, body.target-staging #act-data-plan,
+  body.target-staging #act-build, body.target-staging #act-cloud-stage,
+  body.target-staging #act-cancel { display: none; }
+  body:not(.target-staging) .staging-action { display: none; }
   @media (max-width: 760px) {
     #app { flex-direction: column; height: auto; }
     #side { flex: none; width: 100%; height: 62dvh; min-height: 340px; border-right: 0; border-bottom: 1px solid var(--line); }
@@ -177,9 +178,9 @@
   <span class="links" aria-label="Pages"><a href="rooftop-solar.html" data-map-page>Rooftop solar</a><a href="docs/index.html">Docs</a></span>
   <span id="targets" role="group" aria-label="Workspace">
     <button data-target="local" title="This checkout and computer">Local</button>
-    <button data-target="developer" title="Shared build VM; previews under devel/&lt;alias&gt;/">Developer</button>
-    <button data-target="published" title="Shared build VM, deploy gate, then the live map">Published</button>
+    <button data-target="developer" title="Shared build VM; previews under devel/&lt;alias&gt;/">Cloud</button>
     <button data-target="staging" title="Browse immutable remote submissions and prepare a production candidate">Staging</button>
+    <button data-target="published" title="Shared build VM, deploy gate, then the live map">Published</button>
   </span>
   <span class="muted" id="catalog-meta"></span>
   <span class="muted" id="server-info">Connecting…</span>
@@ -212,12 +213,18 @@
     <section id="stage-build" aria-label="Areas"><div id="tree" role="tree"><p class="muted" style="padding:10px">Loading areas…</p></div></section>
     <div id="actionbar">
       <div id="sel-sum"></div>
+      <div class="staging-action" id="staging-tree-status" role="status" aria-live="polite">
+        Review cloud inventory to see staged areas. Manifest metadata is not payload verification.
+      </div>
+      <div class="staging-action warn" id="staging-map-status" role="status"></div>
       <div class="btns">
         <button class="btn" id="act-data-plan" disabled title="Review the real source choices and estimates for the selected areas.">Plan datasets…</button>
         <button class="btn primary" id="act-build" disabled title="Queue selected local areas with recommended defaults.">Build</button>
         <button class="btn" id="act-cloud-stage" disabled title="Upload selected local builds to private cloud staging.">Push to cloud staging</button>
         <button class="btn" id="act-cancel" disabled>Cancel queued</button>
         <button class="btn" id="act-clear" disabled>Clear</button>
+        <button class="btn staging-action" id="staging-tree-catalog" disabled>Review cloud inventory</button>
+        <button class="btn primary staging-action" disabled title="Cloud candidate assembly and production promotion are not yet implemented.">Push to production unavailable</button>
       </div>
       <div class="muted" id="act-notes" role="status" aria-live="polite"></div>
       <div id="act-cloud-status" role="status" aria-live="polite"></div>
@@ -365,10 +372,9 @@
     </div>
   </details>
 
-</main>
-
-<main id="staging">
-  <p><a href="#">← Back to areas</a></p>
+<details class="stage">
+  <summary>Experimental local preview from cloud submissions</summary>
+  <div id="staging">
   <section>
     <h2>Remote staging submissions</h2>
     <p class="muted">Browse immutable submissions in the private staging bucket. Listing checks manifest identity and metadata; artifact payloads are verified when imported for candidate assembly. Listing and retrieval may incur cloud charges.</p>
@@ -387,6 +393,8 @@
     <button class="small" id="staging-verify" disabled>Recheck gate and baseline</button>
     <button class="primary" id="staging-promote" disabled>Production promotion unavailable</button>
   </section>
+  </div>
+</details>
 </main>
 
 <dialog id="production-plan-dialog" aria-labelledby="production-plan-title">
