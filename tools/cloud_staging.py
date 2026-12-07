@@ -79,6 +79,39 @@ class CloudStaging:
         quote["quote_id"] = hashlib.sha256(encoded).hexdigest()
         return quote
 
+    def estimate_import(self, submissions: list[dict]) -> dict:
+        """Conservatively estimate egress for downloading pinned cloud submissions."""
+        if not isinstance(submissions, list) or not submissions:
+            raise ArtifactError("Select at least one cloud submission")
+        rows = []
+        seen = set()
+        for item in submissions:
+            if not isinstance(item, dict):
+                raise ArtifactError("Invalid cloud submission selection")
+            identifier = artifact_id(item.get("staging_id"))
+            sha = item.get("source_manifest_sha256")
+            size = item.get("bytes")
+            if (identifier in seen or not isinstance(sha, str) or not _SHA256.fullmatch(sha)
+                    or type(size) is not int or size < 0):
+                raise ArtifactError("Invalid or duplicate cloud submission selection")
+            seen.add(identifier)
+            rows.append({"staging_id": identifier, "source_manifest_sha256": sha, "bytes": size})
+
+        total_bytes = sum(row["bytes"] for row in rows)
+        rate = Decimal(self.cost_model["egress_per_gb_nzd"])
+        quantum = Decimal(self.cost_model["round_up_nzd"])
+        transfer = Decimal(total_bytes) / Decimal(1_000_000_000) * rate
+        cost = max(quantum, (transfer / quantum).to_integral_value(
+            rounding=ROUND_CEILING) * quantum)
+        basis = (f"{total_bytes:,} bytes at NZD {rate}/GB egress, rounded up in NZD "
+                 f"{quantum} increments. Retrieval requests, taxes and price changes may add cost.")
+        quote = {"bucket": self.bucket, "submissions": sorted(rows, key=lambda row: row["staging_id"]),
+                 "bytes": total_bytes, "cost_nzd": f"{cost:.2f}", "cost_basis": basis,
+                 "cost_warning": "This is an estimate, not a spending cap."}
+        encoded = json.dumps(quote, sort_keys=True, separators=(",", ":")).encode()
+        quote["quote_id"] = hashlib.sha256(encoded).hexdigest()
+        return quote
+
     def upload_summary(self, staging_ids: list[str]) -> dict:
         """Verify the current staged versions and report bytes and destination only."""
         identifiers = self._ids(staging_ids)
@@ -239,7 +272,12 @@ class CloudStaging:
                              "source_manifest_sha256": source_hash,
                              "staged_at": source.get("staged_at"),
                              "bytes": sum(item["bytes"] for item in artifacts),
-                             "artifact_count": len(artifacts)})
+                             "artifact_count": len(artifacts),
+                             "summary": {
+                                 key: source.get("summary", {}).get(key)
+                                 for key in ("n", "n_est", "panel_count", "kwh", "built_at",
+                                             "git", "centroid", "elevation")
+                             } if isinstance(source.get("summary"), dict) else None})
             except (ArtifactError, KeyError, TypeError, ValueError) as exc:
                 errors.append({"staging_id": identifier, "error": str(exc)})
         return {"bucket": self.bucket, "submissions": rows, "errors": errors,

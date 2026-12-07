@@ -221,7 +221,8 @@ class WebHandler(RangeHandler):
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             raise HttpError(400, "bad Content-Length") from None
-        limit = (256 * 1024 if urllib.parse.urlsplit(self.path).path == "/api/production-candidates/plan"
+        limit = (256 * 1024 if urllib.parse.urlsplit(self.path).path in {
+            "/api/production-candidates/plan", "/api/production-candidates/cloud-plan"}
                  else MAX_BODY)
         if length > limit:
             raise HttpError(413, "request body too large")
@@ -300,8 +301,12 @@ class WebHandler(RangeHandler):
             if len(parts) == 2 and parts[1] in actions and method == "POST":
                 return 202, app.artifacts.start(f"release_{parts[1]}", body)
         if head == "production-candidates" and len(parts) == 2 and method == "POST":
-            if parts[1] in {"plan", "assemble", "gate", "verify"}:
-                return 202, app.artifacts.start(f"production_{parts[1]}", body)
+            actions = {"cloud-plan": "production_cloud_plan",
+                       "cloud-assemble": "production_cloud_assemble",
+                       "plan": "production_plan", "assemble": "production_assemble",
+                       "gate": "production_gate", "verify": "production_verify"}
+            if parts[1] in actions:
+                return 202, app.artifacts.start(actions[parts[1]], body)
         if head == "candidates":
             if parts == ["candidates"] and method == "GET":
                 return 200, {"candidates": app.artifacts.candidates.list()}

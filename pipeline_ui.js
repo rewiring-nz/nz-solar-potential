@@ -119,9 +119,14 @@
 
   function showView() {
     const config = location.hash === "#config";
+    const staging = location.hash === "#staging";
     document.body.classList.toggle("config", config);
+    document.body.classList.toggle("staging", staging);
+    document.querySelectorAll("#targets button").forEach((button) => {
+      button.classList.toggle("active", button.dataset.target === (staging ? "staging" : target));
+    });
     if (config) { loadCatalogInfo(); loadStagingTasks(); }
-    else setTimeout(() => map.resize(), 0);
+    else if (!staging) setTimeout(() => map.resize(), 0);
   }
 
   let artifactBusy = false;
@@ -356,10 +361,15 @@
   let mixedCloudSubmissions = [];
   let productionPlan = null;
   let productionPlanOperation = null;
+  let stagingSubmissions = [];
+  let productionPlanCloud = false;
   function mixedButtons() {
     for (const id of ["mixed-capture", "mixed-refresh", "mixed-import", "mixed-assemble", "mixed-cloud-catalog",
-                      "production-plan", "production-gate", "production-verify"])
+                      "production-plan", "production-gate", "production-verify",
+                      "staging-catalog", "staging-plan", "staging-gate", "staging-verify"])
       $(id).disabled = !writable || mixedBusy;
+    const selectedRemote = $("staging-submissions").querySelectorAll("input:checked").length;
+    $("staging-plan").disabled = !writable || mixedBusy || !selectedRemote;
   }
   async function mixedWait(operation) {
     if (operation.action !== "release_create" && operation.action !== "cloud_catalog" &&
@@ -392,6 +402,46 @@
         ` · ${esc(fmtDate(item.created_at))}${item.release_id === active ? " · active" : ""}</p>`).join("")
       : "<p>No local candidates.</p>";
   }
+  function renderStagingSubmissions(catalog) {
+    stagingSubmissions = catalog.submissions || [];
+    $("staging-catalog-status").textContent =
+      `${fmtInt(stagingSubmissions.length)} committed submission(s) · ${catalog.verification}`;
+    $("staging-submissions").innerHTML =
+      stagingSubmissions.map((item, index) => {
+        const summary = item.summary || {};
+        const metrics = [
+          summary.n == null ? null : `${fmtInt(summary.n)} buildings`,
+          summary.panel_count == null ? null : `${fmtInt(summary.panel_count)} panels`,
+          summary.kwh == null || !Number.isFinite(Number(summary.kwh))
+            ? null : `${(Number(summary.kwh) / 1000).toFixed(1)} MWh/yr`,
+          summary.built_at ? `built ${fmtDate(summary.built_at)}` : null,
+        ].filter(Boolean).join(" · ");
+        return `<div class="submission">
+          <input type="checkbox" value="${esc(item.staging_id)}" aria-label="Select ${esc(item.region_id)}">
+          <div><b>${esc(item.region_id)}</b><div class="submission-meta">
+            ${esc(fmtInt(item.bytes))} bytes · ${esc(fmtInt(item.artifact_count))} files · ${esc(metrics || "No summary metrics")}
+          </div><div class="submission-meta">Submission <code>${esc(item.staging_id)}</code> · source SHA-256 <code>${esc(item.source_manifest_sha256)}</code></div></div>
+          <button class="small" type="button" data-focus-submission="${index}">Locate</button>
+        </div>`;
+      }).join("") || "<p>No committed submissions found.</p>";
+    if (catalog.errors && catalog.errors.length) {
+      $("staging-submissions").insertAdjacentHTML("beforeend", catalog.errors.map((item) =>
+        `<p class="warn">${esc(item.staging_id)}: ${esc(item.error)}</p>`).join(""));
+    }
+    mixedButtons();
+  }
+  $("staging-submissions").addEventListener("change", mixedButtons);
+  $("staging-submissions").addEventListener("click", (event) => {
+    const button = event.target.closest("[data-focus-submission]");
+    if (!button) return;
+    const summary = (stagingSubmissions[Number(button.dataset.focusSubmission)] || {}).summary || {};
+    const center = summary.centroid;
+    if (Array.isArray(center) && center.length === 2 && center.every(Number.isFinite)) {
+      map.flyTo({center, zoom: 13});
+    } else {
+      $("staging-catalog-status").textContent = "This submission has no valid centroid to locate.";
+    }
+  });
   $("mixed-refresh").addEventListener("click", async () => {
     mixedBusy = true; mixedButtons();
     try { await mixedRefresh(); $("mixed-status").textContent = "Copies refreshed; they will be verified during assembly."; }
@@ -420,6 +470,15 @@
     } catch (error) { $("mixed-status").textContent = `Cannot review inventory: ${error.message}`; }
     finally { mixedBusy = false; mixedButtons(); }
   });
+  $("staging-catalog").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      if (!mixedDestination) await mixedRefresh();
+      $("mixed-catalog-destination").textContent = `Destination: ${mixedDestination}/`;
+      $("mixed-catalog-dialog").showModal();
+    } catch (error) { $("staging-catalog-status").textContent = `Cannot review inventory: ${error.message}`; }
+    finally { mixedBusy = false; mixedButtons(); }
+  });
   $("mixed-catalog-cancel").addEventListener("click", () => $("mixed-catalog-dialog").close());
   $("mixed-catalog-confirm").addEventListener("click", async () => {
     if (mixedBusy) return;
@@ -429,8 +488,10 @@
       const operation = await api("staging/cloud-catalog", {method: "POST", body: {catalog_confirmed: true}});
       $("mixed-catalog-dialog").close();
       $("mixed-status").textContent = "Reading cloud submission manifests…";
+      $("staging-catalog-status").textContent = "Reading remote submission manifests…";
       const catalog = await mixedWait(operation);
       mixedCloudSubmissions = catalog.submissions;
+      renderStagingSubmissions(catalog);
       $("mixed-cloud-submissions").innerHTML =
         `<p class="muted">${esc(catalog.verification)}</p>` +
         (catalog.submissions.map((item, index) =>
@@ -439,7 +500,12 @@
           "<p>No committed submissions found.</p>") +
         catalog.errors.map((item) => `<p class="warn">${esc(item.staging_id)}: ${esc(item.error)}</p>`).join("");
       $("mixed-status").textContent = "Cloud inventory read; select a submission to review its import.";
-    } catch (error) { $("mixed-status").textContent = `Cloud inventory unavailable: ${error.message}`; }
+      $("staging-catalog-status").textContent =
+        `Cloud inventory read from ${catalog.bucket}; select submissions for a production candidate.`;
+    } catch (error) {
+      $("mixed-status").textContent = `Cloud inventory unavailable: ${error.message}`;
+      $("staging-catalog-status").textContent = `Cloud inventory unavailable: ${error.message}`;
+    }
     finally { mixedBusy = false; $("mixed-catalog-confirm").disabled = false; mixedButtons(); }
   });
   $("mixed-cloud-submissions").addEventListener("click", (event) => {
@@ -512,6 +578,12 @@
       });
       productionPlan = await mixedWait(operation);
       productionPlanOperation = operation.operation_id;
+      productionPlanCloud = false;
+      $("production-plan-title").textContent = "Confirm unverified replacements";
+      $("production-plan-copy").textContent =
+        "These staged inputs are not proven identical to production. Every listed live region will be replaced. The candidate is assembled locally, with 3D disabled; it is not published.";
+      $("production-confirm-label").textContent = "Type Replace to approve the listed replacements:";
+      $("production-plan-confirm").textContent = "Assemble candidate";
       $("production-plan-summary").innerHTML =
         `<p>Live baseline: ${esc(productionPlan.baseline.data_base)} · version ${esc(productionPlan.baseline.data_version)}</p>` +
         `<p>Selected staged copies:</p>` +
@@ -526,23 +598,73 @@
     } catch (error) { $("production-status").textContent = `Cannot prepare plan: ${error.message}`; }
     finally { mixedBusy = false; mixedButtons(); }
   });
+  $("staging-plan").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      const selectedIds = new Set([...$("staging-submissions").querySelectorAll("input:checked")]
+        .map((input) => input.value));
+      const submissions = stagingSubmissions.filter((item) => selectedIds.has(item.staging_id))
+        .map(({staging_id, source_manifest_sha256}) => ({staging_id, source_manifest_sha256}));
+      if (!submissions.length) throw new Error("Select at least one remote submission.");
+      $("staging-candidate-status").textContent = "Checking selected submissions and live production…";
+      const operation = await api("production-candidates/cloud-plan", {
+        method: "POST", body: {submissions},
+      });
+      productionPlan = await mixedWait(operation);
+      productionPlanOperation = operation.operation_id;
+      productionPlanCloud = true;
+      $("production-plan-title").textContent = "Confirm cloud production candidate";
+      const importEstimate = productionPlan.import_estimate;
+      $("production-plan-copy").textContent =
+        `Selected remote submissions will be downloaded for local candidate assembly. Estimated transfer cost: NZD ${importEstimate.cost_nzd} (not a spending cap). They replace their regions. Untouched regions are carried forward only when this checkout's emitted outputs match the published summary. This creates a local preview candidate only; it does not promote or publish production.`;
+      $("production-confirm-label").textContent =
+        "Type Import and Replace to approve cloud retrieval and the listed replacements:";
+      $("production-plan-confirm").textContent = "Import and assemble";
+      $("production-plan-summary").innerHTML =
+        `<p>Live baseline: ${esc(productionPlan.baseline.data_base)} · version ${esc(productionPlan.baseline.data_version)}</p>` +
+        `<p>Estimated transfer: NZD ${esc(importEstimate.cost_nzd)} for ${esc(fmtInt(importEstimate.bytes))} bytes. ${esc(importEstimate.cost_basis)} ${esc(importEstimate.cost_warning)}</p>` +
+        `<p>Candidate region sources:</p>` +
+        Object.entries(productionPlan.regions).map(([region, source]) =>
+          `<div>${esc(region)} · ${source.kind === "submission"
+            ? `remote submission <code>${esc(source.staging_id)}</code> · ${esc(fmtInt(source.bytes))} bytes`
+            : `carry forward · local output matches published summary · ${esc(fmtInt(source.bytes))} bytes`}</div>`
+        ).join("") +
+        `<p>Unverified replacements:</p>` +
+        (productionPlan.unverified_replacements.map((region) => `<div>${esc(region)}</div>`).join("") ||
+          "<div>None; all selected submissions add new regions.</div>") +
+        (productionPlan.warnings || []).map((warning) => `<p class="warn">${esc(warning)}</p>`).join("");
+      $("production-confirm-text").value = "";
+      $("production-plan-dialog").showModal();
+      $("staging-candidate-status").textContent = "Review the replacement list and warnings.";
+    } catch (error) {
+      $("staging-candidate-status").textContent = `Cannot prepare candidate plan: ${error.message}`;
+    } finally { mixedBusy = false; mixedButtons(); }
+  });
   $("production-plan-cancel").addEventListener("click", () => $("production-plan-dialog").close());
   $("production-plan-confirm").addEventListener("click", async () => {
     if (!productionPlan || !productionPlanOperation || mixedBusy) return;
     mixedBusy = true; mixedButtons();
     $("production-plan-confirm").disabled = true;
     try {
-      const operation = await api("production-candidates/assemble", {method: "POST", body: {
+      const operation = await api(productionPlanCloud
+        ? "production-candidates/cloud-assemble" : "production-candidates/assemble", {method: "POST", body: {
         plan_operation_id: productionPlanOperation,
         replacement_confirmation: $("production-confirm-text").value,
       }});
       $("production-plan-dialog").close();
-      $("production-status").textContent = "Assembling production-coverage candidate locally…";
+      const status = productionPlanCloud ? $("staging-candidate-status") : $("production-status");
+      status.textContent = productionPlanCloud
+        ? "Assembling cloud production candidate…"
+        : "Assembling production-coverage candidate locally…";
       const result = await mixedWait(operation);
-      $("production-id").value = result.release_id;
-      $("production-status").innerHTML = `Candidate assembled; not published. ` +
+      const idInput = productionPlanCloud ? $("staging-candidate-id") : $("production-id");
+      idInput.value = result.release_id;
+      status.innerHTML = `Candidate assembled; not published. ` +
         `<a href="/production-candidates/${esc(result.release_id)}/rooftop-solar.html">Open candidate</a>`;
-    } catch (error) { $("production-status").textContent = `Assembly not confirmed complete: ${error.message}`; }
+    } catch (error) {
+      const status = productionPlanCloud ? $("staging-candidate-status") : $("production-status");
+      status.textContent = `Assembly not confirmed complete: ${error.message}`;
+    }
     finally { mixedBusy = false; $("production-plan-confirm").disabled = false; mixedButtons(); }
   });
   for (const action of ["gate", "verify"]) {
@@ -560,7 +682,27 @@
       finally { mixedBusy = false; mixedButtons(); }
     });
   }
+  for (const action of ["gate", "verify"]) {
+    $(`staging-${action}`).addEventListener("click", async () => {
+      mixedBusy = true; mixedButtons();
+      try {
+        const release_id = $("staging-candidate-id").value.trim();
+        if (!/^[a-f0-9]{32}$/.test(release_id)) throw new Error("Enter a valid candidate ID.");
+        $("staging-candidate-status").textContent =
+          action === "gate" ? "Running production gate on candidate…" : "Rechecking gate and baseline…";
+        await mixedWait(await api(`production-candidates/${action}`, {
+          method: "POST", body: {release_id},
+        }));
+        $("staging-candidate-status").textContent = action === "gate"
+          ? "Production gate passed; nothing was published."
+          : "Gate, candidate and live baseline still match; nothing was published.";
+      } catch (error) {
+        $("staging-candidate-status").textContent = `Check failed: ${error.message}`;
+      } finally { mixedBusy = false; mixedButtons(); }
+    });
+  }
   $("mixed-copies").textContent = "Choose Refresh copies to load the list.";
+  $("staging-promote").title = "Production promotion is not implemented; this candidate remains a local preview.";
 
   // ---- national catalogue (Config) -------------------------------------
   let catalogPoll = null;
@@ -623,7 +765,14 @@
   });
 
   // ---- target toggle ---------------------------------------------------
-  document.querySelectorAll("#targets button").forEach((b) => b.addEventListener("click", () => setTarget(b.dataset.target)));
+  document.querySelectorAll("#targets button").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.target === "staging") {
+      location.hash = "#staging";
+      return;
+    }
+    if (location.hash === "#staging") location.hash = "";
+    setTarget(b.dataset.target);
+  }));
   function setTarget(name) {
     const changed = name !== target;
     target = name;

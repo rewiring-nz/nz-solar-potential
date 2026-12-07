@@ -326,6 +326,8 @@ class JobManager:
         reconnect = []
         for path in self.dir.glob("*/job.json"):
             job = read_json(path)
+            if isinstance(job, dict) and self._finalize_runs(job):
+                self._save(job)
             if isinstance(job, dict) and job.get("status") in ("queued", "running", "interrupted"):
                 if job.get("developer_request_id") and job.get("cloud"):
                     job.update(reconnect=True, status="queued", error=None)
@@ -1039,7 +1041,21 @@ class JobManager:
     def _finish(self, job: dict) -> None:
         job["finished"] = _now()
         job["waiting"] = None
+        self._finalize_runs(job)
         self._save(job)
+
+    @staticmethod
+    def _finalize_runs(job: dict) -> bool:
+        from tools.pipeline_webui.common import run_status
+
+        changed = False
+        for run in job.get("runs") or []:
+            status = run_status(job, run)
+            if status != run.get("status"):
+                run.update(status=status, finished=job.get("finished") or _now(),
+                           error=f"Batch {job['status']}; this area did not complete. See the job log.")
+                changed = True
+        return changed
 
     def _wait_for_workspace(self, lane: Lane, job: dict, log) -> bool:
         return self._wait_for_region(lane, job, (job.get("regions") or [None])[0], log)

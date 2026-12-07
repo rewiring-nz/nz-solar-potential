@@ -117,6 +117,21 @@ class RemoteCatalog:
         checkout = parse_site_config(self._site_config_text())
         return {**baseline, "checkout_matches_live": checkout == cfg}
 
+    def published_region_summary(self, data_base: str, region: str) -> tuple[bytes, dict]:
+        """Read one immutable per-region summary from a published data version."""
+        validate(region)
+        if not _bucket(data_base):
+            raise ValueError("published dataBase is not a Google Storage URL")
+        url = f"{data_base}data/summaries/{urllib.parse.quote(region, safe='/')}.json"
+        raw = self._get(url)
+        try:
+            summary = json.loads(raw.decode("utf-8"))
+        except (UnicodeDecodeError, ValueError) as exc:
+            raise ValueError(f"{region}: published summary is invalid") from exc
+        if not isinstance(summary, dict) or summary.get("region", region) != region:
+            raise ValueError(f"{region}: published summary identity differs")
+        return raw, summary
+
     def _prefixes(self, bucket: str, prefix: str = "") -> list[str]:
         query = urllib.parse.urlencode({"delimiter": "/", "prefix": prefix,
                                         "fields": "prefixes"})

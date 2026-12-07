@@ -17,6 +17,17 @@ def web_dir(data: Path) -> Path:
     return Path(data) / "pipeline_web"
 
 
+def run_status(job: dict, run: dict) -> str | None:
+    """A stopped batch cannot own active runs unless VM work is retained."""
+    status = run.get("status") or job.get("status")
+    parent = job.get("status")
+    retained = parent == "interrupted" and job.get("developer_request_id")
+    if parent in {"failed", "cancelled", "interrupted"} and not retained:
+        if status in {"pending", "queued", "running"}:
+            return "cancelled" if parent == "failed" and status != "running" else parent
+    return status
+
+
 def read_json(path: Path, default: Any = None) -> Any:
     try:
         return json.loads(Path(path).read_text(encoding="utf-8"))

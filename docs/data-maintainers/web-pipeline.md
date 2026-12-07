@@ -13,6 +13,12 @@ applies:
 | **Developer** | The selected locality set in one immutable developer candidate | `tools/pipeline.py "<regions>" --mode cloud --cloud build` on the shared build VM, assembling and publishing only that selection under your `devel/<alias>/` preview, as the [cloud quickstart](quickstart-cloud.md) does | Google Cloud, shown before you start |
 | **Published** | Built areas in the live map data version | `tools/remote_build.sh --regions "<regions>" --publish` on the shared build VM; it publishes only if the [deploy gate](../../tools/predeploy_check.py) passes | Google Cloud, shown before you start |
 
+**Staging** is a separate workspace for browsing committed submissions in the
+private cloud staging bucket. It is not a build target. The current candidate
+workflow imports selected submissions and assembles a local preview using
+matching outputs in this checkout; shared-VM assembly and production promotion
+are not available from the panel.
+
 The panel never publishes past a failed gate: `--reviewed` is left to the
 command line, after someone has rendered and judged the gate's list.
 The local panel coordinates cloud jobs and passes estimated survey selections
@@ -214,6 +220,17 @@ idle shutdown remains effective. Later approved selections can join it while
 work runs, provided they use the same pushed code revision and do not overlap
 areas already being built or finalized. Changing code requires draining the
 queue first. This is not a multi-VM scheduler.
+
+Before using the VM, the launcher fetches and pins the pushed branch revision
+and refuses code without the Developer queue entry point. Local uncommitted or
+unpushed queue changes cannot be run remotely: commit and push them first.
+The VM source must match the pinned revision before submission.
+
+If submission fails before the VM accepts the request, later unstarted areas
+are cancelled, not left queued. Their attempt details point to the failed batch
+log. Reopening the panel repairs older terminal batch records with stranded
+queued areas; the area history also interprets these records consistently.
+This does not cancel or retry accepted VM tasks.
 
 Closing the panel or losing its connection does not cancel accepted VM work
 or power off that VM. Reopening the same checkout reconnects to its stored
@@ -677,14 +694,15 @@ Existing submissions without the original manifest embedded cannot be imported;
 make a fresh staging copy and submit it. Import supports schema-two staged
 copies.
 
-**Config → Mixed-source local candidate** also imports a pinned submission
-after a separate Import confirmation. **Review cloud inventory request**
-lists committed submission manifests after confirmation; listing and retrieval
-can incur charges. The list checks manifest metadata and source identity, not
-artifact payloads. Select a row to populate the import fields; the separate
-import verifies the entire copy before making it available locally. Listing
-errors are shown and an unavailable listing is not treated as an empty bucket.
-It can capture completed Local areas
+**Staging** lists committed submission manifests after the operator confirms
+the cloud inventory request; listing and retrieval can incur charges. Manifest
+identity and metadata are checked, but artifact payloads are not verified until
+candidate assembly imports them. Rows show region summary metadata and can
+locate a submission's centroid on the map. Listing errors are shown and an
+unavailable listing is not treated as an empty bucket.
+
+**Config → Mixed-source local candidate** can also import a pinned submission
+after a separate Import confirmation. It can capture completed Local areas
 selected in the area tree, list frozen copies, and assemble selected copies
 using the local-release contract. The list includes older copies and is not
 an integrity check; assembly verifies them. An active local release is carried
@@ -692,12 +710,21 @@ forward; conflicting ownership, mixed assumptions or invalid inputs block
 assembly. The preview omits terrain and markup and cannot be promoted to
 production through this interface. No production comparison runs.
 
-For a production-coverage candidate, select copies in the same list and choose
+For a production-coverage local preview, select copies in Config and choose
 **Review production plan**. The panel checks coverage against the live
 production region list and shows every unverified replacement. Type `Replace`
 to assemble the candidate on this machine, open its pinned preview, and run or
-recheck the production gate. It disables 3D and does not publish; cloud-hosted
-orchestration and production promotion are not yet available.
+recheck the production gate. It disables 3D and does not publish.
+
+In the Staging workspace, select remote submissions and choose **Review local
+candidate plan**. Selected submissions replace their matching live regions;
+untouched regions are carried forward only when emitted outputs in this
+checkout match the published summary exactly. The plan shows a conservative
+transfer estimate for downloading the selected submissions; it is not a
+spending cap, and retrieval requests, taxes or price changes may add cost. Type
+`Import and Replace` to approve the download and listed replacements, then
+assemble and gate the local preview candidate. It is not a cloud-hosted
+candidate and cannot be promoted through the panel.
 
 To prepare a candidate covering the current production region list from
 already-imported staging copies, run `tools/cloud_release.py assemble
@@ -712,12 +739,15 @@ the result only if the existing production gate passes. It does not publish.
 `tools/cloud_release.py verify-gate <release-id>` rechecks the recorded gate,
 candidate hashes, staged inputs and live baseline; it does not approve or
 promote a release.
-Alternatively, on the assembly machine run `tools/cloud_release.py
-assemble-cloud --submission <staging-id>:<source-manifest-sha256>` (repeat
-`--submission` for up to 100 copies). It requires `Import` before cloud
-retrieval, verifies each copy, then shows the production plan and separately
-requires `Replace`. This does not start a VM: obtain VM-cost approval before
-using an assembly VM. Partial imports can remain after a failure.
+Alternatively, on the assembly machine run `tools/cloud_release.py plan-cloud
+--submission <staging-id>:<source-manifest-sha256>` (repeat `--submission` for
+up to 100 copies) and save its JSON output. Then run
+`tools/cloud_release.py assemble-cloud --plan <plan.json>` with one
+`--confirm-replacement <region>` per listed replacement. It requires terminal
+`Import` and `Replace` confirmations, verifies each imported copy, and assembles
+against matching emitted outputs in that machine's checkout. It does not start
+a VM or publish to production; obtain separate VM-cost approval before using
+an assembly VM. Partial imports can remain after a failure.
 
 For recovery, use
 `tools/regional_staging.py --help` and `tools/local_releases.py --help` with

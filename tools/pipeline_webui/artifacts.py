@@ -33,7 +33,8 @@ class Artifacts:
             options["python"] = python
         self.releases = LocalReleases(self.staging, release_root, **options)
         self.production = (ProductionCandidates(
-            self.staging, LocalReleases(self.staging, self.staging.data / "cloud_release_candidates", **options), remote)
+            self.staging, LocalReleases(self.staging, self.staging.data / "cloud_release_candidates", **options),
+            remote, cloud_staging)
                            if remote is not None else None)
         self.candidates = CouncilCandidateStore(
             self.staging.data, staging=self.staging, root=None, **options)
@@ -117,7 +118,8 @@ class Artifacts:
                           "release_verify", "release_compare", "release_approve", "release_activate",
                           "release_rollback", "release_policy", "release_cleanup", "release_publish",
                           "cloud_submit", "cloud_submit_builds", "cloud_import", "cloud_catalog",
-                          "production_plan", "production_assemble", "production_gate", "production_verify"}:
+                          "production_plan", "production_cloud_plan", "production_cloud_assemble",
+                          "production_assemble", "production_gate", "production_verify"}:
             raise ArtifactError("Unknown operation")
         if (action.startswith(("release_", "production_")) or action in {"stage_batch", "cloud_submit", "cloud_submit_builds", "cloud_import", "cloud_catalog"}) and not isinstance(value, dict):
             raise ArtifactError("Operation request must be an object")
@@ -164,6 +166,19 @@ class Artifacts:
             if action.startswith("production_"):
                 if action == "production_plan":
                     result = self.production.plan(value.get("staging_ids"))
+                elif action == "production_cloud_plan":
+                    result = self.production.plan_cloud(value.get("submissions"))
+                elif action == "production_cloud_assemble":
+                    if value.get("replacement_confirmation") != "Import and Replace":
+                        raise ArtifactError("Type Import and Replace to approve cloud retrieval and replacements")
+                    reviewed = self.get(value.get("plan_operation_id"))
+                    if reviewed.get("action") != "production_cloud_plan" or reviewed.get("status") != "succeeded":
+                        raise ArtifactError("Review a successful cloud production plan first", 409)
+                    plan = reviewed.get("result")
+                    if not isinstance(plan, dict):
+                        raise ArtifactError("Cloud production plan result is invalid", 409)
+                    result = self.production.assemble_cloud(
+                        plan, plan.get("unverified_replacements"))
                 elif action == "production_assemble":
                     if value.get("replacement_confirmation") != "Replace":
                         raise ArtifactError("Type Replace to confirm the listed unverified replacements")

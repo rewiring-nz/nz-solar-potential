@@ -27,7 +27,7 @@ from typing import Any
 from src.region_ids import is_grid_selection_id
 from tools.artifact_common import ArtifactError
 from tools.pipeline_webui import region_catalog as RC
-from tools.pipeline_webui.common import DATA, read_json, web_dir
+from tools.pipeline_webui.common import DATA, read_json, run_status, web_dir
 
 CACHE_SECONDS = 3.0
 MODEL_CACHE_SECONDS = 60.0
@@ -162,7 +162,7 @@ def attempts(data: Path = DATA, runs: dict | None = None, jobs: list | None = No
             if not region:
                 continue
             run_id = Path(run["run_dir"]).name if run.get("run_dir") else None
-            status = run.get("status") or job.get("status")
+            status = run_status(job, run)
             if job.get("status") in ACTIVE and status not in ("succeeded", "failed", "cancelled"):
                 status = job["status"] if status in (None, "pending", "queued") else status
             entry = {**options, "region": region, "status": status, "run_id": run_id,

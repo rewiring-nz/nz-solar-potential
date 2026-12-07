@@ -167,11 +167,14 @@ def test_cloud_catalog_lists_committed_manifests_and_reports_corruption():
         # A partial upload without a manifest must not appear as a submission.
         runner.objects[f"{cloud.root}/{'f' * 32}/artifacts/partial"] = {"bytes": b"x"}
         catalog = cloud.catalog()
+        summary = cloud.staging.verify(identifier)["summary"]
         assert catalog["submissions"] == [{
             "staging_id": identifier, "region_id": "pilot",
             "source_manifest_sha256": submitted["source_manifest_sha256"],
             "staged_at": cloud.staging.verify(identifier)["staged_at"],
             "bytes": submitted["bytes"], "artifact_count": submitted["artifact_count"],
+            "summary": {key: summary.get(key) for key in
+                        ("n", "n_est", "panel_count", "kwh", "built_at", "git", "centroid", "elevation")},
         }]
         assert not catalog["errors"]
         runner.objects[f"{cloud.root}/{identifier}/manifest.json"]["metadata"]["sha256"] = "0" * 64
@@ -231,6 +234,58 @@ def test_production_candidate_imports_pinned_cloud_copies_only_after_confirmatio
         record = service.assemble(plan, ["pilot"])
         assert service.releases.verify(record["release_id"])["region_builds"]["pilot"]["staging_id"] == identifier
         assert service.releases.state()["active"] is None
+
+
+def test_cloud_candidate_overlays_submission_and_carries_verified_live_regions():
+    from tools.cloud_release import ProductionCandidates
+    from tools.local_releases import LocalReleases
+    from test_local_releases import emitted, fixture_assembler
+
+    with tempfile.TemporaryDirectory() as tmp:
+        source = StagingStore(Path(tmp) / "producer" / "data")
+        emitted(source.data, "pilot", "1")
+        identifier = source.stage("pilot")["staging_id"]
+        runner = FakeGcloud()
+        cost_model = {"egress_per_gb_nzd": "0.12", "storage_monthly_per_gb_nzd": "0.03",
+                      "round_up_nzd": "0.50"}
+        producer = CloudStaging(source, "gs://private-test-bucket", cost_model,
+                                runner=runner, gcloud="/fake/gcloud")
+        submitted = producer.submit([identifier])["submissions"][0]
+
+        data = Path(tmp) / "assembly" / "data"
+        staging = StagingStore(data)
+        emitted(data, "other", "2")
+        class Remote:
+            def live_published_regions(self):
+                return {"data_base": "https://example.test/v1/", "data_version": "1",
+                        "regions": ["pilot", "other"], "checkout_matches_live": True}
+
+            def published_region_summary(self, _base, region):
+                raw = (data / "out" / region / "summary.json").read_bytes()
+                return raw, json.loads(raw)
+
+        cloud = CloudStaging(staging, producer.bucket, cost_model,
+                             runner=runner, gcloud="/fake/gcloud")
+        releases = LocalReleases(staging, data / "cloud_release_candidates",
+                                 assembler=fixture_assembler)
+        service = ProductionCandidates(staging, releases, Remote(), cloud)
+        selections = [{"staging_id": identifier,
+                       "source_manifest_sha256": submitted["source_manifest_sha256"]}]
+        plan = service.plan_cloud(selections)
+        assert plan["regions"]["pilot"]["kind"] == "submission"
+        assert plan["regions"]["other"]["kind"] == "live-carry"
+        assert plan["unverified_replacements"] == ["pilot"]
+        assert plan["import_estimate"]["bytes"] == submitted["bytes"]
+        assert plan["import_estimate"]["cost_nzd"] == "0.50"
+        assert "not a spending cap" in plan["import_estimate"]["cost_warning"]
+
+        record = service.assemble_cloud(plan, ["pilot"])
+        candidate = releases.verify(record["release_id"])
+        assert set(candidate["region_builds"]) == {"pilot", "other"}
+        assert candidate["region_builds"]["pilot"]["manifest_sha256"] == submitted["source_manifest_sha256"]
+        assert candidate["summaries"]["other"] == json.loads(
+            (data / "out" / "other" / "summary.json").read_text())
+        assert releases.state()["active"] is None
 
 
 def test_developer_candidate_upload_is_bound_to_frozen_staging():
@@ -503,6 +558,7 @@ if __name__ == "__main__":
     test_local_corruption_prevents_any_upload()
     test_cloud_catalog_lists_committed_manifests_and_reports_corruption()
     test_production_candidate_imports_pinned_cloud_copies_only_after_confirmation()
+    test_cloud_candidate_overlays_submission_and_carries_verified_live_regions()
     test_developer_candidate_upload_is_bound_to_frozen_staging()
     test_developer_panel_snapshot_and_upload_revalidate_the_confirmed_copy()
     test_server_checksum_and_unexpected_objects_are_rejected()

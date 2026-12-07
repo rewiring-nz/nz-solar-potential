@@ -138,6 +138,17 @@ if [ -n "$DEVELOPER_UPLOAD" ] || [ -n "$DEVELOPER_UPLOAD_SHA256" ]; then
 fi
 case "$REGIONS" in *[!a-z0-9_/\ -]*) echo "region ids are LINZ locality ids <council>/<town>/<suburb> (lower-case letters, digits, - and /) or legacy names (lower-case letters, digits and _)"; exit 2 ;; esac
 
+if [ -n "$PREVIEW_USER" ] && [ -z "$DEVELOPER_UPLOAD" ]; then
+  git fetch --quiet origin "$REF" || { echo "Cannot fetch pushed Developer code"; exit 1; }
+  revision=$(git rev-parse FETCH_HEAD) || { echo "Cannot pin pushed Developer code"; exit 1; }
+  case "$revision" in *[!a-f0-9]*|"") echo "Invalid pushed revision"; exit 1 ;; esac
+  git cat-file -e "$revision:tools/developer_queue.py" 2>/dev/null || {
+    echo "Pushed Developer revision $revision does not support the queue launcher. Commit and push the queue code before retrying."
+    exit 1
+  }
+  echo "Developer pinned pushed revision: $revision"
+fi
+
 # Decide the paid referee here, before any cloud call: the build on the VM runs
 # without a terminal and so could only decline.
 if [ "$MODE" = "--yield-only" ]; then
@@ -192,14 +203,19 @@ echo "  running"
 
 skip_sync=0
 if [ -n "$PREVIEW_USER" ] && [ -z "$DEVELOPER_UPLOAD" ]; then
-  revision=$(git rev-parse "origin/$REF") || { echo "Cannot pin pushed Developer code"; exit 1; }
-  case "$revision" in *[!a-f0-9]*|"") echo "Invalid pushed revision"; exit 1 ;; esac
   current=$(SSH "git -C ~/solar-developer rev-parse HEAD 2>/dev/null")
   [ "$current" = "$revision" ] && skip_sync=1
 fi
 if [ "$skip_sync" -eq 0 ]; then
   VM_USER="${VM_USER:-j}" SYNC_VM="$VM" SYNC_ZONE="$ZONE" SYNC_PROJECT="$PROJECT" \
     tools/sync_vm.sh --ref "$REF" || exit 1
+fi
+if [ -n "$PREVIEW_USER" ] && [ -z "$DEVELOPER_UPLOAD" ]; then
+  source_revision=$(SSH "git -C ~/solar-map rev-parse HEAD") || exit 1
+  [ "$source_revision" = "$revision" ] || {
+    echo "VM source revision differs from pinned Developer code; retry after the queue drains and code is synced."
+    exit 1
+  }
 fi
 
 REMOTE_HANDOFF=""

@@ -1,5 +1,16 @@
 # Backlog
 
+Aranui's Developer selection failed before submission because the launcher
+passed queue arguments to the older `ee1f38e1` VM code. Bexley's unstarted
+child run then remained queued in the failed batch despite leaving the queue.
+Terminal batches now close stranded child runs, startup repairs older records,
+and area history applies the same rule without altering retained VM work.
+The Developer launcher refreshes and pins pushed code before VM use and refuses
+revisions without the queue entry point or a mismatched VM source revision.
+Job, catalogue and cloud-launcher regression suites pass offline. Bexley's
+saved attempt is repaired as cancelled/unstarted; no new cloud build has
+been launched.
+
 Developer previews now use a durable VM-owned queue in the separate
 `~/solar-developer` worktree, with one independently observable/cancellable
 regional task per area using the Local coordinator and worker. Later approved

@@ -605,6 +605,27 @@ def test_developer_rejects_missing_or_wrong_vm_snapshots():
         assert job["status"] == "failed" and "differs" in job["error"]
 
 
+def test_failed_developer_submission_closes_unstarted_areas_and_repairs_old_records():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _cloud_manager(Path(tmp))
+        m.cloud_builder = lambda target, py, regions, paid, candidate_selection_id=None: [
+            py, "-c", "import sys; print('submission rejected'); sys.exit(2)"]
+        job = _wait(m, m.start(_cloud_estimate("developer", "a", "b")))
+        m.wait(5)
+        assert job["status"] == "failed"
+        assert [run["status"] for run in job["runs"]] == ["failed", "cancelled"]
+        assert "Batch failed" in job["runs"][1]["error"]
+        assert not m.queue()["cloud"]["work_items"]
+        job["runs"][1].update(status="queued", finished=None, error=None)
+        m._save(job)
+        reopened = JobManager(m.data, ROOT, sys.executable)
+        repaired = reopened.load(job["job_id"])
+        assert repaired["runs"][0]["status"] == "failed"
+        assert repaired["runs"][1]["status"] == "cancelled"
+        assert repaired["runs"][1]["finished"] == job["finished"]
+        assert not reopened.queue()["cloud"]["work_items"]
+
+
 def test_developer_reconnect_only_observes_original_request():
     from unittest.mock import patch
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -922,6 +943,7 @@ if __name__ == "__main__":
                  test_cloud_lane_runs_beside_local_and_records_outputs,
                  test_developer_vm_tasks_accept_later_submissions_and_cancel_individually,
                  test_developer_rejects_missing_or_wrong_vm_snapshots,
+                 test_failed_developer_submission_closes_unstarted_areas_and_repairs_old_records,
                  test_developer_reconnect_only_observes_original_request,
                  test_developer_records_verified_source_snapshot_without_vm_calls,
                  test_developer_staging_jobs_capture_candidate_and_require_verified_result,

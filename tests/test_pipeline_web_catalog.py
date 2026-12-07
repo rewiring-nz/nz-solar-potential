@@ -139,6 +139,12 @@ def test_attempts_join_jobs_and_runs():
         assert [e["status"] for e in out] == ["queued", "failed", "succeeded"], out
         assert out[0]["job_id"] == "j2" and out[1]["job_id"] is None
         assert out[2]["include_imagery"] is False and out[2]["git"] == "abc123"
+        jobs[1]["status"] = "failed"
+        out = RS.attempts(data, jobs=jobs)[region]
+        assert out[0]["status"] == "cancelled", "a failed batch cannot leave a phantom queue entry"
+        jobs[1].update(status="interrupted", developer_request_id="request")
+        assert RS.attempts(data, jobs=jobs)[region][0]["status"] == "pending", \
+            "disconnected VM tasks must retain their last-known state for reconnect"
 
 
 def test_is_stale():

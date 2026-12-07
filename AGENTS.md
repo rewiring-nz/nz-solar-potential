@@ -91,7 +91,8 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   A restart invalidates the old token; opening the new link updates open tabs.
   It warns when combined map tiles or heatmap metadata are missing.
   The local web panel (#12) has a Local / Developer /
-  Published target toggle: choose LINZ localities, estimate (cloud targets add
+  Published target toggle plus a separate Staging workspace: choose LINZ
+  localities, estimate (cloud targets add
   an NZD cost, not a spending cap), typed `yes`, queued builds in a local lane
   and a cloud lane (shared VM), live log, cancel. Developer runs
   `tools/pipeline.py --mode cloud --cloud build` (preview under `devel/<alias>/`);
@@ -123,6 +124,12 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   (`/api/catalog*`, `tests/test_pipeline_web_catalog.py`). The former
   `data-explorer.html` URL redirects to this page. See
   [docs/data-maintainers/web-pipeline.md](docs/data-maintainers/web-pipeline.md).
+  Staging lists committed remote submission manifests and their summary metadata.
+  Its overlay-candidate workflow imports submissions and carries forward matching
+  emitted outputs from this checkout; it creates a local preview only and does
+  not provide shared-VM assembly or production promotion. Before import, the
+  reviewed plan shows a conservative transfer estimate (not a spending cap) and
+  requires `Import and Replace` confirmation.
 - Developer Layers shows an advisory, timestamped source-footprint snapshot
   captured at the end of a successful Developer build and transferred in the
   job log (`tools/pipeline_webui/remote_source_catalog.py`). It may be stale or
@@ -228,6 +235,11 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   measure areas or artifacts within the current phase, not whole-task progress.
   Disconnected views retain last-known cards with a warning instead of
   displaying stale progress as live.
+  Failed batches cancel unstarted child runs; startup repairs older terminal
+  records with active child states. Interrupted accepted Developer requests
+  retain VM task states for reconnect. Developer launches fetch and pin pushed
+  code before VM use, require the queue entry point and verify the VM source
+  revision before submitting (`tools/remote_build.sh`).
 - The web pipeline's build dialog can split localities into a bounding-box
   grid (Off by default; Auto splits only localities over 12,000 buildings into
   N = ceil(sqrt(buildings/12,000)) per side, clamped 2-10; or fixed 2x2-10x10),

@@ -213,6 +213,61 @@ def test_developer_workspace_uses_separate_worktree():
         assert refused.returncode != 0 and "drain it" in refused.stderr
 
 
+def test_developer_refreshes_pushed_revision_and_rejects_old_code_before_vm_use():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "tools").mkdir()
+        script = root / "tools/remote_build.sh"
+        script.write_text((ROOT / "tools/remote_build.sh").read_text())
+        (root / "config.py").write_text(
+            "CLOUD_SHARED_BUILD = dict(project='p', vm='v', zone='z', ssh_user='u')\n")
+        binaries = root / "bin"
+        binaries.mkdir()
+        git = binaries / "git"
+        git.write_text(
+            '#!/bin/sh\nprintf "git %s\\n" "$*" >> "$CALLS"\n'
+            'case "$1" in\n'
+            'fetch) exit "$FETCH_EXIT" ;;\n'
+            'rev-parse) printf "%s\\n" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;\n'
+            'cat-file) exit "$QUEUE_EXIT" ;;\n'
+            '*) exit 1 ;;\nesac\n')
+        git.chmod(0o755)
+        gcloud = binaries / "gcloud"
+        gcloud.write_text(
+            '#!/bin/sh\nprintf "gcloud %s\\n" "$*" >> "$CALLS"\n'
+            'if [ "$VM_MISMATCH" = 1 ]; then\n'
+            '  case "$*" in\n'
+            '    *describe*) echo RUNNING; exit 0 ;;\n'
+            '    *"echo up"*) echo up; exit 0 ;;\n'
+            '    *"solar-developer rev-parse"*) echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; exit 0 ;;\n'
+            '    *"solar-map rev-parse"*) echo bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb; exit 0 ;;\n'
+            '  esac\nfi\n'
+            'echo "VM inspection stopped by test" >&2\nexit 1\n')
+        gcloud.chmod(0o755)
+        calls = root / "calls"
+        env = dict(os.environ, PATH=f"{binaries}{os.pathsep}{os.environ['PATH']}",
+                   CALLS=str(calls))
+        for fetch_exit, queue_exit, mismatch, expected in (
+                ("1", "0", "0", "Cannot fetch"), ("0", "1", "0", "does not support"),
+                ("0", "0", "0", "could not inspect VM"),
+                ("0", "0", "1", "VM source revision differs")):
+            calls.write_text("")
+            result = subprocess.run(
+                ["bash", str(script), "--preview-user", "tester",
+                 "--regions", "pilot", "--no-paid-referee"],
+                env=dict(env, FETCH_EXIT=fetch_exit, QUEUE_EXIT=queue_exit, VM_MISMATCH=mismatch),
+                capture_output=True, text=True, timeout=10)
+            assert result.returncode != 0 and expected in result.stdout, result.stdout + result.stderr
+            commands = calls.read_text().splitlines()
+            assert commands[0] == "git fetch --quiet origin main"
+            if fetch_exit == "0":
+                assert commands[1] == "git rev-parse FETCH_HEAD"
+            assert any(line.startswith("gcloud ") for line in commands) == (
+                fetch_exit == queue_exit == "0")
+            assert not any("instances start" in line for line in commands)
+            assert not any("--queue submit" in line for line in commands)
+
+
 class FakeRunner:
     """gcloud describe and git, answering from a dict; records every command."""
 
@@ -679,6 +734,7 @@ if __name__ == "__main__":
                  test_developer_stops_before_preview_on_regional_failure,
                  test_developer_approved_mapped_plan_uses_vm_cache_and_rejects_tampering,
                  test_developer_workspace_uses_separate_worktree,
+                 test_developer_refreshes_pushed_revision_and_rejects_old_code_before_vm_use,
                  test_commands_never_publish_past_the_gate, test_output_parsing,
                  test_developer_source_catalogue_is_bounded_and_verified,
                  test_cost_hours_and_wording, test_vm_status_is_cached_and_reports_errors,

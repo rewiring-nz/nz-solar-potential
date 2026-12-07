@@ -4,28 +4,221 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
+import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.artifact_common import ArtifactError, artifact_id
+from tools.artifact_common import ArtifactError, artifact_id, inventory, now
 from tools.local_releases import LocalReleases, atomic_document, digest, read_document
 from tools.pipeline_webui.remote_catalog import RemoteCatalog
+from tools.cloud_staging import CloudStaging, inventory_hash
 from tools.regional_staging import StagingStore, manifest_hash
 
 
 class ProductionCandidates:
     """Assemble complete staged regions against a pinned production snapshot."""
 
-    def __init__(self, staging: StagingStore, releases: LocalReleases, remote: RemoteCatalog):
+    def __init__(self, staging: StagingStore, releases: LocalReleases, remote: RemoteCatalog,
+                 cloud_staging: CloudStaging | None = None):
         self.staging = staging
         self.releases = releases
         self.remote = remote
+        self.cloud_staging = cloud_staging
+
+    def plan_cloud(self, submissions: list[dict]) -> dict:
+        """Plan a partial production update, carrying only VM outputs matching live summaries."""
+        if self.cloud_staging is None:
+            raise ArtifactError("Cloud production staging is not configured", 503)
+        if (not isinstance(submissions, list) or not submissions or len(submissions) > 100
+                or any(not isinstance(item, dict) for item in submissions)):
+            raise ArtifactError("Select between one and 100 remote submissions")
+        requested = {}
+        for item in submissions:
+            identifier = artifact_id(item.get("staging_id"))
+            sha = item.get("source_manifest_sha256")
+            if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{64}", sha):
+                raise ArtifactError("Each submission needs its source manifest SHA-256")
+            if identifier in requested:
+                raise ArtifactError("A cloud submission was selected more than once")
+            requested[identifier] = sha
+
+        catalog = self.cloud_staging.catalog()
+        available = {row["staging_id"]: row for row in catalog["submissions"]}
+        selected = {}
+        for identifier, sha in requested.items():
+            row = available.get(identifier)
+            if row is None or row["source_manifest_sha256"] != sha:
+                raise ArtifactError(f"Cloud submission {identifier} is missing, invalid or changed", 409)
+            region = row["region_id"]
+            if region in selected:
+                raise ArtifactError(f"Choose only one cloud submission for {region}", 409)
+            selected[region] = {
+                "kind": "submission", "staging_id": identifier,
+                "source_manifest_sha256": sha, "bytes": row["bytes"],
+            }
+
+        baseline = self.remote.live_published_regions()
+        if not baseline.get("checkout_matches_live"):
+            raise ArtifactError("The VM checkout does not match the live production configuration", 409)
+        live_regions = set(baseline["regions"])
+        region_sources = dict(selected)
+        for region in sorted(live_regions - selected.keys()):
+            raw, published_summary = self.remote.published_region_summary(
+                baseline["data_base"], region)
+            source = self.staging.data / "out" / region
+            summary_path = source / "summary.json"
+            if not summary_path.is_file() or summary_path.is_symlink():
+                raise ArtifactError(
+                    f"{region} has no safe emitted output on the shared VM; stage it for this candidate", 409)
+            if summary_path.read_bytes() != raw:
+                raise ArtifactError(
+                    f"{region} on the shared VM does not match its live production summary; stage it", 409)
+            summary = self.releases._regional_summary(source, region)
+            if summary != published_summary:
+                raise ArtifactError(f"{region}: shared-VM output summary differs from production", 409)
+            files = inventory(source)
+            region_sources[region] = {
+                "kind": "live-carry", "summary_sha256": digest(summary_path),
+                "inventory_sha256": inventory_hash(files),
+                "bytes": sum(item["bytes"] for item in files),
+            }
+
+        import_estimate = self.cloud_staging.estimate_import([
+            {"staging_id": source["staging_id"],
+             "source_manifest_sha256": source["source_manifest_sha256"],
+             "bytes": source["bytes"]}
+            for source in selected.values()
+        ])
+        all_regions = sorted(region_sources)
+        if any(a != b and b.startswith(a + "/") for a in all_regions for b in all_regions):
+            raise ArtifactError("Overlapping parent/child region namespaces cannot be assembled", 409)
+        replacements = sorted(live_regions & selected.keys())
+        return {
+            "mode": "cloud-overlay-v1",
+            "baseline": {"data_base": baseline["data_base"], "data_version": baseline["data_version"],
+                         "regions": sorted(live_regions)},
+            "submissions": [{"staging_id": identifier, "source_manifest_sha256": sha}
+                            for identifier, sha in sorted(requested.items())],
+            "import_estimate": import_estimate,
+            "regions": dict(sorted(region_sources.items())),
+            "unverified_replacements": replacements,
+            "warnings": [
+                "Staged submissions replace their selected regions and are not proven identical to production.",
+                "Untouched regions are carried from the VM only when their emitted summary exactly matches "
+                "the live published summary and their regional output contract passes.",
+                "Terrain and markup are not included; 3D is disabled.",
+            ],
+        }
+
+    def assemble_cloud(self, plan: dict, confirmed_replacements: list[str]) -> dict:
+        """Import pinned remote inputs and assemble the overlay on the shared build VM."""
+        if not isinstance(plan, dict) or plan.get("mode") != "cloud-overlay-v1":
+            raise ArtifactError("Provide a reviewed cloud production plan")
+        if self.plan_cloud(plan.get("submissions")) != plan:
+            raise ArtifactError("Production or staged inputs changed; review the plan again", 409)
+        if (not isinstance(confirmed_replacements, list)
+                or any(not isinstance(region, str) for region in confirmed_replacements)
+                or sorted(confirmed_replacements) != plan["unverified_replacements"]):
+            raise ArtifactError("Confirm every unverified production replacement", 409)
+        state = self.releases.state()
+        if state["active"] is not None:
+            raise ArtifactError("Production candidate assembly requires an inactive release store", 409)
+
+        temporary_parent = self.staging.data / ".cloud-production-inputs"
+        temporary_parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="candidate-", dir=temporary_parent) as temporary:
+            scratch = StagingStore(self.staging.data, Path(temporary) / "staging")
+            cloud = CloudStaging(scratch, self.cloud_staging.bucket, self.cloud_staging.cost_model,
+                                 runner=self.cloud_staging._runner, gcloud=self.cloud_staging._gcloud)
+            selected_ids = {}
+            for submission in plan["submissions"]:
+                manifest = cloud.import_submission(
+                    submission["staging_id"], submission["source_manifest_sha256"])
+                selected_ids[manifest["region_id"]] = manifest["staging_id"]
+
+            identifiers = dict(selected_ids)
+            for region, source in plan["regions"].items():
+                if source["kind"] != "live-carry":
+                    continue
+                identifier = uuid.uuid4().hex
+                origin = self.staging.data / "out" / region
+                before = inventory(origin)
+                if (inventory_hash(before) != source["inventory_sha256"]
+                        or digest(origin / "summary.json") != source["summary_sha256"]):
+                    raise ArtifactError(f"{region}: shared-VM output changed; review the plan again", 409)
+                staged = scratch.root / identifier
+                partial = scratch.root / f".incomplete-{identifier}"
+                partial.mkdir(parents=True)
+                artifacts = partial / "artifacts"
+                artifacts.mkdir()
+                for item in before:
+                    target = artifacts / item["path"]
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    os.link(origin / item["path"], target)
+                if inventory(artifacts) != before or inventory(origin) != before:
+                    raise ArtifactError(f"{region}: output changed while preparing candidate inputs", 409)
+                summary = json.loads((artifacts / "summary.json").read_text(encoding="utf-8"))
+                atomic_document(partial / "manifest.json", {
+                    "schema_version": 2, "staging_id": identifier, "region_id": region,
+                    "staged_at": now(), "built_at": summary.get("built_at"),
+                    "producer_ref": summary.get("git"), "summary": summary,
+                    "artifacts": before, "scope": "production-baseline-carry",
+                })
+                scratch._verify(partial, identifier)
+                partial.rename(staged)
+                scratch._set_current_many({region: identifier})
+                identifiers[region] = identifier
+
+            if self.plan_cloud(plan["submissions"]) != plan:
+                raise ArtifactError("Production or staged inputs changed during assembly; review again", 409)
+            builder = LocalReleases(
+                scratch, self.releases.root, frontend=self.releases.frontend,
+                python=self.releases.python, assembler=self.releases.assembler)
+            candidate = builder.create([identifiers[r] for r in sorted(identifiers)], state["generation"])
+
+        self._verify_cloud_candidate(candidate, plan)
+        identifier = candidate["release_id"]
+        record = {
+            "version": 1, "release_id": identifier,
+            "manifest_sha256": digest(self.releases.path(identifier) / "manifest.json"),
+            "plan": plan, "confirmed_replacements": sorted(confirmed_replacements),
+        }
+        atomic_document(self.releases.root / "production-plans" / f"{identifier}.json", record)
+        if self.plan_cloud(plan["submissions"]) != plan:
+            raise ArtifactError("Production or staged inputs changed after assembly; review again", 409)
+        return record
+
+    def _verify_cloud_candidate(self, candidate: dict, plan: dict) -> None:
+        sources = plan["regions"]
+        if set(candidate["region_builds"]) != set(sources):
+            raise ArtifactError("Candidate region coverage differs from the reviewed plan", 409)
+        for region, source in sources.items():
+            build = candidate["region_builds"][region]
+            if source["kind"] == "submission":
+                if (build.get("staging_id") != source["staging_id"]
+                        or build.get("manifest_sha256") != source["source_manifest_sha256"]):
+                    raise ArtifactError(f"{region}: candidate does not contain its pinned submission", 409)
+            elif source["kind"] == "live-carry":
+                _, published_summary = self.remote.published_region_summary(
+                    plan["baseline"]["data_base"], region)
+                if candidate["summaries"].get(region) != published_summary:
+                    raise ArtifactError(f"{region}: candidate changed a carried production summary", 409)
+            else:
+                raise ArtifactError(f"{region}: candidate plan has an unknown source kind", 409)
+
+    def _current_plan(self, plan: dict) -> dict:
+        if plan.get("mode") == "cloud-overlay-v1":
+            return self.plan_cloud(plan.get("submissions"))
+        identifiers = [value["staging_id"] for value in plan["region_builds"].values()]
+        return self.plan(identifiers)
 
     def import_cloud(self, cloud, submissions: list[dict], confirmed: bool) -> list[str]:
         """Import explicitly pinned submissions before planning a production candidate."""
@@ -126,15 +319,24 @@ class ProductionCandidates:
                 or not isinstance(plan, dict)
                 or record.get("confirmed_replacements") != plan.get("unverified_replacements")):
             raise ArtifactError("Invalid production candidate review record", 409)
-        try:
-            identifiers = [value["staging_id"] for value in plan["region_builds"].values()]
-        except (KeyError, TypeError, AttributeError) as exc:
-            raise ArtifactError("Invalid production candidate review record", 409) from exc
+        if plan.get("mode") == "cloud-overlay-v1":
+            submissions = plan.get("submissions")
+            if not isinstance(submissions, list):
+                raise ArtifactError("Invalid production candidate review record", 409)
+        else:
+            try:
+                identifiers = [value["staging_id"] for value in plan["region_builds"].values()]
+            except (KeyError, TypeError, AttributeError) as exc:
+                raise ArtifactError("Invalid production candidate review record", 409) from exc
         candidate = self.releases.verify(identifier)
         manifest_path = self.releases.path(identifier) / "manifest.json"
+        if plan.get("mode") == "cloud-overlay-v1":
+            self._verify_cloud_candidate(candidate, plan)
+        candidate_matches = (set(candidate["region_builds"]) == set(plan["regions"])
+                             if plan.get("mode") == "cloud-overlay-v1"
+                             else candidate["region_builds"] == plan["region_builds"])
         if (digest(manifest_path) != record.get("manifest_sha256")
-                or candidate["region_builds"] != plan["region_builds"]
-                or self.plan(identifiers) != plan):
+                or not candidate_matches or self._current_plan(plan) != plan):
             raise ArtifactError("Candidate, staged inputs or live production changed; review again", 409)
         command = [self.releases.python, str(ROOT / "tools/predeploy_check.py"),
                    "--candidate-dir", str(self.releases.path(identifier))]
@@ -143,8 +345,11 @@ class ProductionCandidates:
         log.write_text(result.stdout + result.stderr, encoding="utf-8")
         if result.returncode:
             raise ArtifactError(f"Production gate failed (exit {result.returncode}); inspect {log}", 409)
-        if (self.releases.verify(identifier) != candidate or digest(manifest_path) != record["manifest_sha256"]
-                or read_document(plan_path) != record or self.plan(identifiers) != plan):
+        verified_candidate = self.releases.verify(identifier)
+        if plan.get("mode") == "cloud-overlay-v1":
+            self._verify_cloud_candidate(verified_candidate, plan)
+        if (verified_candidate != candidate or digest(manifest_path) != record["manifest_sha256"]
+                or read_document(plan_path) != record or self._current_plan(plan) != plan):
             raise ArtifactError("Candidate or live production changed during the gate; review again", 409)
         checked = {"version": 1, "release_id": identifier, "manifest_sha256": record["manifest_sha256"],
                    "plan_sha256": digest(plan_path), "gate_sha256": digest(ROOT / "tools/predeploy_check.py"),
@@ -171,10 +376,14 @@ class ProductionCandidates:
                     or checked.get("release_id") != identifier):
                 raise ArtifactError("Invalid production gate or review record", 409)
             try:
-                identifiers = [value["staging_id"] for value in plan["region_builds"].values()]
                 candidate = self.releases.verify(identifier)
-                if (candidate["region_builds"] != plan["region_builds"]
-                        or self.plan(identifiers) != plan
+                if plan.get("mode") == "cloud-overlay-v1":
+                    self._verify_cloud_candidate(candidate, plan)
+                    candidate_matches = set(candidate["region_builds"]) == set(plan["regions"])
+                else:
+                    candidate_matches = candidate["region_builds"] == plan["region_builds"]
+                if (not candidate_matches
+                        or self._current_plan(plan) != plan
                         or checked["manifest_sha256"] != record["manifest_sha256"]
                         or checked["manifest_sha256"] != digest(self.releases.path(identifier) / "manifest.json")
                         or checked["plan_sha256"] != digest(plan_path)
@@ -195,8 +404,13 @@ def main(argv: list[str] | None = None) -> int:
     assembly = commands.add_parser("assemble")
     assembly.add_argument("staging_ids", nargs="+")
     cloud_assembly = commands.add_parser("assemble-cloud")
-    cloud_assembly.add_argument("--submission", action="append", required=True,
-                                help="pinned STAGING_ID:SOURCE_MANIFEST_SHA256 (repeatable)")
+    cloud_assembly.add_argument("--plan", type=Path, required=True,
+                                help="JSON plan returned by plan-cloud")
+    cloud_assembly.add_argument("--confirm-replacement", action="append", default=[],
+                                help="region explicitly approved for replacement (repeatable)")
+    cloud_plan = commands.add_parser("plan-cloud")
+    cloud_plan.add_argument("--submission", action="append", required=True,
+                            help="pinned STAGING_ID:SOURCE_MANIFEST_SHA256 (repeatable)")
     check = commands.add_parser("gate")
     check.add_argument("release_id")
     verify = commands.add_parser("verify-gate")
@@ -205,28 +419,42 @@ def main(argv: list[str] | None = None) -> int:
     try:
         staging = StagingStore(args.data, args.staging_root)
         releases = LocalReleases(staging, args.release_root or args.data / "cloud_release_candidates")
-        service = ProductionCandidates(staging, releases, RemoteCatalog())
+        import config
+        from tools.cloud_staging import CloudStaging
+
+        settings = config.CLOUD_SHARED_BUILD
+        cloud = CloudStaging(staging, settings["artifact_staging_bucket"], settings["preview_cost_model"])
+        service = ProductionCandidates(staging, releases, RemoteCatalog(), cloud)
+        if args.action == "plan-cloud":
+            selections = []
+            for value in args.submission:
+                identifier, separator, sha = value.partition(":")
+                if not separator:
+                    raise ArtifactError("Each submission must be STAGING_ID:SOURCE_MANIFEST_SHA256")
+                selections.append({"staging_id": identifier, "source_manifest_sha256": sha})
+            result = service.plan_cloud(selections)
+            print(json.dumps(result, indent=2))
+            return 0
         if args.action in {"assemble", "assemble-cloud"}:
             if args.action == "assemble-cloud":
-                import config
-                from tools.cloud_staging import CloudStaging
-
-                selections = []
-                for value in args.submission:
-                    identifier, separator, sha = value.partition(":")
-                    if not separator:
-                        raise ArtifactError("Each submission must be STAGING_ID:SOURCE_MANIFEST_SHA256")
-                    selections.append({"staging_id": identifier, "source_manifest_sha256": sha})
-                settings = config.CLOUD_SHARED_BUILD
-                cloud = CloudStaging(staging, settings["artifact_staging_bucket"], settings["preview_cost_model"])
-                print(f"Import {len(selections)} pinned submissions from {cloud.root}/. "
-                      "Cloud retrieval and transfer may incur charges. VM use needs separate cost approval.",
-                      flush=True)
-                print(json.dumps(selections, indent=2), flush=True)
+                plan = json.loads(args.plan.read_text(encoding="utf-8"))
+                if not isinstance(plan, dict):
+                    raise ArtifactError("Cloud candidate plan must be a JSON object")
+                if not sys.stdin.isatty():
+                    raise ArtifactError("Cloud candidate assembly requires interactive Import confirmation")
+                print(f"Import {len(plan.get('submissions', []))} pinned submissions from {cloud.root}/. "
+                      "Retrieval and transfer may incur charges.", flush=True)
                 print("Type Import to confirm retrieval: ", end="", flush=True)
-                if not sys.stdin.isatty() or input().strip() != "Import":
+                if input().strip() != "Import":
                     raise ArtifactError("Cloud retrieval declined")
-                identifiers = service.import_cloud(cloud, selections, True)
+                print("Unverified production replacements: " +
+                      (", ".join(plan.get("unverified_replacements", [])) or "none"), flush=True)
+                print("Type Replace to approve the reviewed candidate sources: ", end="", flush=True)
+                if input().strip() != "Replace":
+                    raise ArtifactError("Unverified production replacements declined")
+                result = service.assemble_cloud(plan, args.confirm_replacement)
+                print(json.dumps(result, indent=2))
+                return 0
             else:
                 identifiers = args.staging_ids
             plan = service.plan(identifiers)
