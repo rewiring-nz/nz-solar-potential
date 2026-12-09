@@ -643,10 +643,6 @@ def estimate(regions: list[str], data: Path = DATA, target: str = "local",
                             f"Published national DSM capture geometry does not fully cover "
                             f"{len(captures)} footprint(s). Its simplified boundary can include "
                             "nodata; inspect coverage before building.")
-                        if any(item["state"] == "outside" for item in captures):
-                            row["blockers"].append(
-                                "A mapped DSM footprint is outside the published capture geometry; "
-                                "review the source before building.")
                     surveys = [item for item in (batch or {}).get("capture_surveys", [])
                                if item["region"] == row["region"] and item["role"] == "dsm"]
                     if surveys:

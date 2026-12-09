@@ -187,11 +187,6 @@ def _planned_assets(plan: dict, region: str, role: str, footprint: tuple) -> tup
     coverage = plan.get("capture_coverage", [])
     if not isinstance(coverage, list) or any(not isinstance(item, dict) for item in coverage):
         raise ValueError("Invalid raster capture coverage")
-    for item in coverage:
-        if (item.get("region") == region and item.get("role") == role
-                and _bounds(item.get("footprint_wgs84"), "Capture coverage footprint") == bounds
-                and item.get("state") == "outside"):
-            raise ValueError(f"{region} {role} footprint is outside published capture geometry")
     region_box = box(*bounds)
     assets = []
     for asset in plan["assets"]:

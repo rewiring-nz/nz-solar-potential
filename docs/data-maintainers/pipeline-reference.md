@@ -340,10 +340,12 @@ reference-imagery consequences described above. National DSM plans compare
 each footprint with LINZ's published simplified capture-area geometry and
 record whether it is covered, intersects or lies outside, alongside the
 published metadata checksum. The checksum is recorded but the metadata
-download is not independently checksum-verified. This is an advisory boundary, not a valid-pixel
+download is not independently checksum-verified. This is an advisory boundary,
+not an independent build gate or valid-pixel
 mask: LINZ notes that it can include nodata. The web estimate warns on partial
-or absent overlap, and mapped preparation refuses footprints wholly outside
-the boundary rather than treating a tile rectangle as coverage. An overdue
+or absent overlap. Mapped preparation separately refuses missing STAC items or
+item bounds that do not cover the footprint; tile rectangles remain
+bounding-box coverage, not valid-pixel coverage. An overdue
 admission rechecks that coverage metadata along with asset identities; a
 changed result requires a new estimate.
 Plans also record the survey IDs, source links and capture dates of LINZ's

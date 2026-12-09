@@ -786,8 +786,10 @@ def test_mapped_batch_estimate_is_unique_inspected_and_blocked_from_execution():
             capture_state["area1"] = "outside"
             outside = E.estimate(["area1", "area2"], data=root, survey_fn=lambda *_: survey,
                                  disk_free=10**12, include_imagery=False)
-            assert any("outside the published capture geometry" in blocker
-                       for blocker in outside["regions"][0]["blockers"])
+            assert not any("outside the published capture geometry" in blocker
+                           for blocker in outside["regions"][0]["blockers"])
+            assert any("capture geometry does not fully cover" in warning
+                       for warning in outside["regions"][0]["warnings"])
             capture_state["area1"] = "intersects"
             assert all(any("preview-only" in blocker for blocker in row["blockers"])
                        for row in cold["regions"])

@@ -35,7 +35,7 @@ from src.raster_source_selection import LayerMapping, survey_requests
 
 
 class CaptureCoverageTests(unittest.TestCase):
-    def test_completely_outside_capture_geometry_is_rejected_before_fetch(self):
+    def test_completely_outside_capture_geometry_is_advisory_when_tiles_cover_footprint(self):
         bounds = [168.0, -45.0, 168.1, -44.9]
         source = {"collection_url": "https://example.test/collection.json",
                   "asset_key": "data", "expected_collection_id": "capture"}
@@ -48,10 +48,25 @@ class CaptureCoverageTests(unittest.TestCase):
             "capture_coverage": [{"region": "area", "role": "dsm",
                                   "footprint_wgs84": bounds, "state": "outside"}],
         }
-        with self.assertRaisesRegex(ValueError, "outside published capture geometry"):
-            _planned_assets(plan, "area", "dsm", bounds)
+        selected, assets = _planned_assets(plan, "area", "dsm", bounds)
+        self.assertEqual(selected["layer_id"], 101)
+        self.assertEqual(len(assets), 1)
         plan["capture_coverage"][0]["state"] = "intersects"
         self.assertEqual(len(_planned_assets(plan, "area", "dsm", bounds)[1]), 1)
+
+    def test_missing_planned_asset_is_still_rejected_outside_capture_geometry(self):
+        bounds = [168.0, -45.0, 168.1, -44.9]
+        source = {"collection_url": "https://example.test/collection.json",
+                  "asset_key": "data", "expected_collection_id": "capture"}
+        plan = {
+            "inputs": [{"region": "area", "role": "dsm", "layer_id": 101,
+                        "footprints_wgs84": [bounds], "source": source}],
+            "assets": [],
+            "capture_coverage": [{"region": "area", "role": "dsm",
+                                  "footprint_wgs84": bounds, "state": "outside"}],
+        }
+        with self.assertRaisesRegex(ValueError, "No planned raster asset intersects"):
+            _planned_assets(plan, "area", "dsm", bounds)
 
 
 @unittest.skipUnless(shutil.which("gdalbuildvrt") and shutil.which("gdal_translate"),
