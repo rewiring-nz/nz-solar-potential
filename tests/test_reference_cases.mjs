@@ -89,6 +89,17 @@ c("peak is twice off-peak, to the cent", RP.peak_ratio, Math.round(q.peak_c / q.
     c(`${area} is priced for EA region ${code}`, `${code}: ${RP.regions[code].peak_c}c`, p ? `${p.code}: ${p.peak_c}c` : "none",
       `${RP.regions[code].name}`);
   }
+  // a locality without its own entry takes its council's region; an unlisted council the site's
+  for (const [area, code] of [["wellington-city/wellington/island-bay", 23], ["wellington-city/wellington/newtown", 23],
+                              ["lower-hutt-city/lower-hutt/petone", 23], ["porirua-city/porirua/titahi-bay", 23],
+                              ["upper-hutt-city/upper-hutt/trentham", 23], ["auckland/auckland/hillcrest", 3],
+                              ["dunedin-city/dunedin/roslyn", 34]]) {
+    const p = at(area);
+    c(`${area} is priced for EA region ${code}`, `${code}: ${RP.regions[code].peak_c}c`, p ? `${p.code}: ${p.peak_c}c` : "none",
+      `${RP.regions[code].name}`);
+  }
+  c("every council with its own region names a region that exists", true,
+    Object.values(site.priceRegionByCouncil).every(k => RP.regions[k]), "site-config.js against regional_prices.js");
   const own = Object.assign({}, E.ECON_DEFAULTS, { home_peak_c: 45 });
   c("a reader's own home prices apply everywhere", null,
     E.homePricesFor("wanaka_town", { prices: RP, site, econ: own }), "home_peak_c changed in Assumptions & pricing");

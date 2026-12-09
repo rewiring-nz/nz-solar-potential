@@ -38,6 +38,14 @@ window.SITE = {
     // Cashmere is also on Orion's network.
     "christchurch-city/christchurch/cashmere": 30,
   },
+  // A locality id without an entry above takes its council's region (the
+  // first part of the id). Wellington Electricity's network (23) is Wellington
+  // City, Porirua and the Hutt Valley. Kapiti (Electra) and Wairarapa
+  // (Powerco) are other networks: add them here before their areas are served.
+  priceRegionByCouncil: {
+    "wellington-city": 23, "porirua-city": 23,
+    "lower-hutt-city": 23, "upper-hutt-city": 23,
+  },
   defaultView: { center: [168.6620, -45.0320], zoom: 15.5 },
   // Areas offered in the search box, ranked above street addresses.
   towns: [

@@ -176,7 +176,8 @@ if (typeof REGIONAL_PRICES !== "undefined" && typeof window !== "undefined" && w
   applyRegionalPrices(ECON_DEFAULTS, REGIONAL_PRICES, window.SITE.priceRegion);
 }
 // EACH AREA ITS OWN NETWORK REGION. A building's map area (its `sr`) names
-// its EA region through SITE.priceRegionByArea (else SITE.priceRegion):
+// its EA region through SITE.priceRegionByArea, else its council's in
+// SITE.priceRegionByCouncil (else SITE.priceRegion):
 // Wanaka and Cromwell are on Aurora's Central Otago network, Kingston on The
 // Power Company's. Returns that region's home prices, or null when the
 // reader has set home prices of their own (then theirs apply everywhere).
@@ -189,7 +190,13 @@ function homePricesFor(area, opts) {
   if (e && (e.home_peak_c !== ECON_DEFAULTS.home_peak_c || e.home_offpeak_c !== ECON_DEFAULTS.home_offpeak_c
             || e.home_daily !== ECON_DEFAULTS.home_daily || e.home_buy_c !== ECON_DEFAULTS.home_buy_c)) return null;
   const byArea = site.priceRegionByArea || {};
-  const code = area != null && byArea[area] != null ? byArea[area] : site.priceRegion;
+  // A LINZ locality id starts with its council (<council>/<town>/<suburb>),
+  // and a network usually covers whole councils, so a locality without an
+  // entry of its own takes its council's (SITE.priceRegionByCouncil).
+  const byCouncil = site.priceRegionByCouncil || {};
+  const council = typeof area === "string" && area.includes("/") ? area.split("/")[0] : null;
+  const code = area != null && byArea[area] != null ? byArea[area]
+    : council != null && byCouncil[council] != null ? byCouncil[council] : site.priceRegion;
   const r = code != null ? prices.regions[code] : null;
   return r ? { code: +code, name: r.name, peak_c: r.peak_c, offpeak_c: r.offpeak_c, daily: r.daily,
                flat_c: Math.round(r.variable_c), source: priceSourceText(r) } : null;

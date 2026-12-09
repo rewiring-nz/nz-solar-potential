@@ -1009,6 +1009,10 @@ figure for the same thing. Code enforces this:
   `CLOUD_SHARED_BUILD` and `PV_ASSUMPTIONS`. Secrets such as `LINZ_API_KEY`
   go in the ignored root `.env`. Cloud profiles live in
   `~/.config/nz-solar-potential/cloud-profiles.json`.
+- A home is priced for its area's Electricity Authority network region:
+  `SITE.priceRegionByArea` by region id, else `SITE.priceRegionByCouncil` by
+  the council part of a locality id, else `SITE.priceRegion`
+  (`homePricesFor` in `economics.js`; `tests/test_reference_cases.mjs`).
 - `site-config.js` holds per-deployment front-end settings. `bill_tool.js`
   is the pricing model; `economics.js` holds cost tiers, prices and the
   battery simulation it uses.
