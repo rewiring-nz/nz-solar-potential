@@ -110,6 +110,9 @@ tools/split_reader.sh status <tag>         # clones alive, regions uploaded, reg
 ```
 
 - Take the image after the fetch: a clone holds only what the image holds.
+  Or launch with `SPLIT_FETCH=1` and skip step 3's fetch: each clone fetches
+  and audits its own regions and builds those the audit calls ok (the rest
+  are named in `<clone>/fetch.out` in the bucket). Not yet run on a clone.
 - A clone builds the commit the launch ran from. `SPLIT_COMMIT=<sha>` names
   another pushed commit.
 - Clones are spot machines. A stockout moves the start to the next machine

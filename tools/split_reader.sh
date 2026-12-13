@@ -28,6 +28,15 @@
 # SPLIT_SWITCHES="SOLAR_X=1 SOLAR_Y=0.03" carries any other SOLAR_* switches;
 # they are recorded with the launch.
 #
+# SPLIT_FETCH=1 at launch has each clone fetch its own regions from the open
+# stores before it reads them (src/fetch_regions.py, then the input audit; a
+# region the audit does not call ok is not built and is named in fetch.out).
+# The image then needs no inputs for these regions, a batch is not limited to
+# what the build VM's disk holds, and the download divides over the clones.
+# The region's tar then also carries its fetched inputs except the photos
+# (outlines, locality, pins, surfaces), which the build VM does not hold and
+# the merge, roof fit and terrain tiles read. The pins must be committed.
+#
 # NEEDS the `solar-worker` image (tools/fleet.sh image) taken from a build VM
 # that holds the reader model and the regions' inputs.
 set -u
@@ -72,9 +81,14 @@ cat > ~/after_region.sh <<'EOA'
 # on collect.
 cd ~/solar-map
 s=\$(printf '%s' "\$1" | sed 's|/|__|g')
-{ find "data/regions/\$1" -type f -newer ~/region_start \\
+{ if [ "\${SPLIT_FETCH:-0}" = 1 ]; then
+    # fetched here, so the build VM has none of it: everything but the photos
+    find "data/regions/\$1" -type f -not -name '*imagery*' -not -path '*_footprints/*' -print0
+  else
+  find "data/regions/\$1" -type f -newer ~/region_start \\
     -not -name '*_mosaic.tif' -not -path '*_footprints/*' -not -name 'building_outlines.geojson' \\
     -not -name 'pointcloud_tiles.txt' -not -name 'locality.json' -not -name 'survey_pins.json' -print0
+  fi
   find "data/out/\$1" -type f -print0
   find data/student_faces -type f -newer ~/region_start -print0
 } | tar -cf ~/\$s.tar --null -T - && gcloud storage cp -q ~/\$s.tar "\$SPLIT_DEST/\$s.tar" && rm ~/\$s.tar
@@ -102,6 +116,25 @@ done
 export SPLIT_DEST="$DEST/\$ME" READER_AFTER_REGION=\$HOME/after_region.sh \\
   READER_AFTER_READ=\$HOME/after_read.sh READER_FACES_DIR=\$HOME/faces_done \\
   READER_REGION_START=\$HOME/region_start
+export SPLIT_FETCH=${SPLIT_FETCH:-0}
+if [ "\$SPLIT_FETCH" = 1 ]; then
+  # this clone's own inputs, then the audit: only a region it calls ok is built
+  .venv/bin/python src/fetch_regions.py \$REGIONS > ~/fetch.out 2>&1
+  echo "fetch ended rc=\$? \$(date -u +%FT%TZ)" >> ~/fetch.out
+  .venv/bin/python tools/audit_region_inputs.py > ~/audit.out 2>&1
+  OK=""
+  for r in \$REGIONS; do
+    row=\$(grep -F "  \$r " ~/audit.out | head -1)
+    case "\$row" in
+      *missing*|*PROBLEM*|"") echo "NOT BUILT \$r: \${row:-no audit row}" >> ~/fetch.out ;;
+      *" ok"*) OK="\$OK \$r" ;;
+      *) echo "NOT BUILT \$r: \$row" >> ~/fetch.out ;;
+    esac
+  done
+  gcloud storage cp -q ~/fetch.out "\$SPLIT_DEST/fetch.out"
+  REGIONS=\$OK
+  [ -n "\$REGIONS" ] || { gcloud compute instances delete "\$ME" --zone "\$ZONE" --quiet; exit 1; }
+fi
 # build switches outside the reader-led recipe, as set where launch ran
 export SOLAR_READ_FACE_GRID=${SOLAR_READ_FACE_GRID:-0}
 ${SPLIT_SWITCHES:+export $SPLIT_SWITCHES}
@@ -130,7 +163,7 @@ case "$cmd" in
     # with the tars that arrived. A clone Google takes back is deleted and
     # leaves no other trace (Somerfield's, 2 Dec 2026, 20 minutes in).
     STAMP=$(date -u +%Y%m%dT%H%M%SZ)
-    REC=$(mktemp); { echo "commit $COMMIT"; echo "switches SOLAR_READ_FACE_GRID=${SOLAR_READ_FACE_GRID:-0} ${SPLIT_SWITCHES:-}"; for regions in "$@"; do for r in $regions; do echo "region $r"; done; done; } > "$REC"
+    REC=$(mktemp); { echo "commit $COMMIT"; echo "switches SOLAR_READ_FACE_GRID=${SOLAR_READ_FACE_GRID:-0} ${SPLIT_SWITCHES:-} SPLIT_FETCH=${SPLIT_FETCH:-0}"; for regions in "$@"; do for r in $regions; do echo "region $r"; done; done; } > "$REC"
     gcloud storage cp -q "$REC" "$DEST/launch_$STAMP.txt" || { echo "could not record the launch in $DEST"; exit 1; }
     rm -f "$REC"
     JOB=$(mktemp); make_job > "$JOB"

@@ -123,6 +123,23 @@ class SplitScriptTests(unittest.TestCase):
                                  capture_output=True, text=True)
             self.assertEqual((repo / "data" / "build_logs" / "a__b__c.log").read_text(), "mine", run.stderr)
 
+    def test_fetching_clone_job_fetches_audits_and_is_valid_shell(self):
+        text = (ROOT / "tools" / "split_reader.sh").read_text()
+        start = text.index("make_job() {")
+        func = text[start:text.index("\n}\n", start) + 3]
+        for fetch, expected in (("1", "export SPLIT_FETCH=1"), ("", "export SPLIT_FETCH=0")):
+            run = subprocess.run(["bash", "-c", func + f'\nTAG=t DEST=gs://b/split_t COMMIT=abc SPLIT_FETCH={fetch} make_job'],
+                                 capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            job = run.stdout
+            self.assertIn(expected, job)
+            for needed in ("src/fetch_regions.py $REGIONS", "tools/audit_region_inputs.py", "NOT BUILT", "REGIONS=$OK"):
+                self.assertIn(needed, job)
+            check = subprocess.run(["bash", "-n"], input=job, capture_output=True, text=True)
+            self.assertEqual(check.returncode, 0, check.stderr)
+        # the fetch comes before the read-and-build
+        self.assertLess(job.index("src/fetch_regions.py"), job.index("tools/reader_build.sh"))
+
 
 if __name__ == "__main__":
     unittest.main()
