@@ -5,17 +5,15 @@
   "use strict";
 
   // Lifecycle order for map colours and the status sort; failed stands apart.
-  const STATES = ["none", "queued", "running", "finalising", "incomplete", "built", "staged", "published", "failed"];
+  const STATES = ["none", "building", "built", "staged", "published", "failed"];
   const STATE_LABELS = {
-    none: "Not built", queued: "Queued", running: "Running", built: "Built",
+    none: "Not built", building: "Building", built: "Built",
     staged: "Staged", published: "Live", failed: "Failed",
-    finalising: "Built — finalising", incomplete: "Built — finalisation incomplete",
   };
   // Okabe-Ito based, colour-blind safe.
   const STATE_COLOURS = {
-    none: "#c9ced4", queued: "#e6c229", running: "#56b4e9", built: "#009e73",
+    none: "#c9ced4", building: "#56b4e9", built: "#009e73",
     staged: "#0072b2", published: "#5b3f99", failed: "#d55e00",
-    finalising: "#56b4e9", incomplete: "#e69f00",
   };
   const ACTIVE = new Set(["queued", "running"]);
   const UNSUCCESSFUL = new Set(["failed", "cancelled", "interrupted"]);
@@ -81,15 +79,15 @@
 
   function lifecycle(view) {
     const latest = view.latest;
-    if (latest && ACTIVE.has(latest.status)) return latest.status;
+    if (latest && ACTIVE.has(latest.status)) return "building";
     if (latest && UNSUCCESSFUL.has(latest.status) && latest.status !== "cancelled") return "failed";
     if (latest && latest.status === "succeeded" && (latest.target || "local") === "local") {
-      const phases = [latest.preview, latest.final_combine, latest.candidate].filter(Boolean);
-      const finalisationStatus = latest.finalisation_status || latest.job_status;
-      if (phases.some((p) => ["failed", "blocked", "cancelled", "interrupted"].includes(p.status)) ||
-          UNSUCCESSFUL.has(latest.job_status) || UNSUCCESSFUL.has(finalisationStatus)) return "incomplete";
-      if (ACTIVE.has(finalisationStatus) ||
-          phases.some((p) => ["running", "waiting", "pending"].includes(p.status))) return "finalising";
+      const previewStatus = latest.preview && latest.preview.status;
+      if (previewStatus === "succeeded") return "built";
+      if (UNSUCCESSFUL.has(previewStatus) || previewStatus === "blocked") return "failed";
+      if (ACTIVE.has(previewStatus) || ["waiting", "pending"].includes(previewStatus)) return "building";
+      if (ACTIVE.has(latest.job_status)) return "building";
+      if (UNSUCCESSFUL.has(latest.job_status)) return "failed";
     }
     if (view.staged) return "staged";
     if (view.live) return "published";
@@ -194,10 +192,9 @@
 
   // Fixed filters; each is a predicate on a row view and its state.
   const FILTERS = [
-    ["built", "Built OK", (v, s) => ["built", "published"].includes(s)],
+    ["built", "Built", (v, s) => ["built", "published"].includes(s)],
     ["failed", "Failed", (v, s) => s === "failed"],
-    ["incomplete", "Finalisation incomplete", (v, s) => s === "incomplete"],
-    ["active", "Queued / running", (v, s) => ["queued", "running", "finalising"].includes(s)],
+    ["active", "Building", (v, s) => s === "building"],
     ["never", "Never built", (v) => !v.built && !v.history.length],
     ["stale", "Stale", (v) => v.stale],
     ["no-imagery", "Built without imagery", (v) => v.built && !!v.options && v.options.include_imagery === false],

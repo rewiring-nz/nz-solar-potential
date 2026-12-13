@@ -36,7 +36,7 @@ without waiting for other queued areas. A normal locality job does not scan or
 combine unrelated directories under `data/out`.
 
 After every selected locality succeeds, the workflow creates an immutable
-**selected-set candidate**. It combines only that explicit selection; it does
+**combined map** (a selected-set candidate). It combines only that explicit selection; it does
 not imply that every other locality in the council was included. Grid-cell
 submissions retain their explicit final combine so the cells can become one
 complete locality.
@@ -156,16 +156,16 @@ completed build and every earlier attempt (latest first).
   zoom 10 or closer ticks or unticks it.
 
 Status colours are shared by the list dots, the map fill and the legend:
-*Not built*, *Queued*, *Running*, *Built — finalising*,
-*Built — finalisation incomplete*, *Built*, *Staged*, *Live* and *Failed*.
+*Not built*, *Building*, *Built*, *Staged*, *Live* and *Failed*.
 Click a legend entry to hide or show areas in that state.
-Local regional success is separate from map readiness. A built locality stays
-in the finalising state while its enclosing selection finishes; failed or
-cancelled map finalisation or candidate creation shows the amber incomplete
-state, not green completion or a failed regional build. Locality details and
-History show the separate phase results and errors. Older jobs without recorded
-error details still link to their job log. The **Finalisation incomplete** filter
-selects these areas; **Built OK** excludes them.
+**Building** includes queued work, regional processing and preparation of the
+locality preview. **Built** stays green once that preview is ready, even if a
+later combined map is still processing or fails. Regional or locality-preview
+failures show **Failed**. Older jobs without a recorded locality preview retain
+their job failure or fall back to their existing built status after completion.
+Locality details and History retain the separate phase results and errors;
+older jobs without recorded error details still link to their job log.
+The **Building**, **Built** and **Failed** filters follow these same states.
 Status is per target: Local reads this checkout's runs and staging; Developer and Published read the cloud data catalogue. Local areas
 that are not in the national catalogue (for example `pilot`) are listed under
 **Other local areas**.
@@ -196,7 +196,7 @@ stays open until you close it.
 - **Cancel queued** removes the selection's waiting jobs.
 - **Clear** unticks everything.
 
-### Selected-set candidates
+### Combined maps (selected-set candidates)
 
 The council/town/locality tick-box selection remains the only input to candidate
 creation. A successful Local or Developer submission creates a self-contained
@@ -222,7 +222,7 @@ checkout-wide working-map combine. A candidate still rejects incompatible
 assumptions within its own explicit selection; no map compatibility or
 production gate is bypassed. The working `rooftop-solar.html` at the local
 server is not the completion target for queue jobs. Use the pinned locality or
-selected-set candidate link from Tasks, History or the locality row.
+combined map link from Tasks, History or the locality row.
 
 Tasks tracks each locality through regional work and its own frozen preview,
 then tracks the whole selection through explicit combine, terrain, verification

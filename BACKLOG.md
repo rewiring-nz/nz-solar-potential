@@ -8,7 +8,10 @@ directory or combine unrelated local regions. The later selected-set candidate
 combines only the explicit selection. Grid cells retain their explicit cell
 combine. Regional, locality-preview and selected-set candidate failures remain
 separate in History. Older jobs can still show their historical combine failure;
-they are not retried or rewritten. No data rebuild, candidate recovery, cloud
+they are not retried or rewritten. The legend now uses Building through preview
+preparation, green Built once the locality preview is ready, and Failed for
+regional or preview failure. Combined map outcomes remain separate and do not
+downgrade ready localities. No data rebuild, candidate recovery, cloud
 action or production publication has been performed.
 
 Aranui's Developer selection failed before submission because the launcher

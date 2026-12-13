@@ -260,10 +260,12 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   retain VM task states for reconnect. Developer launches fetch and pin pushed
   code before VM use, require the queue entry point and verify the VM source
   revision before submitting (`tools/remote_build.sh`).
-  Local area status preserves regional success separately from enclosing-selection
-  finalisation (`region_status.py`, `pipeline_tree.js`): built areas show
-  finalising while the selection runs and amber finalisation-incomplete on
-  later failure or cancellation. History and details show combine, terrain,
+  Local area status separates locality readiness from enclosing-selection
+  finalisation (`region_status.py`, `pipeline_tree.js`): Building covers queued
+  work through locality-preview preparation; Built stays green once the preview
+  succeeds; regional or preview failure shows Failed. A later combined-map
+  failure does not downgrade a ready locality. Selected-set candidates are
+  labelled Combined map in the UI. History and details show combine, terrain,
   validation and candidate outcomes; new map errors retain a bounded command
   excerpt and the full job log (`jobs.py`, `pipeline_progress.js`).
 - The web pipeline's build dialog can split localities into a bounding-box

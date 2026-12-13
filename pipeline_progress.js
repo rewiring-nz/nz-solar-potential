@@ -50,7 +50,7 @@
     const previews = Object.values(job.local_previews || {}).map((preview) =>
       ["Locality preview", preview]);
     if (!previews.length && job.preview) previews.push(["Locality preview", job.preview]);
-    return [...previews, ["Map finalisation", job.final_combine], ["Selected-set candidate", job.candidate]]
+    return [...previews, ["Map finalisation", job.final_combine], ["Combined map", job.candidate]]
       .filter(([, phase]) => phase && phase.status && phase.status !== "not needed")
       .map(([label, phase]) => `<div class="muted">${label}: ${esc(phase.status)}${
         phase.phase ? ` · ${esc(phase.phase)}` : ""}${
@@ -169,7 +169,7 @@
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
       <div class="links">
         <button class="job-title small" data-job="${esc(job.job_id)}">${done && job.status !== "succeeded" ? "View error / log" : "Details / log"}</button>
-        ${preview ? `<a href="${preview}" target="_blank" rel="noopener">${candidate ? "Open candidate map" : "Open locality preview"}</a>` : ""}
+        ${preview ? `<a href="${preview}" target="_blank" rel="noopener">${candidate ? "Open combined map" : "Open locality preview"}</a>` : ""}
         ${(job.reports || []).filter(r => safeLink(r.url)).map(r =>
           `<a href="${safeLink(r.url)}" target="_blank" rel="noopener">${esc(regionTitle(r.region))} report</a>`).join("")}
       </div></div></details>`;

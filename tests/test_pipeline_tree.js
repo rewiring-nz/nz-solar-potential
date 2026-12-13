@@ -59,28 +59,39 @@ assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "succeed
   final_combine: { status: "not needed" },
   preview: { status: "succeeded", preview_url: "/preview" } }] })), "built");
 assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "failed",
-  preview: { status: "failed", error: "candidate assembly failed" } }] })), "incomplete");
-const finalising = { ...ok, job_status: "running", final_combine: { status: "running" } };
-const incomplete = { ...ok, job_status: "failed",
+  preview: { status: "failed", error: "candidate assembly failed" } }] })), "failed");
+const preparing = { ...ok, job_status: "running", preview: { status: "running" } };
+const legacyFailure = { ...ok, job_status: "failed",
   final_combine: { status: "failed", error: "different PV assumptions" } };
-assert.equal(T.lifecycle(view({ ...base, history: [finalising] })), "finalising");
-assert.equal(T.lifecycle(view({ ...base, history: [incomplete] })), "incomplete");
-assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "failed",
-  final_combine: { status: "succeeded" }, candidate: { status: "failed" } }] })), "incomplete");
-assert.equal(T.lifecycle(view({ ...base, history: [{ ...incomplete, job_status: "cancelled" }] })), "incomplete");
+assert.equal(T.lifecycle(view({ ...base, history: [preparing] })), "building");
+assert.equal(T.lifecycle(view({ ...base, history: [legacyFailure] })), "failed",
+  "historical jobs without a ready locality preview retain their failure");
+assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "running" }] })), "building",
+  "regional success waits for locality preview preparation to begin");
+for (const status of ["running", "failed", "cancelled", "interrupted"]) {
+  const ready = view({ ...base, history: [{ ...ok, job_status: status,
+    finalisation_status: status, final_combine: { status },
+    candidate: { status }, preview: { status: "succeeded", preview_url: "/preview" } }] });
+  assert.equal(T.lifecycle(ready), "built",
+    "combined map progress or failure does not downgrade a ready locality");
+}
+for (const status of ["failed", "cancelled", "interrupted"]) {
+  assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "failed",
+    preview: { status } }] })), "failed", "an unsuccessful locality preview is failed");
+}
 assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "succeeded",
   final_combine: { status: "succeeded" }, candidate: { status: "succeeded" } }] })), "built");
-assert.equal(T.lifecycle(view({ ...base, history: [{ ...incomplete, status: "failed" }] })), "failed",
+assert.equal(T.lifecycle(view({ ...base, history: [{ ...legacyFailure, status: "failed" }] })), "failed",
   "a regional failure is not a finalisation failure");
-assert.equal(T.lifecycle(view({ ...base, history: [{ ...incomplete, target: "developer" }] })), "built");
+assert.equal(T.lifecycle(view({ ...base, history: [{ ...legacyFailure, target: "developer" }] })), "built");
 assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "succeeded",
-  finalisation_status: "failed", candidate: { status: "blocked" } }] })), "incomplete",
-  "an earlier locality carries the enclosing selection's finalisation result");
+  finalisation_status: "failed", candidate: { status: "blocked" } }] })), "built",
+  "another job's selection failure does not downgrade this locality");
 assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "failed",
-  finalisation_status: "succeeded", candidate: { status: "succeeded" } }] })), "incomplete",
-  "later selection success does not erase this job's shared-map failure");
-assert.equal(T.lifecycle(view({ ...base, history: [{ status: "running" }, ok] })), "running");
-assert.equal(T.lifecycle(view({ ...base, history: [{ status: "queued", target: "local" }, ok] })), "queued");
+  finalisation_status: "succeeded", candidate: { status: "succeeded" } }] })), "failed",
+  "without a ready locality preview, later selection success does not erase this job's failure");
+assert.equal(T.lifecycle(view({ ...base, history: [{ status: "running" }, ok] })), "building");
+assert.equal(T.lifecycle(view({ ...base, history: [{ status: "queued", target: "local" }, ok] })), "building");
 assert.equal(T.lifecycle(view({ ...base, history: [{ status: "failed" }, ok] })), "failed");
 assert.equal(T.lifecycle(view({ ...base, history: [{ status: "cancelled" }, ok] })), "built");
 assert.equal(T.lifecycle(view({ ...base, staged: { built_at: "2026-10-01" } })), "built", "legacy local copies are not cloud staging");
@@ -88,7 +99,7 @@ assert.equal(T.lifecycle(view({ ...base, staged: { built_at: "2026-09-01" } })),
 assert.equal(T.lifecycle(view({ ...base, live: "r3" })), "built", "a local release is not production");
 assert.equal(T.lifecycle(view({ ...base, history: [{ status: "running", target: "developer" }] })), "built",
   "attempts on another target do not move the local state");
-assert.equal(T.lifecycle(view({ history: [{ status: "running", target: "developer" }] }, "developer", {})), "running");
+assert.equal(T.lifecycle(view({ history: [{ status: "running", target: "developer" }] }, "developer", {})), "building");
 assert.equal(T.lifecycle(view({}, "developer", { state: "built" })), "built");
 assert.equal(T.lifecycle(view({}, "published", { state: "built", data_version: 7 })), "published");
 
@@ -112,8 +123,10 @@ assert.equal(T.lifecycle(view({}, "developer", staging.get("pilot"))), "none",
 
 const pass = (key, v) => T.passesFilters(v, T.lifecycle(v), new Set([key]));
 assert.ok(pass("built", view(base)));
-assert.ok(!pass("built", view({ ...base, history: [incomplete] })));
-assert.ok(pass("incomplete", view({ ...base, history: [incomplete] })));
+assert.ok(!pass("built", view({ ...base, history: [legacyFailure] })));
+assert.ok(pass("failed", view({ ...base, history: [legacyFailure] })));
+assert.ok(pass("active", view({ ...base, history: [preparing] })));
+assert.ok(!pass("built", view({ ...base, history: [preparing] })));
 assert.ok(!pass("built", view({})));
 assert.ok(pass("never", view({})));
 assert.ok(pass("with-imagery", view(base)));

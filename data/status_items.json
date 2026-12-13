@@ -23,6 +23,12 @@
 
   "open": [
     {
+      "chip": "Browser tested",
+      "title": "Locality build states simplified",
+      "body": "The Build data legend uses Building through locality-preview preparation, green Built once the preview is ready, and Failed for regional or preview failure. A later combined-map failure no longer downgrades a ready locality.",
+      "note": "Combined maps retain separate phase results and errors in History. Tree and progress regression tests pass in Chrome; the page renders the simplified legend with the existing green Built colour. No rebuild or cloud action ran."
+    },
+    {
       "chip": "Offline tested",
       "title": "Developer queue owned by the VM",
       "body": "Developer selections now persist one regional task per area on the shared VM using the Local coordinator and worker. Later same-revision selections can join running work; each area can be cancelled without stopping later tasks. Only a complete successful selection gets its preview.",

@@ -73,8 +73,8 @@ html = P.renderQueueCard({
   candidate_preview_url: "/council-candidates/candidate/rooftop-solar.html",
   candidate: { status: "succeeded", candidate_id: "candidate" },
 }, false, true);
-assert.match(html, /Selected-set candidate:/);
-assert.match(html, /Open candidate map/);
+assert.match(html, /Combined map:/);
+assert.match(html, /Open combined map/);
 assert.match(html, /\/council-candidates\/candidate\/rooftop-solar\.html/);
 html = P.renderQueueCard({
   ...job, status: "failed", runs: [{ status: "succeeded" }],
@@ -86,11 +86,11 @@ assert.match(html, /Regional outputs: built/);
 assert.match(html, /Map finalisation: failed · combine/);
 assert.match(html, /different PV assumptions &lt;test&gt;/);
 assert.doesNotMatch(html, /<test>/);
-assert.match(html, /Open candidate map/);
+assert.match(html, /Open combined map/);
 html = P.renderFinalisation({ final_combine: { status: "succeeded" },
   candidate: { status: "failed", error: "candidate terrain unavailable" } });
 assert.match(html, /Map finalisation: succeeded/);
-assert.match(html, /Selected-set candidate: failed/);
+assert.match(html, /Combined map: failed/);
 assert.match(html, /candidate terrain unavailable/);
 assert.match(P.renderQueueCard(job, true, true), /data-map-region="christchurch-city\/christchurch\/christchurch-central"/);
 assert.match(P.renderQueueCard(job, true, true), /aria-label="Show Christchurch Central, Christchurch on map"/);

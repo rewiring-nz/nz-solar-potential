@@ -1209,7 +1209,7 @@
     let state = (views.get(leaf.id) || {}).state || "none";
     if (cells) {
       const states = cells.map((c) => (views.get(c.id) || {}).state);
-      state = states.includes("running") ? "running" : states.includes("queued") ? "queued"
+      state = states.includes("building") ? "building"
         : states.includes("failed") ? "failed" : state === "none" && states.some((s) => s === "built") ? "built" : state;
     }
     const sel = T.leavesOf(leaf).some((l) => selected.has(l.id));
@@ -2383,7 +2383,7 @@
       ${(job.runs || []).filter((run) => run.preview && run.preview.preview_url &&
         run.preview.preview_url !== job.candidate_preview_url).map((run) =>
         `<p><a href="${esc(run.preview.preview_url)}" target="_blank" rel="noopener">Open ${esc(run.region)} locality preview</a></p>`).join("")}
-      ${job.candidate_preview_url ? `<p><a href="${esc(job.candidate_preview_url)}" target="_blank" rel="noopener">Open the selected-set candidate map</a></p>` : ""}
+      ${job.candidate_preview_url ? `<p><a href="${esc(job.candidate_preview_url)}" target="_blank" rel="noopener">Open combined map</a></p>` : ""}
       ${!job.candidate_preview_url && job.preview_url && (job.target || "local") !== "local"
         ? `<p><a href="${esc(job.preview_url)}" target="_blank" rel="noopener">Open the developer preview</a></p>` : ""}`;
     const cancel = $("cancel-btn");
