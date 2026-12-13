@@ -55,8 +55,8 @@ class BatchQueueTests(unittest.TestCase):
                 self.assertIn("--no-imagery", commands[index])
                 if index:
                     self.assertGreaterEqual(job["started"], jobs[index - 1]["finished"])
-            self.assertEqual(jobs[-1]["final_combine"]["regions"], ["a", "b"])
-            self.assertEqual(jobs[-1]["final_combine"]["status"], "succeeded")
+            # named regions are not combined into the working map; only grid-cell batches are
+            self.assertEqual([job["final_combine"]["status"] for job in jobs], ["not needed"] * 3)
 
     def test_duplicate_area_rejects_the_whole_submission(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -307,7 +307,8 @@ class BatchQueueTests(unittest.TestCase):
             self.assertEqual([job["status"] for job in jobs], ["succeeded"] * 3)
             for previous, current in zip(jobs, jobs[1:]):
                 self.assertGreaterEqual(current["started"], previous["finished"])
-            self.assertEqual(jobs[2]["final_combine"]["regions"], regions)
+            # named regions are not combined into the working map; only grid-cell batches are
+            self.assertEqual([job["final_combine"]["status"] for job in jobs], ["not needed"] * 3)
 
     def test_submission_recovers_stopped_reservation(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -473,7 +474,8 @@ class BatchHTTPTests(unittest.TestCase):
                             raster_plan=plan, regions=rows, blockers=[])
             jobs = self.submit(estimate)
             self.assertTrue(all(job["raster_admission"] for job in jobs))
-            self.assertEqual(jobs[-1]["final_combine"]["regions"], regions)
+            # named regions are not combined into the working map; only grid-cell batches are
+            self.assertEqual([job["final_combine"]["status"] for job in jobs], ["not needed"] * 3)
 
     def submit(self, estimate):
         store = E.EstimateStore(self.data)
@@ -524,7 +526,8 @@ class BatchHTTPTests(unittest.TestCase):
         self.assertFalse(estimate["blockers"])
         jobs = self.submit(estimate)
         self.assertFalse(jobs[0]["include_imagery"])
-        self.assertEqual(jobs[-1]["final_combine"]["status"], "succeeded")
+        # named regions are not combined into the working map; only grid-cell batches are
+        self.assertEqual([job["final_combine"]["status"] for job in jobs], ["not needed"] * 2)
 
     def test_two_grid_cells_are_materialised_and_queued_individually(self):
         features = [{"properties": {"grid_id": identifier}, "geometry": {"type": "Polygon"}}
