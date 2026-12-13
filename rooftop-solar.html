@@ -48,6 +48,10 @@
   // remembered in this browser. Set before the page paints, so it never flashes.
   try { if (localStorage.getItem("rsp-theme") !== "dark") document.documentElement.classList.add("light"); }
   catch (e) { document.documentElement.classList.add("light"); }
+  // UI SIZE (Advanced > UI size): small, medium (the default) or big,
+  // remembered in this browser and set before the page paints.
+  try { const z = localStorage.getItem("rsp-ui-size"); if (z === "small" || z === "big") document.documentElement.dataset.uiSize = z; }
+  catch (e) {}
 </script>
 <style>
   html, body { margin: 0; height: 100%; font-family: -apple-system, sans-serif; }
@@ -593,7 +597,7 @@
     .side-panel:not(.compact) .sba-compact-only { display: none !important; }
     /* content-box: the panel's own padding is outside this width */
     .side-panel:not(.compact) { width: min(calc(var(--card-w) + var(--more-gap) + var(--more-w)),
-                                          calc(100vw - 344px)); }
+                                          calc(var(--ui-vw) - 344px)); }
     .side-panel:not(.compact) .popup { display: grid; grid-template-columns: var(--card-w) minmax(0, 1fr);
       column-gap: var(--more-gap); align-items: start; }
     .side-panel:not(.compact) .popup > * { grid-column: 1; }
@@ -633,7 +637,7 @@
   .rs-ic { color: #ffb000; font-size: 18px; }
   /* The Resilience lightbox fits the window (Josh, 24 Oct: "it is huge on the
      screen"): compact figures, two columns -- charts left, tables right. */
-  .rs-card { width: min(1060px, 100%); max-height: calc(100vh - 24px); padding: 14px 18px 14px !important; }
+  .rs-card { width: min(1060px, 100%); max-height: calc(var(--ui-vh) - 24px); padding: 14px 18px 14px !important; }
   #chart-lightbox:has(.rs-card) { padding: 12px; }
   .rs-card .clb-head { margin-bottom: 4px; }
   .rs-card .clb-head h3 { font-size: 17px; }
@@ -708,7 +712,7 @@
   .sba-more { margin-top: 18px; }
   .sba-gone { display: none !important; }
   @media (min-width: 701px) {
-    body.panel-open .maplibregl-ctrl-top-right { right: calc(var(--panel-w, 0px) + 18px); transition: right .2s ease; }
+    body.panel-open .maplibregl-ctrl-top-right { right: calc(var(--panel-w, 0px) / var(--ui-zoom) + 18px); transition: right .2s ease; }
   }
   .sba-more > summary { cursor: pointer; font-size: 14.5px; font-weight: 600; padding: 11px 14px; border-radius: 12px;
     background: rgba(255,255,255,.055); list-style: none; }
@@ -745,7 +749,7 @@
   @media (max-width: 900px) { .sba-top { grid-template-columns: 1fr; } }
   /* Expanded: wide enough for the chart to breathe and for the two stat blocks
      to sit side by side instead of stacking down a narrow column. */
-  .side-panel.wide { width: 70vw; min-width: 384px; max-width: 1240px; }
+  .side-panel.wide { width: calc(var(--ui-vw) * .7); min-width: 384px; max-width: 1240px; }
   .side-panel.wide .panel-cols { display: grid; grid-template-columns: 1fr 1fr;
     gap: 0 var(--s5); align-items: start; }
   .side-panel.wide .panel-cols > * { min-width: 0; }
@@ -813,6 +817,30 @@
     background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
   .corner-btn.active .dot, .corner-btn[aria-pressed="true"] .dot { background: var(--on-brand); border-color: var(--on-brand); }
   #advanced-menu[open] > summary { border-color: var(--ink-3); }
+  /* UI SIZE (Advanced > UI size). Every size on the page is in px, so the
+     control scales the interface with CSS zoom on each piece of interface
+     -- never on #map, whose canvas and pointer maths must stay 1:1. Big is
+     for tablets: at 1.25 the 12 px corner buttons become 15 px text in a
+     34 px target. The phone layout (700 px and under) is already sized for
+     touch and is left alone. Lengths in vw/vh scale with zoom too, so the
+     --ui-vw/--ui-vh units below stand in for them where a zoomed box must
+     still fit the window. */
+  html { --ui-zoom: 1; --ui-vw: calc(100vw / var(--ui-zoom)); --ui-vh: calc(100vh / var(--ui-zoom)); }
+  html[data-ui-size="small"] { --ui-zoom: .85; }
+  html[data-ui-size="big"] { --ui-zoom: 1.25; }
+  #ui-size-row { display: flex; gap: 6px; align-items: center; }
+  @media (min-width: 701px) {
+    .dashboard-stack, .addr-search, #corner-actions, .side-panel, .legend, #facet-geometry-legend,
+    .map-layer-legend, #zoom-hint, .loading, #settings-modal, #bug-report-panel, #panel-edit-bar,
+    #map-context-menu, #sun-panel, #chart-lightbox, #methodology-lightbox, .wk-sheet,
+    .maplibregl-ctrl-top-right, .maplibregl-ctrl-top-left, .maplibregl-ctrl-bottom-right,
+    .maplibregl-ctrl-bottom-left { zoom: var(--ui-zoom); }
+  }
+  /* Big on a 1024 px tablet: the roof card (465 px + 46 px of padding and
+     border, 12 px from the right edge) would cover the dashboard (326 px
+     from the left), so it narrows to leave a 12 px gap. */
+  html[data-ui-size="big"] .side-panel.compact { max-width: calc(var(--ui-vw) - 396px); }
+  @media (max-width: 700px) { #ui-size-row { display: none !important; } }
   #advanced-menu .adv-items { display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
     padding: 6px 0 0 10px; margin-left: 4px; border-left: 2px solid var(--card-line); }
   #page-navigation nav { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; padding: 8px 10px;
@@ -1266,6 +1294,11 @@
       <button class="corner-btn" id="export-video" title="Record a video of panels being added across the area in view">&#127909; Export video</button>
       <button class="corner-btn" id="open-settings">&#9881;&#65039; Assumptions &amp; pricing</button>
       <button class="corner-btn" id="theme-toggle" title="Switch between light and dark"></button>
+      <div id="ui-size-row" role="group" aria-label="UI size">
+        <button class="corner-btn" data-ui-size="small" title="Smaller buttons and text">Small UI</button>
+        <button class="corner-btn" data-ui-size="medium" title="The standard size">Medium UI</button>
+        <button class="corner-btn" data-ui-size="big" title="Bigger buttons and text, for tablets and touch screens">Big UI</button>
+      </div>
       <button class="corner-btn" id="bug-report-btn">&#128030; Report an issue</button>
       <a class="corner-btn" href="build-maps.html" data-map-page>Map Builder</a>
     </div>
@@ -1361,7 +1394,7 @@
   <div id="settings-overlay" style="display:none; position:fixed; inset:0; z-index:20;
     background:rgba(0,0,0,0.55);"></div>
   <div id="settings-modal" style="display:none; position:fixed; z-index:21; top:50%; left:50%;
-    transform:translate(-50%,-50%); width:min(420px, calc(100vw - 32px)); max-height:calc(100vh - 60px);
+    transform:translate(-50%,-50%); width:min(420px, calc(var(--ui-vw) - 32px)); max-height:calc(var(--ui-vh) - 60px);
     overflow:auto; background:#1b2029; border:1px solid rgba(255,255,255,0.18); border-radius:10px;
     box-shadow:0 12px 40px rgba(0,0,0,0.6); color:#eee; font-size:12px;">
     <div style="display:flex; align-items:center; justify-content:space-between; padding:12px 14px;
@@ -1912,6 +1945,22 @@ map.addControl(new ThreeDControl());
     try { localStorage.setItem("rsp-theme", light ? "light" : "dark"); } catch (e) {}
     label();
   });
+})();
+// UI size (Advanced > UI size; the sizes and what they scale are in the CSS)
+(function () {
+  const btns = [...document.querySelectorAll("#ui-size-row [data-ui-size]")];
+  const root = document.documentElement;
+  const mark = () => { const cur = root.dataset.uiSize || "medium";
+    btns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.uiSize === cur))); };
+  mark();
+  btns.forEach(b => b.addEventListener("click", () => {
+    const size = b.dataset.uiSize;
+    if (size === "medium") delete root.dataset.uiSize; else root.dataset.uiSize = size;
+    try { localStorage.setItem("rsp-ui-size", size); } catch (e) {}
+    mark();
+    // the panel's width feeds --panel-w, and the map's padding follows it
+    window.dispatchEvent(new Event("resize"));
+  }));
 })();
 // Box zoom OWNS shift+drag in MapLibre, and it swallows the shift+click that
 // multi-select needs before any layer handler sees it (verified: the
