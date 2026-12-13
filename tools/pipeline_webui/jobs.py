@@ -416,7 +416,9 @@ class JobManager:
             running = (remote_active if name == "cloud" else []) + ([active] if active else [])
             jobs = []
             work_items = []
-            for job_id in running + queued:
+            # A Developer job is in remote_lanes from hand-off and can still be
+            # the lane's active or queued entry for a moment: list it once.
+            for job_id in dict.fromkeys(running + queued):
                 try:
                     job = self.load(job_id)
                 except JobError:
