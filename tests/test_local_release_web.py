@@ -83,7 +83,7 @@ class ReleaseWebTests(unittest.TestCase):
         self.assertEqual(self.client.request("GET", prefix + "rooftop-solar.html")[0], 200)
         code, config = self.client.request("GET", prefix + "site-config.js")
         self.assertEqual(code, 200)
-        self.assertIn(b'terrainAvailable: false', config)
+        self.assertIn(b'terrainAvailable: true', config)
         for name in ("manifest.json", "../../site-config.js", "data/missing.pmtiles", ".hidden"):
             self.assertNotEqual(self.client.request("GET", prefix + name)[0], 200, name)
         for method in ("GET", "HEAD"):
@@ -173,9 +173,18 @@ class ReleaseWebTests(unittest.TestCase):
         release_id = created["result"]["release_id"]
         self.assertEqual(self.client.request("GET", f"/production-candidates/{release_id}/rooftop-solar.html")[0], 200)
         self.assertNotEqual(self.client.request("GET", f"/production-candidates/{release_id}/manifest.json")[0], 200)
+        review = operation("review", {"release_id": release_id})
+        self.assertEqual(review["status"], "succeeded", review)
+        self.assertIn("pilot", review["result"]["scope"]["regions"])
         with patch("tools.cloud_release.subprocess.run",
                    return_value=subprocess.CompletedProcess([], 0, "pass\n", "")):
-            self.assertEqual(operation("gate", {"release_id": release_id})["status"], "succeeded")
+            missing_locality = operation("gate", {"release_id": release_id})
+            self.assertEqual(missing_locality["status"], "failed")
+            self.assertIn("Review flagged localities", missing_locality["error"])
+            reviewed = operation("gate", {
+                "release_id": release_id, "review_reason": "Accepted checkout asset provenance",
+                "reviewed_regions": ["pilot"]})
+            self.assertEqual(reviewed["status"], "succeeded", reviewed)
         self.assertEqual(operation("verify", {"release_id": release_id})["status"], "succeeded")
         self.assertIsNone(self.server.app.artifacts.production.releases.state()["active"])
 

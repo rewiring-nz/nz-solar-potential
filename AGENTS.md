@@ -185,9 +185,12 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   areas and assembles local mixed-source candidates from frozen copies. Its
   confirmed cloud inventory lists committed manifests and checks their metadata
   and source identities; artifact payloads are verified only during import.
-  The panel can also plan, assemble, preview and gate a 3D-disabled
-  production-coverage candidate on this machine after explicit confirmation
-  of unverified replacements; it cannot promote it. `tools/cloud_release.py
+  The panel can also plan, assemble and preview a production-coverage
+  candidate on this machine after explicit confirmation of unverified
+  replacements; its production gate presents locality-specific warnings with
+  per-locality approvals and candidate-wide warnings separately. All flagged
+  scopes need an explicit reason; structural contract and coverage failures
+  remain blockers. It cannot promote. `tools/cloud_release.py
   assemble-cloud` imports pinned cloud copies after terminal confirmation.
   For Developer, it selects up to 100 regions from the newest matching saved
   candidate snapshot. The user approves the full spot-VM lifetime cost estimate
@@ -207,7 +210,16 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   atomically replaces local state. Automatic approval requires all-pass metrics;
   warnings/unknowns require a recorded manual reason. Grid selections, overlapping
   building ownership, mixed assumptions and incompatible contracts are blocked.
-  Terrain and markup overlays are omitted; local 3D is explicitly disabled.
+  Candidate assembly builds terrain from available checkout regional DSMs and
+  the wide DEM, then falls back to a complete local terrain pair with a stale
+  warning, then a 2D-only candidate; it does not fetch or refresh LINZ rasters.
+  Checkout-built terrain is not pinned to frozen staged outputs, so it remains
+  unverified. Markup is regenerated from repository labels using checkout image
+  shifts, which may not match the frozen outputs. Build data presents
+  locality-specific warnings for bulk approval and candidate-wide warnings
+  separately; every flagged scope needs a recorded reason. Structural contract
+  and coverage failures remain blockers. Local previews can still be assembled
+  when these assets are incomplete.
   Default retention in `tools/local_releases.py` is 720 hours for rollback,
   candidates and unused staging, 168 hours for incomplete copies and 72 hours
   for cleanup grace. Current staging copies are protected. Rollback protects

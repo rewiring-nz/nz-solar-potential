@@ -368,8 +368,8 @@
   let productionPlanCloud = false;
   function mixedButtons() {
     for (const id of ["mixed-capture", "mixed-refresh", "mixed-import", "mixed-assemble", "mixed-cloud-catalog",
-                      "production-plan", "production-gate", "production-verify",
-                      "staging-catalog", "staging-plan", "staging-gate", "staging-verify"])
+                      "production-plan", "production-review-load", "production-gate", "production-verify",
+                      "staging-catalog", "staging-plan", "staging-review-load", "staging-gate", "staging-verify"])
       $(id).disabled = !writable || mixedBusy;
     $("staging-tree-catalog").disabled = !writable || mixedBusy;
     const selectedRemote = $("staging-submissions").querySelectorAll("input:checked").length;
@@ -386,6 +386,53 @@
     if (operation.status !== "succeeded")
       throw new Error(operation.error || "Operation did not complete.");
     return operation.result;
+  }
+  function renderAssetReview(container, review) {
+    const scope = review.scope || {global: [], regions: {}};
+    const globalWarnings = scope.global || [];
+    const regions = Object.entries(scope.regions || {});
+    const grouped = new Map();
+    for (const [region, warnings] of regions) {
+      const parts = region.split("/");
+      const group = parts.length >= 3 ? parts.slice(0, 2).join(" › ") : "Other localities";
+      if (!grouped.has(group)) grouped.set(group, []);
+      grouped.get(group).push({region, label: parts.length >= 3 ? parts.slice(2).join("/") : region, warnings});
+    }
+    const global = globalWarnings.length
+      ? `<section><label><input type="checkbox" data-review-global> Accept candidate-wide warnings</label>` +
+        `<ul>${globalWarnings.map((warning) => `<li>${esc(warning)}</li>`).join("")}</ul></section>`
+      : "";
+    const localities = [...grouped].map(([group, entries]) =>
+      `<details><summary>${esc(group)} (${entries.length})</summary>` +
+      entries.map(({region, label, warnings}) =>
+        `<label><input type="checkbox" data-review-region value="${esc(region)}"> ${esc(label)}` +
+        ` <span class="muted">(${esc(warnings.join("; "))})</span></label><br>`).join("") +
+      `</details>`).join("");
+    const selectionControls = regions.length
+      ? `<button type="button" class="small" data-review-select-all>Select all flagged localities</button> ` +
+        `<button type="button" class="small" data-review-clear>Clear locality selections</button>`
+      : "";
+    container.innerHTML = global || localities
+      ? `<p>Review every flagged scope before running the gate. One reason is recorded for the selected approvals.</p>` +
+        global + selectionControls + localities
+      : "<p>No terrain or markup warnings are recorded for this candidate.</p>";
+    container.querySelector("[data-review-select-all]")?.addEventListener("click", () => {
+      container.querySelectorAll("input[data-review-region]").forEach((input) => { input.checked = true; });
+    });
+    container.querySelector("[data-review-clear]")?.addEventListener("click", () => {
+      container.querySelectorAll("input[data-review-region]").forEach((input) => { input.checked = false; });
+    });
+  }
+  async function loadAssetReview(releaseId, container, status) {
+    if (!/^[a-f0-9]{32}$/.test(releaseId)) throw new Error("Enter a valid candidate ID.");
+    status.textContent = "Loading candidate asset warnings…";
+    const operation = await api("production-candidates/review", {
+      method: "POST", body: {release_id: releaseId},
+    });
+    const review = await mixedWait(operation);
+    renderAssetReview(container, review);
+    status.textContent = "Review the flagged localities and candidate-wide warnings before gating.";
+    return review;
   }
   async function mixedRefresh() {
     const checked = new Set([...$("mixed-copies").querySelectorAll("input:checked")].map((item) => item.value));
@@ -611,7 +658,7 @@
       productionPlanCloud = false;
       $("production-plan-title").textContent = "Confirm unverified replacements";
       $("production-plan-copy").textContent =
-        "These staged inputs are not proven identical to production. Every listed live region will be replaced. The candidate is assembled locally, with 3D disabled; it is not published.";
+        "These staged inputs are not proven identical to production. Every listed live region will be replaced. The candidate is assembled locally; 3D depends on terrain availability, and asset warnings need an explicit reason at the gate. It is not published.";
       $("production-confirm-label").textContent = "Type Replace to approve the listed replacements:";
       $("production-plan-confirm").textContent = "Assemble candidate";
       $("production-plan-summary").innerHTML =
@@ -689,13 +736,46 @@
       const result = await mixedWait(operation);
       const idInput = productionPlanCloud ? $("staging-candidate-id") : $("production-id");
       idInput.value = result.release_id;
-      status.innerHTML = `Candidate assembled; not published. ` +
-        `<a href="/production-candidates/${esc(result.release_id)}/rooftop-solar.html">Open candidate</a>`;
+      const reviewContainer = productionPlanCloud ? $("staging-review") : $("production-review");
+      reviewContainer.replaceChildren();
+      $(productionPlanCloud ? "staging-review-reason" : "production-review-reason").value = "";
+      let reviewLoadError = "";
+      try {
+        await loadAssetReview(
+          result.release_id,
+          reviewContainer,
+          status);
+      } catch (error) {
+        reviewLoadError = error.message;
+      }
+      status.innerHTML = `Candidate assembled; not published.` +
+        (reviewLoadError
+          ? ` Asset warnings could not be loaded: ${esc(reviewLoadError)}.`
+          : " Asset warnings are loaded for review.") +
+        ` <a href="/production-candidates/${esc(result.release_id)}/rooftop-solar.html">Open candidate</a>`;
     } catch (error) {
       const status = productionPlanCloud ? $("staging-candidate-status") : $("production-status");
       status.textContent = `Assembly not confirmed complete: ${error.message}`;
     }
     finally { mixedBusy = false; $("production-plan-confirm").disabled = false; mixedButtons(); }
+  });
+  $("production-review-load").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      await loadAssetReview(
+        $("production-id").value.trim(), $("production-review"), $("production-status"));
+    } catch (error) {
+      $("production-status").textContent = `Cannot load asset warnings: ${error.message}`;
+    } finally { mixedBusy = false; mixedButtons(); }
+  });
+  $("staging-review-load").addEventListener("click", async () => {
+    mixedBusy = true; mixedButtons();
+    try {
+      await loadAssetReview(
+        $("staging-candidate-id").value.trim(), $("staging-review"), $("staging-candidate-status"));
+    } catch (error) {
+      $("staging-candidate-status").textContent = `Cannot load asset warnings: ${error.message}`;
+    } finally { mixedBusy = false; mixedButtons(); }
   });
   for (const action of ["gate", "verify"]) {
     $(`production-${action}`).addEventListener("click", async () => {
@@ -704,9 +784,17 @@
         const release_id = $("production-id").value.trim();
         if (!/^[a-f0-9]{32}$/.test(release_id)) throw new Error("Enter a valid candidate ID.");
         $("production-status").textContent = action === "gate" ? "Running production gate…" : "Rechecking gate and baseline…";
-        await mixedWait(await api(`production-candidates/${action}`, {method: "POST", body: {release_id}}));
+        const body = {release_id};
+        if (action === "gate") {
+          body.review_reason = $("production-review-reason").value.trim();
+          body.reviewed_regions = [...$("production-review").querySelectorAll(
+            "input[data-review-region]:checked")].map((input) => input.value);
+          body.reviewed_global = $("production-review").querySelector(
+            "input[data-review-global]")?.checked || false;
+        }
+        const result = await mixedWait(await api(`production-candidates/${action}`, {method: "POST", body}));
         $("production-status").textContent = action === "gate"
-          ? "Production gate passed for this candidate; nothing was published."
+          ? `Production gate passed; ${result.reviewed_regions.length} locality reviews and ${result.reviewed_global ? "global" : "no global"} review recorded; nothing was published.`
           : "Gate, candidate and live baseline still match; nothing was published.";
       } catch (error) { $("production-status").textContent = `Check failed: ${error.message}`; }
       finally { mixedBusy = false; mixedButtons(); }
@@ -720,11 +808,19 @@
         if (!/^[a-f0-9]{32}$/.test(release_id)) throw new Error("Enter a valid candidate ID.");
         $("staging-candidate-status").textContent =
           action === "gate" ? "Running production gate on candidate…" : "Rechecking gate and baseline…";
-        await mixedWait(await api(`production-candidates/${action}`, {
-          method: "POST", body: {release_id},
+        const body = {release_id};
+        if (action === "gate") {
+          body.review_reason = $("staging-review-reason").value.trim();
+          body.reviewed_regions = [...$("staging-review").querySelectorAll(
+            "input[data-review-region]:checked")].map((input) => input.value);
+          body.reviewed_global = $("staging-review").querySelector(
+            "input[data-review-global]")?.checked || false;
+        }
+        const result = await mixedWait(await api(`production-candidates/${action}`, {
+          method: "POST", body,
         }));
         $("staging-candidate-status").textContent = action === "gate"
-          ? "Production gate passed; nothing was published."
+          ? `Production gate passed; ${result.reviewed_regions.length} locality reviews and ${result.reviewed_global ? "global" : "no global"} review recorded; nothing was published.`
           : "Gate, candidate and live baseline still match; nothing was published.";
       } catch (error) {
         $("staging-candidate-status").textContent = `Check failed: ${error.message}`;

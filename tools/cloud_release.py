@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -302,12 +303,61 @@ class ProductionCandidates:
         atomic_document(self.releases.root / "production-plans" / f"{identifier}.json", record)
         return record
 
-    def gate(self, identifier: str) -> dict:
-        """Run the production gate on the exact candidate and unchanged live baseline."""
-        with self.releases.locked():
-            return self._gate(identifier)
+    @staticmethod
+    def _asset_review(candidate: dict) -> dict:
+        assets = candidate.get("map_assets")
+        if (not isinstance(assets, dict)
+                or type(assets.get("production_ready")) is not bool
+                or not isinstance(assets.get("warnings"), list)
+                or any(not isinstance(item, str) or not item.strip() for item in assets["warnings"])):
+            raise ArtifactError("Candidate map asset status is invalid; refusing production gate", 409)
+        scope = assets.get("review_scope")
+        if scope is None:
+            scope = {"global": list(assets["warnings"]), "regions": {}}
+        if (not isinstance(scope, dict) or not isinstance(scope.get("global"), list)
+                or not isinstance(scope.get("regions"), dict)
+                or any(not isinstance(item, str) or not item.strip() for item in scope["global"])
+                or any(not isinstance(region, str) or not isinstance(items, list)
+                       or any(not isinstance(item, str) or not item.strip() for item in items)
+                       for region, items in scope["regions"].items())
+                or any(region not in candidate["region_builds"] for region in scope["regions"])):
+            raise ArtifactError("Candidate map asset review scope is invalid; refusing production gate", 409)
+        scope = {
+            "global": list(scope["global"]),
+            "regions": {region: list(scope["regions"][region]) for region in sorted(scope["regions"])},
+        }
+        if not assets["production_ready"] and not scope["global"] and not scope["regions"]:
+            scope["global"] = ["Terrain or markup is not production-ready."]
+        return {
+            "production_ready": assets["production_ready"],
+            "warnings": list(assets["warnings"]),
+            "scope": scope,
+            "scope_sha256": hashlib.sha256(json.dumps(
+                scope, sort_keys=True, separators=(",", ":")).encode()).hexdigest(),
+        }
 
-    def _gate(self, identifier: str) -> dict:
+    def review(self, identifier: str) -> dict:
+        """Return the candidate's warning scopes for locality-based review."""
+        identifier = artifact_id(identifier)
+        candidate = self.releases.verify(identifier)
+        review = self._asset_review(candidate)
+        return {"release_id": identifier, **review}
+
+    def gate(self, identifier: str, review_reason: str = "",
+             reviewed_regions: list[str] | None = None, reviewed_global: bool = False) -> dict:
+        """Run the production gate on the exact candidate and unchanged live baseline."""
+        if not isinstance(review_reason, str) or len(review_reason) > 2000:
+            raise ArtifactError("Production review reason must be text of at most 2000 characters")
+        if (not isinstance(reviewed_regions, list | type(None))
+                or (reviewed_regions is not None
+                    and any(not isinstance(region, str) for region in reviewed_regions))
+                or type(reviewed_global) is not bool):
+            raise ArtifactError("Production asset review selections are invalid")
+        with self.releases.locked():
+            return self._gate(identifier, review_reason.strip(), reviewed_regions or [], reviewed_global)
+
+    def _gate(self, identifier: str, review_reason: str,
+              reviewed_regions: list[str], reviewed_global: bool) -> dict:
         identifier = artifact_id(identifier)
         directory = self.releases.root / "production-plans"
         plan_path = directory / f"{identifier}.json"
@@ -330,6 +380,34 @@ class ProductionCandidates:
                 raise ArtifactError("Invalid production candidate review record", 409) from exc
         candidate = self.releases.verify(identifier)
         manifest_path = self.releases.path(identifier) / "manifest.json"
+        asset_review = self._asset_review(candidate)
+        scope = asset_review["scope"]
+        required_regions = set(scope["regions"])
+        if len(set(reviewed_regions)) != len(reviewed_regions):
+            raise ArtifactError("Select each flagged locality only once", 409)
+        unexpected_regions = sorted(set(reviewed_regions) - required_regions)
+        if unexpected_regions:
+            raise ArtifactError("Review selection includes unflagged localities: "
+                                + ", ".join(unexpected_regions), 409)
+        missing_regions = sorted(required_regions - set(reviewed_regions))
+        if missing_regions:
+            raise ArtifactError("Review flagged localities before gating: "
+                                + ", ".join(missing_regions), 409)
+        if scope["global"] and not reviewed_global:
+            raise ArtifactError("Review candidate-wide warnings before gating: "
+                                + "; ".join(scope["global"]), 409)
+        if not scope["global"] and reviewed_global:
+            raise ArtifactError("No candidate-wide warnings are available to approve", 409)
+        needs_review = (not asset_review["production_ready"] or bool(scope["global"])
+                        or bool(scope["regions"]))
+        if needs_review and not review_reason:
+            details = "; ".join(scope["global"] + [
+                f"{region}: {'; '.join(messages)}"
+                for region, messages in scope["regions"].items()
+            ]) or "terrain or markup is not production-ready"
+            raise ArtifactError(
+                f"Review candidate map asset warnings before gating: {details}. "
+                "Provide an explicit review reason.", 409)
         if plan.get("mode") == "cloud-overlay-v1":
             self._verify_cloud_candidate(candidate, plan)
         candidate_matches = (set(candidate["region_builds"]) == set(plan["regions"])
@@ -353,7 +431,9 @@ class ProductionCandidates:
             raise ArtifactError("Candidate or live production changed during the gate; review again", 409)
         checked = {"version": 1, "release_id": identifier, "manifest_sha256": record["manifest_sha256"],
                    "plan_sha256": digest(plan_path), "gate_sha256": digest(ROOT / "tools/predeploy_check.py"),
-                   "log_sha256": digest(log)}
+                   "log_sha256": digest(log), "asset_review_scope_sha256": asset_review["scope_sha256"],
+                   "reviewed_regions": sorted(reviewed_regions), "reviewed_global": reviewed_global,
+                   "review_reason": review_reason}
         atomic_document(gate_record, checked)
         return checked
 
@@ -377,6 +457,14 @@ class ProductionCandidates:
                 raise ArtifactError("Invalid production gate or review record", 409)
             try:
                 candidate = self.releases.verify(identifier)
+                asset_review = self._asset_review(candidate)
+                scope = asset_review["scope"]
+                if (checked.get("asset_review_scope_sha256") != asset_review["scope_sha256"]
+                        or checked.get("reviewed_regions") != sorted(scope["regions"])
+                        or checked.get("reviewed_global") is not bool(scope["global"])
+                        or ((not asset_review["production_ready"] or scope["global"] or scope["regions"])
+                            and not str(checked.get("review_reason") or "").strip())):
+                    raise ArtifactError("Production map asset review is incomplete; gate again", 409)
                 if plan.get("mode") == "cloud-overlay-v1":
                     self._verify_cloud_candidate(candidate, plan)
                     candidate_matches = set(candidate["region_builds"]) == set(plan["regions"])
@@ -413,6 +501,12 @@ def main(argv: list[str] | None = None) -> int:
                             help="pinned STAGING_ID:SOURCE_MANIFEST_SHA256 (repeatable)")
     check = commands.add_parser("gate")
     check.add_argument("release_id")
+    check.add_argument("--reviewed", default="",
+                       help="shared reason for accepting candidate terrain/markup warnings")
+    check.add_argument("--reviewed-region", action="append", default=[],
+                       help="approve a flagged locality (repeat for each locality)")
+    check.add_argument("--reviewed-global", action="store_true",
+                       help="approve candidate-wide terrain/markup warnings")
     verify = commands.add_parser("verify-gate")
     verify.add_argument("release_id")
     args = parser.parse_args(argv)
@@ -465,7 +559,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise ArtifactError("Unverified production replacements declined")
             result = service.assemble(plan, plan["unverified_replacements"])
         elif args.action == "gate":
-            result = service.gate(args.release_id)
+            result = service.gate(args.release_id, args.reviewed,
+                                  args.reviewed_region, args.reviewed_global)
         else:
             result = service.verify_gate(args.release_id)
         print(json.dumps(result, indent=2))

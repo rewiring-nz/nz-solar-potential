@@ -119,7 +119,7 @@ class Artifacts:
                           "release_rollback", "release_policy", "release_cleanup", "release_publish",
                           "cloud_submit", "cloud_submit_builds", "cloud_import", "cloud_catalog",
                           "production_plan", "production_cloud_plan", "production_cloud_assemble",
-                          "production_assemble", "production_gate", "production_verify"}:
+                          "production_assemble", "production_review", "production_gate", "production_verify"}:
             raise ArtifactError("Unknown operation")
         if (action.startswith(("release_", "production_")) or action in {"stage_batch", "cloud_submit", "cloud_submit_builds", "cloud_import", "cloud_catalog"}) and not isinstance(value, dict):
             raise ArtifactError("Operation request must be an object")
@@ -189,8 +189,12 @@ class Artifacts:
                     if not isinstance(plan, dict):
                         raise ArtifactError("Production plan result is invalid", 409)
                     result = self.production.assemble(plan, plan.get("unverified_replacements"))
+                elif action == "production_review":
+                    result = self.production.review(value.get("release_id"))
                 elif action == "production_gate":
-                    result = self.production.gate(value.get("release_id"))
+                    result = self.production.gate(
+                        value.get("release_id"), value.get("review_reason", ""),
+                        value.get("reviewed_regions", []), value.get("reviewed_global", False))
                 else:
                     result = self.production.verify_gate(value.get("release_id"))
                 record.update(status="succeeded", phase="complete", result=result)

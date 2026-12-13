@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT))
 
 from tools.local_releases import AssemblyError, CORE_FILES, POLICY_KEYS, LocalReleases, ArtifactError
 from tools.regional_staging import StagingStore
+from tools.served_outputs import SERVED_DIRS, SERVED_FILES, STATIC_DIRS
 from src.output_contract import CONTRACT_VERSION, CELL_REQUIRED
 
 
@@ -65,6 +66,18 @@ def fixture_assembler(regions, inputs, destination, log):
     log.write_text("fixture assembler; no processing\n")
     for name in CORE_FILES:
         (destination / name).write_text(json.dumps({"regions": regions}))
+    for name in set(SERVED_FILES) - set(CORE_FILES):
+        (destination / name).write_text(json.dumps({"regions": regions}))
+    for name in SERVED_DIRS:
+        directory = destination / name
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / "fixture.json").write_text("{}")
+    for name in STATIC_DIRS:
+        directory = destination / name
+        (directory / "8/0").mkdir(parents=True)
+        (directory / "meta.json").write_text(json.dumps(
+            {"encoding": "mapbox", "minzoom": 8, "maxzoom": 8}))
+        (directory / "8/0/0.png").write_bytes(b"fixture")
 
 
 class ReleaseTests(unittest.TestCase):
@@ -159,12 +172,13 @@ class ReleaseTests(unittest.TestCase):
         record = service.assemble(plan, ["other", "pilot"])
         candidate = self.store.verify(record["release_id"])
         self.assertEqual(set(candidate["region_builds"]), {"pilot", "other"})
-        self.assertIn("terrainAvailable: false",
+        self.assertIn("terrainAvailable: true",
                       (self.store.path(record["release_id"]) / "site/site-config.js").read_text())
         self.assertIsNone(self.store.state()["active"])
         with patch("tools.cloud_release.subprocess.run",
                    return_value=subprocess.CompletedProcess([], 0, "gate passed\n", "")) as run:
-            checked = service.gate(record["release_id"])
+            checked = service.gate(record["release_id"], "Reviewed candidate asset provenance",
+                                   ["other", "pilot"])
         self.assertEqual(checked["manifest_sha256"], record["manifest_sha256"])
         self.assertIn("--candidate-dir", run.call_args.args[0])
         gate_record = self.store.root / "production-plans" / f'{record["release_id"]}.gate.json'
@@ -172,8 +186,84 @@ class ReleaseTests(unittest.TestCase):
         with patch("tools.cloud_release.subprocess.run",
                    return_value=subprocess.CompletedProcess([], 3, "missing region\n", "")):
             with self.assertRaisesRegex(ArtifactError, "Production gate failed"):
-                service.gate(record["release_id"])
+                service.gate(record["release_id"], "Reviewed candidate asset provenance",
+                             ["other", "pilot"])
         self.assertFalse(gate_record.exists())
+
+    def test_existing_terrain_is_a_fallback_but_not_production_ready(self):
+        def assembler_without_terrain(regions, inputs, destination, log):
+            fixture_assembler(regions, inputs, destination, log)
+            for name in STATIC_DIRS:
+                shutil.rmtree(destination / name)
+
+        source = self.data
+        for name in STATIC_DIRS:
+            directory = source / name
+            (directory / "8/0").mkdir(parents=True)
+            (directory / "meta.json").write_text(json.dumps(
+                {"encoding": "mapbox", "minzoom": 8, "maxzoom": 8}))
+            (directory / "8/0/0.png").write_bytes(b"cached")
+        store = LocalReleases(self.staging, assembler=assembler_without_terrain)
+        region = "fixture-council/town/no-terrain"
+        identifier = store.create([self.stage(region, "42")], 0)["release_id"]
+        manifest = store.verify(identifier)
+        self.assertEqual(manifest["map_assets"]["terrain"]["source"], "existing-map-assets")
+        self.assertFalse(manifest["map_assets"]["production_ready"])
+        config = (store.path(identifier) / "site/site-config.js").read_text()
+        self.assertIn("terrainAvailable: true", config)
+        self.assertTrue(any("may not match replaced" in warning for warning in manifest["warnings"]))
+
+    def test_missing_terrain_falls_back_to_2d_and_blocks_production_gate(self):
+        from tools.cloud_release import ProductionCandidates
+
+        def assembler_without_terrain(regions, inputs, destination, log):
+            fixture_assembler(regions, inputs, destination, log)
+            for name in STATIC_DIRS:
+                shutil.rmtree(destination / name)
+
+        region = "fixture-council/town/no-terrain"
+        store = LocalReleases(self.staging, assembler=assembler_without_terrain)
+
+        class Remote:
+            def live_published_regions(self):
+                return {"data_base": "https://example.test/v1/", "data_version": "1",
+                        "regions": [region], "checkout_matches_live": True}
+
+        service = ProductionCandidates(self.staging, store, Remote())
+        plan = service.plan([self.stage(region, "42")])
+        record = service.assemble(plan, [region])
+        manifest = store.verify(record["release_id"])
+        self.assertFalse(manifest["map_assets"]["terrain"]["available"])
+        self.assertFalse(manifest["map_assets"]["production_ready"])
+        asset_review = service.review(record["release_id"])
+        self.assertIn(region, asset_review["scope"]["regions"])
+        self.assertTrue(any("2D-only" in warning for warning in asset_review["scope"]["global"]))
+        config = (store.path(record["release_id"]) / "site/site-config.js").read_text()
+        self.assertIn("terrainAvailable: false", config)
+        comparison = store.compare(record["release_id"])
+        self.assertFalse(comparison["automatic_eligible"])
+        self.assertEqual(next(row["status"] for row in comparison["metrics"]
+                             if row["field"] == "shared_assets"), "warning")
+        with self.assertRaisesRegex(ArtifactError, "Review flagged localities"):
+            service.gate(record["release_id"])
+        with self.assertRaisesRegex(ArtifactError, "candidate-wide warnings"):
+            service.gate(record["release_id"], "Reason", [region])
+        with self.assertRaisesRegex(ArtifactError, "explicit review reason"):
+            service.gate(record["release_id"], "", [region], reviewed_global=True)
+        with patch("tools.cloud_release.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 0, "gate passed\n", "")):
+            gate = service.gate(
+                record["release_id"], "Accept 2D-only preview for this release",
+                [region], reviewed_global=True)
+        self.assertEqual(gate["review_reason"], "Accept 2D-only preview for this release")
+        self.assertEqual(gate["reviewed_regions"], [region])
+        self.assertTrue(gate["reviewed_global"])
+        self.assertEqual(service.verify_gate(record["release_id"]), gate)
+        with patch("tools.cloud_release.subprocess.run",
+                   return_value=subprocess.CompletedProcess([], 3, "coverage failed\n", "")):
+            with self.assertRaisesRegex(ArtifactError, "Production gate failed"):
+                service.gate(record["release_id"], "Reviewed but coverage still blocks",
+                             [region], reviewed_global=True)
 
     def test_production_candidate_rejects_baseline_drift(self):
         from tools.cloud_release import ProductionCandidates
@@ -211,7 +301,7 @@ class ReleaseTests(unittest.TestCase):
         identifier = service.assemble(plan, ["pilot"])["release_id"]
         with patch("tools.cloud_release.subprocess.run",
                    return_value=subprocess.CompletedProcess([], 0, "gate passed\n", "")):
-            gate = service.gate(identifier)
+            gate = service.gate(identifier, "Reviewed candidate asset provenance", ["pilot"])
         self.assertEqual(service.verify_gate(identifier), gate)
         remote.version = "2"
         with self.assertRaisesRegex(ArtifactError, "changed"):
@@ -307,7 +397,7 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ArtifactError):
             LocalReleases(self.staging, self.data)
 
-    def test_auto_review_and_cli_persisted_state(self):
+    def test_asset_warnings_require_reason_and_cli_persists_manual_review(self):
         source = emitted(self.data, "pilot", "1")
         document = json.loads((source / "summary.json").read_text())
         document.update(sources={"elevation": "fixture"}, coverage={"complete": True},
@@ -316,9 +406,15 @@ class ReleaseTests(unittest.TestCase):
         identifier = self.staging.stage("pilot")["staging_id"]
         candidate = self.store.create([identifier], 0)["release_id"]
         self.store.set_policy(POLICY)
-        self.assertTrue(self.store.compare(candidate)["automatic_eligible"])
-        self.store.publish(candidate, 0)
-        self.assertEqual(self.store.state()["approvals"][candidate]["actor"], "automatic-policy")
+        comparison = self.store.compare(candidate)
+        self.assertFalse(comparison["automatic_eligible"])
+        self.assertEqual(next(row["status"] for row in comparison["metrics"]
+                             if row["field"] == "shared_assets"), "warning")
+        with self.assertRaisesRegex(ArtifactError, "review reason"):
+            self.store.approve(candidate, 0)
+        self.store.approve(candidate, 0, "Reviewed checkout image-shift alignment")
+        self.store.publish(candidate, 0, "Reviewed checkout image-shift alignment")
+        self.assertEqual(self.store.state()["approvals"][candidate]["actor"], "local-maintainer")
         result = subprocess.run([sys.executable, str(ROOT / "tools/local_releases.py"),
                                  "list", "--data", str(self.data)], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)

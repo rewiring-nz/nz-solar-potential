@@ -15,6 +15,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import uuid
 from typing import Callable
 
@@ -26,6 +27,7 @@ from src.output_contract import CONTRACT_VERSION, SUMMARY_REQUIRED
 from src.region_ids import is_grid_selection_id, validate
 from tools.artifact_common import ArtifactError, artifact_id, artifact_lock, inventory, now
 from tools.regional_staging import StagingStore, manifest_hash
+from tools.served_outputs import SERVED_DIRS, SERVED_FILES
 from tools.site_assets import FRONTEND_FILES
 
 POLICY_KEYS = ("rollback_hours", "candidate_hours", "staging_hours",
@@ -192,6 +194,25 @@ class LocalReleases:
                 any(not isinstance(document.get(k), list) for k in
                     ("site_inventory", "region_inventory", "warnings"))):
             raise ArtifactError("Invalid release identity/schema", 409)
+        map_assets = document.get("map_assets")
+        if map_assets is not None and (
+                not isinstance(map_assets, dict)
+                or not isinstance(map_assets.get("production_ready"), bool)
+                or not isinstance(map_assets.get("terrain"), dict)
+                or not isinstance(map_assets.get("markup"), dict)):
+            raise ArtifactError("Invalid release map asset record", 409)
+        if map_assets is not None and "review_scope" in map_assets:
+            scope = map_assets["review_scope"]
+            if (not isinstance(scope, dict)
+                    or not isinstance(scope.get("global"), list)
+                    or not isinstance(scope.get("regions"), dict)
+                    or any(not isinstance(item, str) or not item.strip()
+                           for item in scope["global"])
+                    or any(not isinstance(region, str) or not isinstance(items, list)
+                           or any(not isinstance(item, str) or not item.strip() for item in items)
+                           for region, items in scope["regions"].items())
+                    or any(region not in document["region_builds"] for region in scope["regions"])):
+                raise ArtifactError("Invalid release map asset review scope", 409)
         if not document["region_builds"] or set(document["region_builds"]) != set(document["summaries"]):
             raise ArtifactError("Invalid release region mapping", 409)
         for region, build in document["region_builds"].items():
@@ -295,12 +316,194 @@ class LocalReleases:
             raise AssemblyError(artifact_id(log.parent.name.removeprefix(".incomplete-")), log, process.returncode)
 
     @staticmethod
+    def _valid_terrain(path: Path) -> bool:
+        try:
+            meta = read_document(path / "meta.json")
+            return (meta.get("encoding") == "mapbox"
+                    and type(meta.get("minzoom")) is int
+                    and type(meta.get("maxzoom")) is int
+                    and meta["minzoom"] <= meta["maxzoom"]
+                    and any(path.glob("[0-9]*/[0-9]*/[0-9]*.png")))
+        except ArtifactError:
+            return False
+
+    @staticmethod
+    def _copy_tree_checked(source: Path, destination: Path) -> list[dict]:
+        before = inventory(source)
+        shutil.copytree(source, destination, symlinks=False)
+        copied = inventory(destination)
+        if copied != before or inventory(source) != before:
+            raise ArtifactError(f"Map asset source changed while copying: {source.name}", 409)
+        return copied
+
+    def _map_assets(self, regions: list[str], summaries: dict, partial: Path,
+                    base: dict | None) -> dict:
+        data = partial / "site" / "data"
+        warnings = []
+        global_warnings = []
+        regional_warnings = {}
+
+        def warn(message: str, affected_regions: list[str] | None = None) -> None:
+            warnings.append(message)
+            if affected_regions:
+                for region in affected_regions:
+                    regional_warnings.setdefault(region, []).append(message)
+            else:
+                global_warnings.append(message)
+
+        for name in SERVED_FILES:
+            if name == "markup_lines.geojson":
+                continue
+            path = data / name
+            if not path.is_file() or path.stat().st_size == 0:
+                raise ArtifactError(f"Combined production map is missing {name}", 409)
+        for name in set(SERVED_DIRS) - {"addresses"}:
+            path = data / name
+            if not path.is_dir() or not any(path.rglob("*")):
+                raise ArtifactError(f"Combined production map is missing {name}", 409)
+
+        markup = {"available": False, "source": "unavailable", "features": 0}
+        labels_path = ROOT / "data" / "roof_labels.json"
+        if labels_path.is_file() and not labels_path.is_symlink():
+            building_ids = sorted({str(building_id)
+                                   for summary in summaries.values()
+                                   for building_id in summary["ladder"]})
+            from tools.build_markup_lines import build as build_markup
+
+            labels = read_document(labels_path).get("buildings")
+            if not isinstance(labels, dict):
+                raise ArtifactError("roof_labels.json has no buildings object", 409)
+            count = build_markup(labels, data / "markup_lines.geojson", set(building_ids))
+            markup = {"available": True, "source": "repository-labels",
+                      "features": count, "sha256": digest(data / "markup_lines.geojson")}
+            warn(
+                "Markup alignment uses checkout image shifts, which may not match frozen staged outputs.",
+                regions)
+        elif base is not None and (self.path(base["release_id"]) / "site/data/markup_lines.geojson").is_file():
+            path = self.path(base["release_id"]) / "site/data/markup_lines.geojson"
+            shutil.copyfile(path, data / "markup_lines.geojson")
+            markup = {"available": True, "source": "previous-release",
+                      "sha256": digest(data / "markup_lines.geojson")}
+            warn("Markup overlay was carried forward from the previous release.")
+        elif (self.staging.data / "markup_lines.geojson").is_file():
+            path = self.staging.data / "markup_lines.geojson"
+            shutil.copyfile(path, data / "markup_lines.geojson")
+            markup = {"available": True, "source": "checkout-map-assets",
+                      "sha256": digest(data / "markup_lines.geojson")}
+            warn("Markup overlay was reused from the checkout.")
+        else:
+            warn("Hand-drawn markup is unavailable; the map can still be reviewed in 2D.")
+        if not (data / "markup_lines.geojson").is_file():
+            (data / "markup_lines.geojson").write_text(
+                '{"type":"FeatureCollection","features":[]}', encoding="utf-8")
+            markup = {"available": False, "source": "unavailable", "features": 0,
+                      "sha256": digest(data / "markup_lines.geojson")}
+
+        terrain = {"available": False, "source": "unavailable", "inventory": []}
+        terrain_dirs = ("terrain", "terrain_ground")
+        terrain_inputs = [ROOT / "data" / "regions" / region for region in regions]
+        dem = ROOT / "data" / "dem_wide_mosaic.tif"
+        rebuildable = bool(regions) and dem.is_file() and all(
+            (path / "dsm_mosaic.tif").is_file()
+            and ((path / "building_outlines_dedup.geojson").is_file()
+                 or (path / "building_outlines.geojson").is_file())
+            for path in terrain_inputs
+        )
+        terrain_built = all(self._valid_terrain(data / name) for name in terrain_dirs)
+        if terrain_built:
+            terrain = {"available": True, "source": "assembled-candidate",
+                       "inventory": [dict(item, path=f"{name}/{item['path']}")
+                                     for name in terrain_dirs
+                                     for item in inventory(data / name)]}
+        if rebuildable:
+            if not terrain_built:
+                temporary = Path(tempfile.mkdtemp(prefix=".terrain-", dir=data))
+                try:
+                    commands = [
+                        [self.python, str(ROOT / "tools/build_terrain_tiles.py"), *regions,
+                         "--out", str(temporary / "terrain")],
+                        [self.python, str(ROOT / "tools/build_terrain_tiles.py"), *regions,
+                         "--ground", "--out", str(temporary / "terrain_ground")],
+                    ]
+                    with (partial / "assembly.log").open("a", encoding="utf-8") as output:
+                        for command in commands:
+                            try:
+                                result = subprocess.run(command, cwd=ROOT, stdout=output,
+                                                        stderr=subprocess.STDOUT, check=False)
+                            except OSError as exc:
+                                warn(f"Terrain rebuild could not start: {exc}")
+                                break
+                            if result.returncode:
+                                warn(
+                                    f"Terrain rebuild failed (exit {result.returncode}); using the next available source.")
+                                break
+                        else:
+                            terrain_built = all(self._valid_terrain(temporary / name)
+                                                for name in terrain_dirs)
+                            if not terrain_built:
+                                warn("Terrain rebuild did not produce both valid terrain layers.")
+                    if terrain_built:
+                        for name in terrain_dirs:
+                            shutil.move(str(temporary / name), data / name)
+                        terrain = {"available": True, "source": "regional-raster-cache",
+                                   "inventory": [dict(item, path=f"{name}/{item['path']}")
+                                                 for name in terrain_dirs
+                                                 for item in inventory(data / name)]}
+                        warn(
+                            "Terrain was rebuilt from checkout rasters; those inputs are not pinned to "
+                            "the frozen staged region outputs.", regions)
+                finally:
+                    shutil.rmtree(temporary, ignore_errors=True)
+
+        if not terrain_built:
+            sources = []
+            if base is not None:
+                sources.append(self.path(base["release_id"]) / "site" / "data")
+            sources.append(self.staging.data)
+            for source_root in sources:
+                if not all(self._valid_terrain(source_root / name) for name in terrain_dirs):
+                    continue
+                try:
+                    for name in terrain_dirs:
+                        shutil.rmtree(data / name, ignore_errors=True)
+                        self._copy_tree_checked(source_root / name, data / name)
+                except (ArtifactError, OSError) as exc:
+                    warn(f"Existing terrain could not be verified and copied: {exc}")
+                    continue
+                terrain = {"available": True, "source": "existing-map-assets",
+                           "inventory": [dict(item, path=f"{name}/{item['path']}")
+                                         for name in terrain_dirs
+                                         for item in inventory(data / name)]}
+                warn(
+                    "Terrain layers were reused; their source may not match replaced regional outputs.")
+                break
+
+        if not terrain["available"]:
+            warn(
+                "Terrain sources were unavailable; this candidate is 2D-only and is not production-ready.")
+        return {
+            "production_ready": bool(
+                terrain["available"] and markup["available"]
+                and terrain["source"] in {"assembled-candidate", "pinned-linz-plan"}
+                and markup["source"] == "repository-labels"
+            ),
+            "terrain": terrain,
+            "markup": markup,
+            "warnings": warnings,
+            "review_scope": {
+                "global": global_warnings,
+                "regions": {region: regional_warnings[region]
+                            for region in sorted(regional_warnings)},
+            },
+        }
+
+    @staticmethod
     def _assembly_ref() -> dict:
         return {"source_sha256": {
             path.relative_to(ROOT).as_posix(): digest(path)
             for path in [Path(__file__), ROOT / "config.py", *sorted((ROOT / "src").glob("*.py"))]}}
 
-    def _site(self, site: Path, identifier: str, summaries: dict) -> dict:
+    def _site(self, site: Path, identifier: str, summaries: dict, map_assets: dict) -> dict:
         before = {}
         for name in (*FRONTEND_FILES, "site-config.js"):
             source = self.frontend / name
@@ -320,7 +523,12 @@ class LocalReleases:
             settings, count = re.subn(pattern, replacement, settings)
             if count != 1:
                 raise ArtifactError("Cannot create isolated site configuration", 409)
-        settings += '\nObject.assign(window.SITE, { terrainAvailable: false, markupAvailable: false });\n'
+        settings += (
+            "\nObject.assign(window.SITE, { "
+            f"terrainAvailable: {str(map_assets['terrain']['available']).lower()}, "
+            f"markupAvailable: {str(map_assets['markup']['available']).lower()} "
+            "});\n"
+        )
         (site / "site-config.js").write_text(settings, encoding="utf-8")
         if any(digest(self.frontend / name) != checksum for name, checksum in before.items()):
             raise ArtifactError("Frontend changed during assembly; retry with idle source files", 409)
@@ -385,15 +593,19 @@ class LocalReleases:
                 for region in sorted(builds) for item in inventory(source_paths[region])
             ], key=lambda item: Path(item["path"]).parts):
                 raise ArtifactError("Assembly modified regional inputs", 409)
-            frontend_ref = self._site(site, identifier, summaries)
+            map_assets = self._map_assets(sorted(builds), summaries, partial, base)
+            frontend_ref = self._site(site, identifier, summaries, map_assets)
             manifest = {
                 "schema_version": 1, "release_id": identifier, "created_at": now(),
                 "parent_release_id": state["active"], "baseline_generation": state["generation"],
                 "region_builds": builds, "summaries": summaries, "output_contract_version": CONTRACT_VERSION,
                 "frontend_source_sha256": frontend_ref,
                 "assembly_ref": assembly_ref,
-                "warnings": ["Terrain and terrain-ground are not captured by regional staging; 3D terrain is unavailable.",
-                             "Shared seasonal curves and cells are assembled using the recorded local producer."],
+                "map_assets": map_assets,
+                "warnings": [
+                    *map_assets["warnings"],
+                    "Shared seasonal curves and cells are assembled using the recorded local producer.",
+                ],
                 "site_inventory": inventory(site), "region_inventory": inventory(regions),
             }
             atomic_document(partial / "manifest.json", manifest)
@@ -443,6 +655,13 @@ class LocalReleases:
                     elif not complete:
                         status, reason = "fail", "Source coverage is explicitly incomplete; automatic approval blocked"
                 metric(region, field, old.get(field) if old else None, proposed, status, reason)
+        map_assets = candidate.get("map_assets") or {}
+        assets_need_review = (map_assets.get("production_ready") is not True
+                              or bool(map_assets.get("warnings")))
+        metric("__map__", "shared_assets", None, map_assets.get("production_ready", False),
+               "warning" if assets_need_review else "pass",
+               "Terrain or markup has warnings or is missing/unverified; explicit review is required"
+               if assets_need_review else "Shared terrain and hand-drawn markup are assembled")
         stale = (candidate["baseline_generation"] != state["generation"] or
                  candidate["parent_release_id"] != state["active"])
         return {"policy_version": 1, "release_id": identifier, "generation": state["generation"],

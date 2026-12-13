@@ -304,6 +304,7 @@ class WebHandler(RangeHandler):
             actions = {"cloud-plan": "production_cloud_plan",
                        "cloud-assemble": "production_cloud_assemble",
                        "plan": "production_plan", "assemble": "production_assemble",
+                       "review": "production_review",
                        "gate": "production_gate", "verify": "production_verify"}
             if parts[1] in actions:
                 return 202, app.artifacts.start(actions[parts[1]], body)

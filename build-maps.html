@@ -363,9 +363,14 @@
       <h3>Production-coverage candidate on this machine</h3>
       <p>Choose frozen copies above, then review a plan against the live production region list.
         Assembly and the gate run locally; promotion and cloud-hosted orchestration are not available.
-        Terrain and markup are omitted and 3D is disabled.</p>
+        Reviewable warnings are grouped by locality, with candidate-wide warnings kept separate.
+        Map-contract and coverage failures remain blockers.</p>
       <button class="small" id="production-plan" disabled>Review production plan</button>
       <p><label>Candidate ID <input id="production-id" autocomplete="off"></label></p>
+      <button class="small" id="production-review-load" disabled>Load asset warnings</button>
+      <div id="production-review" aria-live="polite"></div>
+      <p><label>Review reason for selected warnings (required when present)
+        <textarea id="production-review-reason" rows="2" maxlength="2000"></textarea></label></p>
       <button class="small" id="production-gate" disabled>Run production gate</button>
       <button class="small" id="production-verify" disabled>Recheck gate and baseline</button>
       <div id="production-status" role="status" aria-live="polite"></div>
@@ -384,11 +389,15 @@
   </section>
   <section>
     <h2>Candidate preview</h2>
-    <p class="muted">Selected submissions replace their matching live regions. Untouched regions are carried forward only when this checkout's emitted outputs match the live published summaries. This assembles and gates a local preview only; it does not promote or publish to production.</p>
+    <p class="muted">Selected submissions replace their matching live regions. Untouched regions are carried forward only when this checkout's emitted outputs match the live published summaries. Reviewable warnings are grouped by locality, with candidate-wide warnings kept separate; map-contract and coverage failures remain blockers. This assembles and gates a local preview only; it does not promote or publish to production.</p>
     <div id="staging-plan-summary"></div>
     <button class="primary" id="staging-plan" disabled>Review local candidate plan</button>
     <div id="staging-candidate-status" role="status" aria-live="polite"></div>
     <p><label>Candidate ID <input id="staging-candidate-id" autocomplete="off"></label></p>
+    <button class="small" id="staging-review-load" disabled>Load asset warnings</button>
+    <div id="staging-review" aria-live="polite"></div>
+    <p><label>Review reason for selected warnings (required when present)
+      <textarea id="staging-review-reason" rows="2" maxlength="2000"></textarea></label></p>
     <button class="small" id="staging-gate" disabled>Run production gate</button>
     <button class="small" id="staging-verify" disabled>Recheck gate and baseline</button>
     <button class="primary" id="staging-promote" disabled>Production promotion unavailable</button>
@@ -401,7 +410,7 @@
   <div class="head" id="production-plan-title">Confirm unverified replacements</div>
   <div class="body">
     <p id="production-plan-copy">These staged inputs are not proven identical to production. Every listed live region will be replaced.
-      The candidate is assembled locally, with 3D disabled; it is not published.</p>
+      The candidate is assembled locally; 3D depends on terrain availability, and asset warnings need an explicit reason at the gate. It is not published.</p>
     <div id="production-plan-summary"></div>
     <label id="production-confirm-label" for="production-confirm-text">Type Replace to approve the listed replacements:</label>
     <input id="production-confirm-text" autocomplete="off">

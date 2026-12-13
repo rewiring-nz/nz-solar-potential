@@ -712,14 +712,28 @@ selected in the area tree, list frozen copies, and assemble selected copies
 using the local-release contract. The list includes older copies and is not
 an integrity check; assembly verifies them. An active local release is carried
 forward; conflicting ownership, mixed assumptions or invalid inputs block
-assembly. The preview omits terrain and markup and cannot be promoted to
-production through this interface. No production comparison runs.
+assembly. Assembly combines the served solar outputs, then adds hand-drawn
+markup filtered to the candidate buildings; its image-shift alignment comes
+from the checkout and may not match frozen staged outputs. It builds both
+terrain layers from the checkout's regional DSMs and wide DEM when available.
+Otherwise it reuses a complete local terrain pair with a stale-source warning,
+or produces a clearly marked 2D-only candidate if no pair is available.
+The rebuilt terrain is not pinned to frozen staged outputs; reused or missing
+terrain is also unverified. These conditions are recorded as warnings and can
+be accepted at the production gate with a non-empty review reason. Structural
+map-contract and production-coverage failures remain blockers.
 
 For a production-coverage local preview, select copies in Config and choose
 **Review production plan**. The panel checks coverage against the live
 production region list and shows every unverified replacement. Type `Replace`
 to assemble the candidate on this machine, open its pinned preview, and run or
-recheck the production gate. It disables 3D and does not publish.
+recheck the production gate. 3D is enabled only when the terrain pair is
+available. Use **Load asset warnings** to see candidate-wide warnings and
+locality-specific warnings. Select each flagged locality (or **Select all
+flagged localities**), check the separate candidate-wide approval when shown,
+and enter a reason before running the gate. The gate records the reviewed
+locality IDs, global approval and reason. Structural and coverage failures
+still block it. This workflow does not publish.
 
 Under **Config → Experimental local preview from cloud submissions**, select
 remote submissions and choose **Review local candidate plan**. Selected submissions replace their matching live regions;
@@ -738,10 +752,18 @@ already-imported staging copies, run `tools/cloud_release.py assemble
 regions and asks for explicit approval to replace every live region: the
 existing live dataset does not identify its original regional staging copies.
 It rechecks the live baseline and staged hashes before and after assembly.
-The result is a frozen local candidate with 3D disabled, not a cloud release
-or a production promotion. `tools/cloud_release.py gate <release-id>` compares
-that exact candidate against live, rechecks its hashes and baseline, and records
-the result only if the existing production gate passes. It does not publish.
+The result is a frozen local candidate, not a cloud release or a production
+promotion. Terrain is built from available checkout DSMs and the wide DEM;
+otherwise a local terrain pair is reused with a stale-source warning, or the
+candidate is explicitly 2D-only. This assembly does not fetch or refresh LINZ
+rasters, and checkout-built terrain is not bound to the frozen staged outputs.
+For CLI review, use `tools/cloud_release.py gate <release-id>
+--reviewed "<reason>"`, repeat `--reviewed-region <region-id>` for every
+flagged locality, and add `--reviewed-global` when candidate-wide warnings are
+shown. The command requires complete approval coverage for the flagged scopes.
+It still runs the production gate, which can fail on structural or coverage
+issues; the review does not override those failures. The gate records candidate
+hashes, reviewed scopes and reason, and does not publish.
 `tools/cloud_release.py verify-gate <release-id>` rechecks the recorded gate,
 candidate hashes, staged inputs and live baseline; it does not approve or
 promote a release.
@@ -759,8 +781,10 @@ For recovery, use
 `tools/regional_staging.py --help` and `tools/local_releases.py --help` with
 the original data, staging and release roots. These CLI operations do not
 check the web build queue; ensure their regions are idle first. Local cleanup
-remains explicit and does not remove cloud objects. Local releases omit shared
-terrain and markup and disable local 3D.
+remains explicit and does not remove cloud objects. Candidates without
+verified terrain or markup remain reviewable as local previews; the production
+gate requires an explicit reason to accept those warnings, while structural
+and coverage failures still block it.
 
 ## What a build does
 
