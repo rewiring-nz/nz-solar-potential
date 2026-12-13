@@ -9,6 +9,8 @@ src/combine_regions.py puts every emitted region
 (data/out/<id>/summary.json) into the map dataset atomically. A job whose
 turn comes while a CLI build holds
 data/pipeline-workspace.lock waits for it.
+Selected-set candidates use successful regional outputs independently of that
+shared combine; a shared-map failure remains a job failure even with a candidate.
 
 Web submissions use start_batch: one job per estimated region or cell,
 enqueued together in selection order. The last job in a multi-area local
@@ -835,10 +837,10 @@ class JobManager:
         regions = job.get("candidate_regions") or job.get("regions") or []
         failed_runs = [run for run in job.get("runs") or []
                        if run.get("status") != "succeeded"]
-        if failed_runs or (job.get("final_combine") or {}).get("status") == "failed":
+        if failed_runs or lane.cancel_requested:
             job["candidate"] = {
                 "status": "blocked", "selection_id": selection_id,
-                "error": "the selected locality build or final map combine did not succeed",
+                "error": "the selected locality build did not succeed or was cancelled",
             }
             self._save(job)
             return
@@ -846,7 +848,10 @@ class JobManager:
         submitted = {region for item in related for region in (item.get("regions") or [])}
         missing = set(regions) - submitted
         failures = [item for item in related
-                    if item.get("status") in {"failed", "cancelled", "interrupted"}]
+                    if item.get("status") in {"cancelled", "interrupted"}
+                    or (item.get("status") == "failed"
+                        and (not item.get("runs") or any(
+                            run.get("status") != "succeeded" for run in item["runs"])))]
         pending = [item for item in related
                    if item.get("status") in {"queued", "running"}
                    and item.get("job_id") != job.get("job_id")]
@@ -1092,20 +1097,62 @@ class JobManager:
             time.sleep(self.lock_poll_s)
         return False
 
-    def _build_shared_terrain(self, lane: Lane, job_dir: Path, regions: list[str], log) -> int:
-        terrain_stage = job_dir / "terrain-stage"
-        shutil.rmtree(terrain_stage, ignore_errors=True)
-        terrain_stage.mkdir(parents=True)
-        log.write(f"\n=== build shared terrain for {len(regions)} regions ===\n")
-        log.flush()
-        code = self._stream(self._launch(
-            lane, self.terrain_builder(self.python, regions, terrain_stage), log), log)
-        if code == 0:
-            terrain_dir = self.data / "terrain"
-            if terrain_dir.exists():
-                shutil.rmtree(terrain_dir)
-            os.replace(terrain_stage, terrain_dir)
-        return code
+    def _finalize_map(self, lane: Lane, job: dict, regions: list[str], log) -> None:
+        """Persist the failing shared-map phase without changing regional results."""
+        result = {"status": "running", "exit_code": None, "regions": regions}
+        job["final_combine"] = result
+
+        def execute(phase: str, command: list[str], region: str | None = None) -> int:
+            result.update(phase=phase, region=region)
+            self._save(job)
+            tail = ""
+
+            def capture(line: str) -> None:
+                nonlocal tail
+                tail = (tail + line[:8000] + "\n")[-8000:]
+
+            try:
+                code = self._stream(self._launch(lane, command, log), log, capture)
+            except (OSError, subprocess.SubprocessError) as exc:
+                result.update(status="failed", error=f"{phase.capitalize()} failed: {exc}")
+                self._save(job)
+                raise
+            if code:
+                result["error"] = (
+                    f"{phase.capitalize()} failed (exit {code})"
+                    + (f" for {region}" if region else "")
+                    + f". {tail.strip() or 'No command output; inspect the job log.'}")
+            return code
+
+        from tools.pipeline import _shared_map_output_lock
+        with _shared_map_output_lock():
+            log.write(f"\n=== combine {len(regions)} built regions into the map ===\n")
+            log.flush()
+            code = execute("combine", self.combine_builder(self.python, regions))
+            if code == 0 and not lane.cancel_requested:
+                terrain_stage = self._job_dir(job["job_id"]) / "terrain-stage"
+                shutil.rmtree(terrain_stage, ignore_errors=True)
+                terrain_stage.mkdir(parents=True)
+                log.write(f"\n=== build shared terrain for {len(regions)} regions ===\n")
+                log.flush()
+                code = execute("terrain", self.terrain_builder(self.python, regions, terrain_stage))
+                if code == 0:
+                    terrain_dir = self.data / "terrain"
+                    if terrain_dir.exists():
+                        shutil.rmtree(terrain_dir)
+                    os.replace(terrain_stage, terrain_dir)
+            if code == 0 and not lane.cancel_requested:
+                for region in regions:
+                    log.write(f"\n=== validate combined map for {region} ===\n")
+                    log.flush()
+                    code = execute("validation", self.validate_builder(self.python, region, self.data), region)
+                    if code or lane.cancel_requested:
+                        break
+        with self.lock:
+            lane.process = None
+        result.update(exit_code=code, status="cancelled" if lane.cancel_requested
+                      else "succeeded" if code == 0 else "failed")
+        self._save(job)
 
     def _run_parallel_local(self, lane: Lane, job: dict) -> None:
         job_dir = self._job_dir(job["job_id"])
@@ -1188,30 +1235,8 @@ class JobManager:
             if built and not lane.cancel_requested:
                 every = list_regions(self.data / "out", "summary.json")
                 regions = sorted(set(every) | set(built))
-                job["final_combine"] = {"status": "running", "exit_code": None, "regions": regions}
-                self._save(job)
-                from tools.pipeline import _shared_map_output_lock
-                with (job_dir / "stdout.log").open("a", encoding="utf-8") as log, \
-                     _shared_map_output_lock():
-                    log.write(f"\n=== combine {len(regions)} built regions into the map ===\n")
-                    log.flush()
-                    code = self._stream(
-                        self._launch(lane, self.combine_builder(self.python, regions), log), log)
-                    if code == 0:
-                        code = self._build_shared_terrain(lane, job_dir, regions, log)
-                    if code == 0:
-                        for region in regions:
-                            command = self.validate_builder(self.python, region, self.data)
-                            log.write(f"\n=== validate combined map for {region} ===\n")
-                            log.flush()
-                            region_code = self._stream(self._launch(lane, command, log), log)
-                            if region_code != 0:
-                                code = region_code
-                                break
-                with self.lock:
-                    lane.process = None
-                job["final_combine"].update(
-                    exit_code=code, status="succeeded" if code == 0 else "failed")
+                with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
+                    self._finalize_map(lane, job, regions, log)
             if job.get("candidate_finalizer"):
                 with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
                     self._finalize_candidate(lane, job, log)
@@ -1286,29 +1311,7 @@ class JobManager:
                         region for region in selected
                         if (self.data / "out" / region / "summary.json").is_file()
                     })
-                    job["final_combine"] = {"status": "running", "exit_code": None, "regions": regions}
-                    self._save(job)
-                    log.write(f"\n=== combine {len(regions)} built regions into the map ===\n")
-                    log.flush()
-                    from tools.pipeline import _shared_map_output_lock
-                    with _shared_map_output_lock():
-                        code = self._stream(
-                            self._launch(lane, self.combine_builder(self.python, regions), log), log)
-                        if code == 0:
-                            code = self._build_shared_terrain(lane, job_dir, regions, log)
-                        if code == 0:
-                            for region in regions:
-                                log.write(f"\n=== validate combined map for {region} ===\n")
-                                log.flush()
-                                region_code = self._stream(self._launch(
-                                    lane, self.validate_builder(self.python, region, self.data), log), log)
-                                if region_code != 0:
-                                    code = region_code
-                                    break
-                    with self.lock:
-                        lane.process = None
-                    job["final_combine"].update(exit_code=code,
-                                                status="succeeded" if code == 0 else "failed")
+                    self._finalize_map(lane, job, regions, log)
                     if job.get("candidate_finalizer"):
                         self._finalize_candidate(lane, job, log)
             statuses = [r["status"] for r in job["runs"]]

@@ -1458,6 +1458,7 @@
     if (view.n != null) facts.push(["Result", `${fmtInt(view.n)} buildings${view.kwp != null ? ` · ${fmtInt(Math.round(view.kwp))} kWp` : ""}`]);
     if (view.stale) facts.push(["Model", '<span class="warn">Built with an older solar model; rebuild with Yield only to refresh.</span>']);
     if (view.live) facts.push(["Live", esc(view.live)]);
+    if (view.latest && view.latest.job_error) facts.push(["Finalisation error", esc(view.latest.job_error)]);
     if (leaf.grid) {
       const g = leaf.grid;
       const n = Object.keys(g.cells).length;
@@ -1468,9 +1469,14 @@
           title="${ready ? "Build the locality whole; it reuses the cells' downloads" : "Available when every estimated cell has built"}">Combine</button>`]);
     }
     const links = [];
+    if (view.latest && view.latest.finalisation_job_id &&
+        view.latest.finalisation_job_id !== view.latest.job_id) {
+      links.push(`<button class="small job-title" data-job="${esc(view.latest.finalisation_job_id)}">Selection finalisation / log</button>`);
+    }
     if (view.preview_url) links.push(`<a href="${esc(view.preview_url)}" target="_blank" rel="noopener">${target === "published" ? "Open live map" : "Open preview"}</a>`);
     const history = view.history.slice(0, 8).map((h) => `<tr>
-        <td>${esc(fmtDate(h.at))}</td><td><span class="pill ${esc(h.status)}">${esc(h.status)}</span></td>
+        <td>${esc(fmtDate(h.at))}</td><td><span class="pill ${esc(h.status)}">${esc(h.status)}</span>
+          ${PipelineProgress.renderFinalisation(h)}</td>
         <td>${esc(optionsText(h))}</td><td>${esc(h.git || "")}</td>
         <td>${h.report_url ? `<a href="${esc(h.report_url)}" target="_blank" rel="noopener">report</a>` : ""}
           ${h.job_id ? `<button class="small job-title" data-job="${esc(h.job_id)}">job</button>` : ""}</td></tr>`).join("");
@@ -2353,7 +2359,6 @@
         <td><span class="pill ${esc(r.status)}">${esc(r.status)}</span></td>
         <td>${report ? `<a href="${esc(report)}" target="_blank" rel="noopener">report</a>` : ""}</td></tr>`;
     }).join("");
-    const fc = job.final_combine || {};
     const candidate = job.candidate || {};
     el.innerHTML = `
       <h3 class="job-area-titles">${PipelineProgress.renderAreaTitles(job)}
@@ -2367,11 +2372,8 @@
       ${(job.target || "local") === "local" ? `<div class="muted">Concurrent workers: ${esc(job.workers || 1)}</div>` : ""}
       ${job.paid_referee ? '<div class="muted">Paid referee on</div>' : ""}
       <table>${runs}</table>
-      ${fc.status && fc.status !== "not needed" ? `<div class="muted">Map combine: ${esc(fc.status)}</div>` : ""}
-      ${candidate.status ? `<div>Candidate: <span class="pill ${esc(candidate.status)}">${esc(candidate.status)}</span>
-        ${candidate.selection_id ? ` · selection ${esc(candidate.selection_id)}` : ""}
-        ${candidate.candidate_id ? ` · ${esc(candidate.candidate_id)}` : ""}
-        ${candidate.error ? `<div class="block">${esc(candidate.error)}</div>` : ""}</div>` : ""}
+      ${PipelineProgress.renderFinalisation(job)}
+      ${candidate.selection_id ? `<div class="muted">Selection ${esc(candidate.selection_id)}</div>` : ""}
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
       ${job.developer_staging_warning ? `<div class="warn">Developer staging unavailable: ${esc(job.developer_staging_warning)}</div>` : ""}
       ${job.operation === "developer_staging" ? `<div>Developer staging upload · candidate ${esc(job.developer_staging_summary.candidate_id)}</div>` : ""}

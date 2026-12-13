@@ -151,7 +151,10 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   workflow input; candidates are selection-complete, not council-complete.
   Local candidates freeze into ignored `data/council_candidates/`, combine a
   standalone map with selected markup and both terrain layers, and open through
-  `/council-candidates/<id>/rooftop-solar.html`. Developer selections persist
+  `/council-candidates/<id>/rooftop-solar.html`. Local candidate creation depends
+  on selected regional successes, not the checkout-wide combine; that combine
+  can fail while the selected candidate succeeds. The job still reports failure.
+  Developer selections persist
   one task per area in the single VM's `data/developer_queue/`, using the shared
   regional coordinator and worker (`tools/developer_queue.py`,
   `tools/pipeline_queue.py`). The panel observes digest-bound snapshots and can
@@ -255,6 +258,12 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   retain VM task states for reconnect. Developer launches fetch and pin pushed
   code before VM use, require the queue entry point and verify the VM source
   revision before submitting (`tools/remote_build.sh`).
+  Local area status preserves regional success separately from enclosing-selection
+  finalisation (`region_status.py`, `pipeline_tree.js`): built areas show
+  finalising while the selection runs and amber finalisation-incomplete on
+  later failure or cancellation. History and details show combine, terrain,
+  validation and candidate outcomes; new map errors retain a bounded command
+  excerpt and the full job log (`jobs.py`, `pipeline_progress.js`).
 - The web pipeline's build dialog can split localities into a bounding-box
   grid (Off by default; Auto splits only localities over 12,000 buildings into
   N = ceil(sqrt(buildings/12,000)) per side, clamped 2-10; or fixed 2x2-10x10),

@@ -15,6 +15,8 @@ catalogue (national_catalog.py) by region id:
 
 A failed latest attempt does not hide an earlier good build: `latest` is the
 newest attempt and `built` is the newest output on disk, reported separately.
+Regional success and enclosing-selection map/candidate finalisation are separate
+fields; later failure must not be presented as green completion.
 """
 
 from __future__ import annotations
@@ -149,14 +151,28 @@ def attempts(data: Path = DATA, runs: dict | None = None, jobs: list | None = No
     the panel appear without build options."""
     runs = run_history(data) if runs is None else runs
     jobs = job_records(data) if jobs is None else jobs
+    finalizers = {}
+    for job in jobs:
+        if job.get("candidate_selection_id") and job.get("candidate_finalizer"):
+            finalizers.setdefault(job["candidate_selection_id"], job)
     by_run: dict[str, dict] = {}
     out: dict[str, list[dict]] = {}
     for job in jobs:
         if job.get("operation") == "developer_staging":
             continue
+        finalizer = finalizers.get(job.get("candidate_selection_id"), job)
         options = {"job_id": job.get("job_id"), "target": job.get("target"),
                    "include_imagery": job.get("include_imagery"),
-                   "paid_referee": job.get("paid_referee")}
+                   "paid_referee": job.get("paid_referee"),
+                   "job_status": job.get("status"), "job_error": finalizer.get("error"),
+                   "finalisation_job_id": finalizer.get("job_id"),
+                   "finalisation_status": finalizer.get("status"),
+                   "final_combine": ({k: finalizer["final_combine"].get(k) for k in
+                                      ("status", "phase", "region", "error", "exit_code")}
+                                     if finalizer.get("final_combine") else None),
+                   "candidate": ({k: finalizer["candidate"].get(k) for k in
+                                  ("status", "error", "candidate_id", "preview_url")}
+                                 if finalizer.get("candidate") else None)}
         for run in job.get("runs") or []:
             region = run.get("region")
             if not region:
@@ -179,6 +195,10 @@ def attempts(data: Path = DATA, runs: dict | None = None, jobs: list | None = No
                 "job_id": linked.get("job_id"), "target": linked.get("target"),
                 "include_imagery": linked.get("include_imagery"),
                 "paid_referee": linked.get("paid_referee"),
+                "job_status": linked.get("job_status"), "job_error": linked.get("job_error"),
+                "finalisation_job_id": linked.get("finalisation_job_id"),
+                "finalisation_status": linked.get("finalisation_status"),
+                "final_combine": linked.get("final_combine"), "candidate": linked.get("candidate"),
                 "region": region, "run_id": run["run_id"],
                 "status": linked.get("status") if linked.get("status") in ACTIVE else run["status"],
                 "overall": run.get("overall"), "git": run.get("git"),

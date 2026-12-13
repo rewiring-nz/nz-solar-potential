@@ -5,15 +5,17 @@
   "use strict";
 
   // Lifecycle order for map colours and the status sort; failed stands apart.
-  const STATES = ["none", "queued", "running", "built", "staged", "published", "failed"];
+  const STATES = ["none", "queued", "running", "finalising", "incomplete", "built", "staged", "published", "failed"];
   const STATE_LABELS = {
     none: "Not built", queued: "Queued", running: "Running", built: "Built",
     staged: "Staged", published: "Live", failed: "Failed",
+    finalising: "Built — finalising", incomplete: "Built — finalisation incomplete",
   };
   // Okabe-Ito based, colour-blind safe.
   const STATE_COLOURS = {
     none: "#c9ced4", queued: "#e6c229", running: "#56b4e9", built: "#009e73",
     staged: "#0072b2", published: "#5b3f99", failed: "#d55e00",
+    finalising: "#56b4e9", incomplete: "#e69f00",
   };
   const ACTIVE = new Set(["queued", "running"]);
   const UNSUCCESSFUL = new Set(["failed", "cancelled", "interrupted"]);
@@ -81,6 +83,14 @@
     const latest = view.latest;
     if (latest && ACTIVE.has(latest.status)) return latest.status;
     if (latest && UNSUCCESSFUL.has(latest.status) && latest.status !== "cancelled") return "failed";
+    if (latest && latest.status === "succeeded" && (latest.target || "local") === "local") {
+      const phases = [latest.final_combine, latest.candidate].filter(Boolean);
+      const finalisationStatus = latest.finalisation_status || latest.job_status;
+      if (phases.some((p) => ["failed", "blocked", "cancelled", "interrupted"].includes(p.status)) ||
+          UNSUCCESSFUL.has(latest.job_status) || UNSUCCESSFUL.has(finalisationStatus)) return "incomplete";
+      if (ACTIVE.has(finalisationStatus) ||
+          phases.some((p) => ["running", "waiting", "pending"].includes(p.status))) return "finalising";
+    }
     if (view.staged) return "staged";
     if (view.live) return "published";
     if (view.built) return "built";
@@ -186,7 +196,8 @@
   const FILTERS = [
     ["built", "Built OK", (v, s) => ["built", "published"].includes(s)],
     ["failed", "Failed", (v, s) => s === "failed"],
-    ["active", "Queued / running", (v, s) => s === "queued" || s === "running"],
+    ["incomplete", "Finalisation incomplete", (v, s) => s === "incomplete"],
+    ["active", "Queued / running", (v, s) => ["queued", "running", "finalising"].includes(s)],
     ["never", "Never built", (v) => !v.built && !v.history.length],
     ["stale", "Stale", (v) => v.stale],
     ["no-imagery", "Built without imagery", (v) => v.built && !!v.options && v.options.include_imagery === false],

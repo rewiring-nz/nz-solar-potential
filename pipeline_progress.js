@@ -46,6 +46,15 @@
         aria-label="Show ${esc(regionTitle(region))} on map">${esc(regionTitle(region))}</button>`
     ).join("<span class=\"muted\"> · </span>");
   }
+  function renderFinalisation(job) {
+    return [["Map finalisation", job.final_combine], ["Selected-set candidate", job.candidate]]
+      .filter(([, phase]) => phase && phase.status && phase.status !== "not needed")
+      .map(([label, phase]) => `<div class="muted">${label}: ${esc(phase.status)}${
+        phase.phase ? ` · ${esc(phase.phase)}` : ""}${
+        phase.region ? ` · ${esc(regionTitle(phase.region))}` : ""}${
+        phase.candidate_id ? ` · ${esc(phase.candidate_id)}` : ""}</div>${
+        phase.error ? `<div class="block">${esc(phase.error)}</div>` : ""}`).join("");
+  }
   function matchingJobsForRegion(jobs, recent, region, target) {
     const matches = (job) => (job.target || "local") === target &&
       (job.regions || []).some((jobRegion) =>
@@ -151,8 +160,9 @@
       ${renderProgress(job, now)}
       ${estimate ? `<div class="muted">${esc(estimate)}</div>` : ""}
       ${cost ? `<div class="muted">${cost}</div>` : ""}
-      ${job.candidate && job.candidate.status ? `<div class="muted">Selected-set candidate:
-        ${esc(job.candidate.status)}${job.candidate.candidate_id ? ` · ${esc(job.candidate.candidate_id)}` : ""}</div>` : ""}
+      ${(job.target || "local") === "local" && (job.runs || []).length &&
+        job.runs.every((run) => run.status === "succeeded") ? '<div class="muted">Regional outputs: built</div>' : ""}
+      ${renderFinalisation(job)}
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
       <div class="links">
         <button class="job-title small" data-job="${esc(job.job_id)}">${done && job.status !== "succeeded" ? "View error / log" : "Details / log"}</button>
@@ -226,7 +236,7 @@
       active.map((task) => renderStagingCard(task, !collapsed.has(task.operation_id))).join("")
     }</div>`;
   }
-  const api = { finishedLabel, jobTitle, matchingJobsForRegion, queueSummary, renderAreaTitles, renderProgress, renderQueueCard, renderStagingCard, renderStagingLane };
+  const api = { finishedLabel, jobTitle, matchingJobsForRegion, queueSummary, renderAreaTitles, renderFinalisation, renderProgress, renderQueueCard, renderStagingCard, renderStagingLane };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipelineProgress = api;
 })(globalThis);

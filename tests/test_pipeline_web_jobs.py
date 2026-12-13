@@ -169,6 +169,72 @@ def test_failed_local_selection_does_not_create_candidate():
         assert job["candidate"]["status"] == "blocked"
 
 
+def test_map_failures_preserve_regional_success_and_report_phase_errors():
+    for parallel in (False, True):
+        for phase in ("combine", "terrain", "validation"):
+            with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+                m = _manager(Path(tmp))
+                failure = [sys.executable, "-c",
+                           "import sys; print('different PV assumptions <test>'); sys.exit(1)"]
+                setattr(m, phase + "_builder" if phase != "validation" else "validate_builder",
+                        lambda *_args: failure)
+                estimate = _estimate("a", "b") if parallel else _estimate("a")
+                job_id = m.start_batch(estimate, workers=2)[0] if parallel else m.start(estimate)
+                job = _wait(m, job_id)
+                assert job["status"] == "failed"
+                assert all(run["status"] == "succeeded" for run in job["runs"])
+                final = job["final_combine"]
+                assert final["status"] == "failed" and final["phase"] == phase
+                assert "different PV assumptions <test>" in final["error"]
+                assert m.load(job_id)["final_combine"]["error"] == final["error"]
+                if phase == "validation":
+                    assert final["region"] == "a"
+
+
+def test_candidate_does_not_depend_on_unrelated_shared_map_outputs():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+        calls = []
+
+        class Candidates:
+            def create(self, regions, **_kwargs):
+                calls.append(regions)
+                return {"candidate_id": "1" * 32, "regions": regions}
+
+        m.candidate_store = Candidates()
+        m.combine_builder = lambda *_args: [sys.executable, "-c",
+            "import sys; print('different PV assumptions in unrelated region'); sys.exit(1)"]
+        first = {**_estimate("a"), "candidate_selection_id": "selection",
+                 "candidate_regions": ["a", "b"]}
+        last = {**_estimate("b"), "candidate_selection_id": "selection",
+                "candidate_regions": ["a", "b"], "candidate_finalizer": True}
+        first_job = _wait(m, m.start(first))
+        last_job = _wait(m, m.start(last))
+        assert first_job["status"] == last_job["status"] == "failed", "shared map failure stays visible"
+        assert calls == [["a", "b"]], "regional successes, not shared-map outcomes, decide eligibility"
+        assert last_job["candidate"]["status"] == "succeeded"
+        assert last_job["candidate_preview_url"].startswith("/council-candidates/")
+
+
+def test_candidate_failure_does_not_hide_successful_regional_and_map_phases():
+    from tools.artifact_common import ArtifactError
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        m = _manager(Path(tmp))
+
+        class Candidates:
+            def create(self, *_args, **_kwargs):
+                raise ArtifactError("candidate terrain unavailable", 409)
+
+        m.candidate_store = Candidates()
+        job = _wait(m, m.start({**_estimate("a"), "candidate_selection_id": "selection",
+                               "candidate_finalizer": True}))
+        assert job["status"] == "failed"
+        assert job["runs"][0]["status"] == "succeeded"
+        assert job["final_combine"]["status"] == "succeeded"
+        assert job["candidate"]["status"] == "failed"
+        assert job["candidate"]["error"] == "candidate terrain unavailable"
+
+
 def test_multi_chunk_selection_finalizes_candidate_once_after_last_job():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _manager(Path(tmp))
@@ -927,6 +993,9 @@ if __name__ == "__main__":
     for test in (test_regions_run_in_order_failures_continue_and_combine_runs,
                  test_successful_local_selection_creates_one_pinned_candidate,
                  test_failed_local_selection_does_not_create_candidate,
+                 test_map_failures_preserve_regional_success_and_report_phase_errors,
+                 test_candidate_does_not_depend_on_unrelated_shared_map_outputs,
+                 test_candidate_failure_does_not_hide_successful_regional_and_map_phases,
                  test_multi_chunk_selection_finalizes_candidate_once_after_last_job,
                  test_default_jobs_plan_at_launch_skip_duplicates_and_remove_waiting,
                  test_cancel_during_default_planning_does_not_start_a_build,

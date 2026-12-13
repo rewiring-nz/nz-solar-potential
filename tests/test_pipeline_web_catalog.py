@@ -155,6 +155,48 @@ def test_is_stale():
     assert RS.is_stale({"geometry": ["g1"], "yield": "y0"}, model) is True
 
 
+def test_attempts_preserve_finalisation_after_regional_success():
+    region = "dunedin-city/port-chalmers/purakaunui"
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        data = Path(tmp)
+        _run(data, "regional", region, "DEGRADED", "2026-12-13T03:43:16+00:00")
+        job = {
+            "job_id": "selection", "target": "local", "status": "failed",
+            "finished": "2026-12-13T03:44:49Z",
+            "runs": [{"region": region, "status": "succeeded", "run_dir": "regional"}],
+            "final_combine": {"status": "failed", "error": "different PV assumptions"},
+            "candidate": {"status": "blocked", "error": "combine did not succeed"},
+        }
+        for status in ("running", "failed", "cancelled", "succeeded"):
+            job["status"] = status
+            attempt = RS.attempts(data, jobs=[job])[region][0]
+            assert attempt["status"] == "succeeded", "regional success must not be overwritten"
+            assert attempt["job_status"] == status
+            assert attempt["final_combine"]["status"] == job["final_combine"]["status"]
+            assert attempt["final_combine"]["error"] == job["final_combine"]["error"]
+            assert attempt["candidate"]["status"] == job["candidate"]["status"]
+        attempt = RS.attempts(data, runs={}, jobs=[job])[region][0]
+        assert attempt["final_combine"]["error"] == "different PV assumptions", \
+            "phase results survive removal of the pipeline run directory"
+
+
+def test_selection_finalisation_is_visible_on_every_built_locality():
+    jobs = [
+        {"job_id": "last", "status": "failed", "candidate_selection_id": "selection",
+         "candidate_finalizer": True, "final_combine": {"status": "failed", "regions": ["a", "b"]},
+         "candidate": {"status": "succeeded", "candidate_id": "preview"},
+         "runs": [{"region": "b", "status": "succeeded"}]},
+        {"job_id": "first", "status": "succeeded", "candidate_selection_id": "selection",
+         "runs": [{"region": "a", "status": "succeeded"}]},
+    ]
+    attempt = RS.attempts(runs={}, jobs=jobs)["a"][0]
+    assert attempt["status"] == "succeeded" and attempt["job_status"] == "succeeded"
+    assert attempt["finalisation_status"] == "failed"
+    assert attempt["finalisation_job_id"] == "last"
+    assert attempt["candidate"]["candidate_id"] == "preview"
+    assert "regions" not in attempt["final_combine"], "do not duplicate the whole map inventory per row"
+
+
 def test_grids_hide_once_the_locality_is_combined():
     parent = "queenstown-lakes-district/queenstown/fernhill"
     cell_a, cell_b = parent + "/grid-0123456789abcdef", parent + "/grid-fedcba9876543210"

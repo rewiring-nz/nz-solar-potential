@@ -147,8 +147,16 @@ completed build and every earlier attempt (latest first).
   zoom 10 or closer ticks or unticks it.
 
 Status colours are shared by the list dots, the map fill and the legend:
-*Not built*, *Queued*, *Running*, *Built*, *Staged*, *Live* and *Failed*.
+*Not built*, *Queued*, *Running*, *Built — finalising*,
+*Built — finalisation incomplete*, *Built*, *Staged*, *Live* and *Failed*.
 Click a legend entry to hide or show areas in that state.
+Local regional success is separate from map readiness. A built locality stays
+in the finalising state while its enclosing selection finishes; failed or
+cancelled map finalisation or candidate creation shows the amber incomplete
+state, not green completion or a failed regional build. Locality details and
+History show the separate phase results and errors. Older jobs without recorded
+error details still link to their job log. The **Finalisation incomplete** filter
+selects these areas; **Built OK** excludes them.
 Status is per target: Local reads this checkout's runs and staging; Developer and Published read the cloud data catalogue. Local areas
 that are not in the national catalogue (for example `pilot`) are listed under
 **Other local areas**.
@@ -199,6 +207,14 @@ review its local disk use before retaining many versions.
 `complete_selection: true` means every named locality succeeded and verified.
 It does not mean every locality belonging to the council was selected. A
 failed, cancelled or blocked locality prevents candidate creation.
+
+Local selected-set candidate creation does not depend on the checkout-wide
+working-map combine. If all selected regional builds succeeded, the candidate
+can still assemble and verify just those frozen outputs when an unrelated
+working region blocks the shared map. The job remains failed and its areas
+remain amber, but **Open candidate map** is available if candidate creation
+succeeds. A candidate still rejects incompatible assumptions within its own
+selection; no map compatibility or production gate is bypassed.
 
 Tasks tracks the whole selection through locality work, frozen capture, combine,
 terrain, verification and preview. The 25-region estimate limit is an internal
@@ -576,6 +592,18 @@ The **Tasks** and **History** panels sit over the map.
   select it to expand, then **Details / log** for per-area status, report
   links and the live log. **Cancel** stops a running build; finished areas
   are kept.
+  Regional outputs, map finalisation (combine, terrain and validation), and
+  selected-set candidate results are shown separately. New map failures include
+  the failing phase, validation locality when applicable, and a bounded command
+  output excerpt; the full output remains in the job log.
+
+If map finalisation reports different PV assumptions, update the affected
+regions' yields and re-emit them under common assumptions before combining again.
+Use a yield-only update only when the stored panel shading remains valid; a
+sun-model or calibration change needs a full rebuild. Never edit summaries to
+hide the mismatch. Successful regional geometry need not be rerun solely for
+an unrelated shared-map failure. This change does not automatically retry old
+jobs or create candidates for them.
 
 Task cards refresh every five seconds. Build cards use the same progress calculation
 as job details. Completed and deliberately skipped stages advance progress,
