@@ -47,7 +47,10 @@
     ).join("<span class=\"muted\"> · </span>");
   }
   function renderFinalisation(job) {
-    return [["Map finalisation", job.final_combine], ["Selected-set candidate", job.candidate]]
+    const previews = Object.values(job.local_previews || {}).map((preview) =>
+      ["Locality preview", preview]);
+    if (!previews.length && job.preview) previews.push(["Locality preview", job.preview]);
+    return [...previews, ["Map finalisation", job.final_combine], ["Selected-set candidate", job.candidate]]
       .filter(([, phase]) => phase && phase.status && phase.status !== "not needed")
       .map(([label, phase]) => `<div class="muted">${label}: ${esc(phase.status)}${
         phase.phase ? ` · ${esc(phase.phase)}` : ""}${
@@ -139,7 +142,7 @@
       "Approved estimate: up to NZD " + esc(job.approved.cloud_cost_nzd) : "";
     const candidate = safeLink(job.candidate_preview_url);
     const preview = candidate || safeLink(job.preview_url) ||
-      (job.status === "succeeded" && (job.target || "local") === "local" ? "/rooftop-solar.html" : null);
+      Object.values(job.local_previews || {}).map((item) => safeLink(item.preview_url)).find(Boolean);
     const targetName = job.target || "local";
     const batchNote = job.batch_size > 1
       ? `<span class="muted"> · batch ${esc((job.run_index || 0) + 1)} of ${esc(job.batch_size)}</span>` : "";
@@ -166,7 +169,7 @@
       ${job.error ? `<div class="block">${esc(job.error)}</div>` : ""}
       <div class="links">
         <button class="job-title small" data-job="${esc(job.job_id)}">${done && job.status !== "succeeded" ? "View error / log" : "Details / log"}</button>
-        ${preview ? `<a href="${preview}" target="_blank" rel="noopener">${candidate ? "Open candidate map" : "Open preview"}</a>` : ""}
+        ${preview ? `<a href="${preview}" target="_blank" rel="noopener">${candidate ? "Open candidate map" : "Open locality preview"}</a>` : ""}
         ${(job.reports || []).filter(r => safeLink(r.url)).map(r =>
           `<a href="${safeLink(r.url)}" target="_blank" rel="noopener">${esc(regionTitle(r.region))} report</a>`).join("")}
       </div></div></details>`;

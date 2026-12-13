@@ -55,7 +55,18 @@ html = P.renderProgress({ ...job, status: "succeeded", progress: 1 });
 assert.match(html, /value="100"/);
 assert.match(html, /Duration 18 min/);
 assert.doesNotMatch(html, /remaining|Last activity/);
-assert.match(P.renderQueueCard({ ...job, status: "succeeded" }, false, true), /Open preview/);
+assert.doesNotMatch(P.renderQueueCard({ ...job, status: "succeeded" }, false, true),
+  /Open locality preview/, "historical jobs without a frozen preview do not open the mutable map");
+html = P.renderQueueCard({
+  ...job, status: "succeeded",
+  local_previews: {
+    "x/y/one": { region: "x/y/one", status: "succeeded",
+      preview_url: "/council-candidates/one/rooftop-solar.html" },
+  },
+}, false, true);
+assert.match(html, /Open locality preview/);
+assert.match(html, /\/council-candidates\/one\/rooftop-solar\.html/);
+assert.match(html, /Locality preview: succeeded · One, Y/);
 html = P.renderQueueCard({
   ...job,
   status: "succeeded",

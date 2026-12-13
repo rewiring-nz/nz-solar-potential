@@ -55,6 +55,11 @@ const base = { built: true, built_at: "2026-10-01", history: [ok], options: { in
 const view = (status, target = "local", remote) => T.rowView(status, remote, target);
 assert.equal(T.lifecycle(view({})), "none");
 assert.equal(T.lifecycle(view(base)), "built");
+assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "succeeded",
+  final_combine: { status: "not needed" },
+  preview: { status: "succeeded", preview_url: "/preview" } }] })), "built");
+assert.equal(T.lifecycle(view({ ...base, history: [{ ...ok, job_status: "failed",
+  preview: { status: "failed", error: "candidate assembly failed" } }] })), "incomplete");
 const finalising = { ...ok, job_status: "running", final_combine: { status: "running" } };
 const incomplete = { ...ok, job_status: "failed",
   final_combine: { status: "failed", error: "different PV assumptions" } };

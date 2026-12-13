@@ -29,10 +29,17 @@ Git ref, so code needed on the VM must also be pushed before the build.
 The current council/town/locality selection in this page is the input to the
 workflow. There is no separate candidate area picker: tick localities in the
 tree, select them on the map or use the filters and **Select all matching**.
-A successful Local or Developer submission automatically creates an immutable
-**selected-set candidate** after every selected locality succeeds. The
-candidate is complete for that selection; it does not imply that every other
-locality in the council was included.
+Every successful Local locality is frozen into an immutable one-locality
+**preview candidate** as soon as its regional work succeeds. Open that
+candidate to see the locality's heatmap and panel layout in `rooftop-solar.html`
+without waiting for other queued areas. A normal locality job does not scan or
+combine unrelated directories under `data/out`.
+
+After every selected locality succeeds, the workflow creates an immutable
+**selected-set candidate**. It combines only that explicit selection; it does
+not imply that every other locality in the council was included. Grid-cell
+submissions retain their explicit final combine so the cells can become one
+complete locality.
 
 ## Start it
 
@@ -66,10 +73,12 @@ running on the local server's origin can use the panel, including starting
 chargeable cloud builds after the panel's approval. Keep the links private and
 use a trusted browser profile.
 
-The rooftop map reads combined local outputs, not the published data. The
-launcher warns if its combined building, cell or layout tiles or heatmap
-metadata are missing;
-build and combine regions to populate them. Build data lists available local
+The root rooftop map reads the existing combined local outputs, not the
+published data. Normal queue jobs open an immutable locality candidate instead,
+so the root map is not their preview target. The launcher warns if its
+combined building, cell or layout tiles or heatmap metadata are missing; build
+and explicitly combine regions to populate that legacy working map. Build data
+lists available local
 source and analysis datasets and reports catalogue warnings in its layer
 legend. A cached dataset's presence does not guarantee its coverage or
 integrity. External browser libraries and basemaps need network access; the
@@ -208,16 +217,16 @@ review its local disk use before retaining many versions.
 It does not mean every locality belonging to the council was selected. A
 failed, cancelled or blocked locality prevents candidate creation.
 
-Local selected-set candidate creation does not depend on the checkout-wide
-working-map combine. If all selected regional builds succeeded, the candidate
-can still assemble and verify just those frozen outputs when an unrelated
-working region blocks the shared map. The job remains failed and its areas
-remain amber, but **Open candidate map** is available if candidate creation
-succeeds. A candidate still rejects incompatible assumptions within its own
-selection; no map compatibility or production gate is bypassed.
+Local preview and selected-set candidate creation never depend on a
+checkout-wide working-map combine. A candidate still rejects incompatible
+assumptions within its own explicit selection; no map compatibility or
+production gate is bypassed. The working `rooftop-solar.html` at the local
+server is not the completion target for queue jobs. Use the pinned locality or
+selected-set candidate link from Tasks, History or the locality row.
 
-Tasks tracks the whole selection through locality work, frozen capture, combine,
-terrain, verification and preview. The 25-region estimate limit is an internal
+Tasks tracks each locality through regional work and its own frozen preview,
+then tracks the whole selection through explicit combine, terrain, verification
+and selected-set preview. The 25-region estimate limit is an internal
 planning chunk; it does not create unrelated candidates. A Developer selection
 persists one task per locality in the isolated shared-VM worktree. The VM owns
 the queue and uses the same regional coordinator, source admission and worker
@@ -592,9 +601,10 @@ The **Tasks** and **History** panels sit over the map.
   select it to expand, then **Details / log** for per-area status, report
   links and the live log. **Cancel** stops a running build; finished areas
   are kept.
-  Regional outputs, map finalisation (combine, terrain and validation), and
-  selected-set candidate results are shown separately. New map failures include
-  the failing phase, validation locality when applicable, and a bounded command
+  Regional outputs, immutable locality previews and selected-set candidates are
+  shown separately. Explicit grid combines and legacy jobs retain their combine,
+  terrain and validation phase details. Recorded map failures include the
+  failing phase, validation locality when applicable, and a bounded command
   output excerpt; the full output remains in the job log.
 
 If map finalisation reports different PV assumptions, update the affected
@@ -603,7 +613,7 @@ Use a yield-only update only when the stored panel shading remains valid; a
 sun-model or calibration change needs a full rebuild. Never edit summaries to
 hide the mismatch. Successful regional geometry need not be rerun solely for
 an unrelated shared-map failure. This change does not automatically retry old
-jobs or create candidates for them.
+jobs or create previews for them.
 
 Task cards refresh every five seconds. Build cards use the same progress calculation
 as job details. Completed and deliberately skipped stages advance progress,
@@ -821,12 +831,11 @@ and coverage failures still block it.
 The **Rooftop solar** page link retains the map's current geographic extent,
 and its **Build data** link retains the extent in the opposite direction.
 The root loopback rooftop page uses the latest combined local `data/` outputs;
-it no longer reads the published bucket by default. Developer/Published target
-links use `?data=published` to retain configured-deployment access. Immutable
-local releases keep their pinned dataset. Every successful local queue job
-runs a coordinator-owned combine over all complete emitted regions plus that
-submission's grid-cell outputs, so adding one area does not replace the other
-areas in the current map contract.
+it no longer reads the published bucket by default. Queue jobs open immutable
+locality candidates instead, so their previews do not depend on that working
+map. Developer/Published target links use `?data=published` to retain
+configured-deployment access. Immutable local releases keep their pinned
+dataset. Grid-cell jobs explicitly combine only their submitted cells.
 
 **Map layers & status**, below the navigation controls, combines the area-status
 legend and map controls. The area-status checkbox hides or shows the map's
@@ -942,12 +951,14 @@ Local builds:
   The worker count is not a hardware recommendation. The paid referee flag
   follows your choice.
 - A failed area does not stop the rest of the batch.
-- Regional-only runs emit independently. The panel serially runs
-  `src/combine_regions.py` once over every region with
-  `data/out/<region>/summary.json`. That puts all built areas back on one
-  map; the terrain tiles stay the last region's.
+- Regional-only runs emit independently. After each successful complete
+  locality, the panel freezes one candidate for heatmap and panel-layout
+  viewing. The panel does not infer a working-map region set from `data/out`.
+  A complete selected set is combined later into its own candidate. Grid-cell
+  jobs still run their explicit combine phase.
 - Duplicate work for one region is locked; a different region may run at the
-  same time. Shared combine and validation remain serial. The panel also waits
+  same time. Locality preview capture and selected-set finalization remain
+  serial within the job lane. The panel also waits
   for legacy command-line checkout locks at `data/pipeline-workspace.lock`.
 - Stopped queue-owned region locks are checked against both their worker PID
   and process group. The Build data health check and the next conflicting job

@@ -3,19 +3,16 @@
 The local lane builds in this checkout. Each region runs `tools/pipeline.py
 <region> --no-open-browser --no-preview-server --no-paid-referee|--paid-referee`
 in its own session, with stdout appended to data/pipeline_web/jobs/<id>/stdout.log.
-A failed region is recorded and the job continues with the rest. Each local
-job emits regions without mutating the shared map, then a final
-src/combine_regions.py puts every emitted region
-(data/out/<id>/summary.json) into the map dataset atomically. A job whose
-turn comes while a CLI build holds
+A failed region is recorded and the job continues with the rest. Each
+successful complete locality gets an immutable rooftop preview; normal local
+jobs no longer combine unrelated outputs from data/out. Grid-cell batches still
+combine only their explicitly submitted cells. A job whose turn comes while a CLI build holds
 data/pipeline-workspace.lock waits for it.
-Selected-set candidates use successful regional outputs independently of that
-shared combine; a shared-map failure remains a job failure even with a candidate.
+Selected-set candidates explicitly combine only their selected regional outputs.
 
 Web submissions use start_batch: one job per estimated region or cell,
-enqueued together in selection order. The last job in a multi-area local
-submission combines existing emitted regions once; it does not rebuild them.
-start still accepts legacy multi-region jobs for existing callers/history.
+enqueued together in selection order. start still accepts legacy multi-region
+jobs for existing callers/history.
 
 Developer observers can run together so approved selections join the VM-owned
 regional queue while previous work runs. Published builds and staging uploads
@@ -45,7 +42,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from src.region_ids import file_slug, is_grid_selection_id, list_regions, validate
+from src.region_ids import file_slug, is_grid_selection_id, validate
 from src.raster_plan_handoff import plan_digest, plan_for_regions
 from tools.artifact_common import ArtifactError
 from tools.pipeline_webui.cloud import parse_cloud_line
@@ -205,6 +202,9 @@ def progress_summary(job: dict, statuses: list[dict | None], weights: dict[str, 
         stage = "Waiting for workspace"
     elif job.get("remote_disconnected"):
         stage = "Disconnected: last-known VM status"
+    elif any((run.get("preview") or {}).get("status") == "running"
+             for run in job.get("runs") or []):
+        stage = "Creating locality preview"
     elif (job.get("candidate") or {}).get("status") == "running":
         stage = "Creating selected-set candidate"
     elif (job.get("final_combine") or {}).get("status") == "running":
@@ -259,7 +259,9 @@ def lane_for(target: str) -> str:
 class JobManager:
     """Two lanes: local builds in this checkout, and cloud builds on the shared VM.
 
-    Local work is FIFO; Developer clients observe the VM-owned regional queue.
+    Local work is FIFO and emits one independently viewable candidate per locality;
+    it does not automatically combine every emitted region already on disk.
+    Developer clients observe the VM-owned regional queue.
     Published builds and staging uploads wait for Developer observers because
     they share one VM; code sync refuses while its queue service is running.
     """
@@ -406,7 +408,7 @@ class JobManager:
                 "estimated_total_s", "current_index", "waiting", "approved", "queue_position",
                 "progress", "progress_known", "current_stage", "current_region", "area_number",
                 "elapsed_s", "eta_s", "eta_overdue", "last_activity_at", "preview_url",
-                "candidate", "candidate_preview_url", "gate_result", "published_version",
+                "local_previews", "candidate", "candidate_preview_url", "gate_result", "published_version",
                 "error", "reports")}
 
         out = {}
@@ -556,7 +558,8 @@ class JobManager:
             job["approved"]["workers"] = workers
             job["candidate_finalizer"] = bool(
                 estimate.get("candidate_finalizer") and job is jobs[-1])
-        if len(jobs) > 1 and jobs[-1]["lane"] == "local":
+        if (len(jobs) > 1 and jobs[-1]["lane"] == "local"
+                and all(is_grid_selection_id(job["regions"][0]) for job in jobs)):
             jobs[-1]["combine_existing"] = True
             jobs[-1]["combine_regions"] = [job["regions"][0] for job in jobs]
         if estimate.get("target", "local") == "local" and len(jobs) > 1 and workers > 1:
@@ -568,7 +571,8 @@ class JobManager:
             parallel["workers"] = workers
             parallel["estimated_total_s"] = estimate.get("totals", {}).get("total_s")
             parallel["approved"]["workers"] = workers
-            parallel["combine_existing"] = True
+            parallel["combine_existing"] = all(
+                is_grid_selection_id(run["region"]) for run in parallel["runs"])
             parallel["candidate_finalizer"] = bool(estimate.get("candidate_finalizer"))
             jobs = [parallel]
         self._enqueue(jobs)
@@ -830,13 +834,50 @@ class JobManager:
                 jobs.append(record)
         return jobs
 
+    def _finalize_local_previews(self, job: dict, log) -> None:
+        """Freeze each successful locality so it can be viewed independently."""
+        job.setdefault("local_previews", {})
+        for run in job.get("runs") or []:
+            region = run.get("region")
+            if run.get("status") != "succeeded" or not region:
+                continue
+            if is_grid_selection_id(region):
+                continue
+            run["preview"] = {"status": "running", "region": region}
+            self._save(job)
+            log.write(f"\n=== create locality preview for {region} ===\n")
+            log.flush()
+            try:
+                manifest = self._candidate_store().create(
+                    [region], target="local",
+                    selection_id=f"locality:{job['job_id']}:{region}",
+                    job_id=job["job_id"])
+                preview = f"/council-candidates/{manifest['candidate_id']}/rooftop-solar.html"
+                result = {
+                    "status": "succeeded", "region": region,
+                    "candidate_id": manifest["candidate_id"],
+                    "preview_url": preview,
+                }
+                run["preview"] = result
+                job["local_previews"][region] = result
+                if len(job.get("runs") or []) == 1:
+                    job["preview_url"] = preview
+            except Exception as exc:  # noqa: BLE001 - persisted as preview failure
+                run["preview"] = {
+                    "status": "failed", "region": region,
+                    "error": str(exc) if isinstance(exc, ArtifactError) else type(exc).__name__,
+                }
+                job["local_previews"][region] = run["preview"]
+            self._save(job)
+
     def _finalize_candidate(self, lane: Lane, job: dict, log) -> None:
         if not job.get("candidate_finalizer"):
             return
         selection_id = job.get("candidate_selection_id")
         regions = job.get("candidate_regions") or job.get("regions") or []
         failed_runs = [run for run in job.get("runs") or []
-                       if run.get("status") != "succeeded"]
+                       if run.get("status") != "succeeded"
+                       or (run.get("preview") or {}).get("status") == "failed"]
         if failed_runs or lane.cancel_requested:
             job["candidate"] = {
                 "status": "blocked", "selection_id": selection_id,
@@ -849,9 +890,9 @@ class JobManager:
         missing = set(regions) - submitted
         failures = [item for item in related
                     if item.get("status") in {"cancelled", "interrupted"}
-                    or (item.get("status") == "failed"
-                        and (not item.get("runs") or any(
-                            run.get("status") != "succeeded" for run in item["runs"])))]
+                    or any((run.get("status") != "succeeded"
+                            or (run.get("preview") or {}).get("status") == "failed")
+                           for run in item.get("runs") or [])]
         pending = [item for item in related
                    if item.get("status") in {"queued", "running"}
                    and item.get("job_id") != job.get("job_id")]
@@ -872,6 +913,21 @@ class JobManager:
             }
             self._save(job)
             return
+        if len(regions) == 1:
+            previews = [
+                run.get("preview") for item in related for run in item.get("runs") or []
+                if run.get("region") in regions and (run.get("preview") or {}).get("status") == "succeeded"
+            ]
+            if previews:
+                preview = previews[0]
+                job["candidate"] = {
+                    "status": "succeeded", "selection_id": selection_id,
+                    "candidate_id": preview["candidate_id"], "regions": regions,
+                    "preview_url": preview["preview_url"],
+                }
+                job["candidate_preview_url"] = preview["preview_url"]
+                self._save(job)
+                return
         job["candidate"] = {"status": "running", "selection_id": selection_id}
         self._save(job)
         log.write(
@@ -896,8 +952,6 @@ class JobManager:
                 "error": str(exc) if isinstance(exc, ArtifactError) else type(exc).__name__,
             }
         self._save(job)
-        if job["candidate"]["status"] == "failed":
-            raise JobError(f"candidate creation failed: {job['candidate']['error']}")
 
     def _enqueue(self, jobs: list[dict]) -> None:
         with self.lock:
@@ -1231,20 +1285,26 @@ class JobManager:
                 concurrent.futures.wait(futures)
                 for future in futures:
                     future.result()
-            built = [r["region"] for r in job["runs"] if r["status"] == "succeeded"]
-            if built and not lane.cancel_requested:
-                every = list_regions(self.data / "out", "summary.json")
-                regions = sorted(set(every) | set(built))
-                with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
+            with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
+                self._finalize_local_previews(job, log)
+                if job.get("combine_existing") and any(
+                        is_grid_selection_id(run["region"]) for run in job["runs"]
+                        if run["status"] == "succeeded"):
+                    regions = list(dict.fromkeys(job.get("combine_regions") or [
+                        run["region"] for run in job["runs"] if run["status"] == "succeeded"]))
                     self._finalize_map(lane, job, regions, log)
             if job.get("candidate_finalizer"):
                 with (job_dir / "stdout.log").open("a", encoding="utf-8") as log:
                     self._finalize_candidate(lane, job, log)
             statuses = [run["status"] for run in job["runs"]]
+            previews = [(run.get("preview") or {}) for run in job["runs"]
+                        if run["status"] == "succeeded" and not is_grid_selection_id(run["region"])]
             if lane.cancel_requested:
                 job["status"] = "cancelled"
             elif all(status == "succeeded" for status in statuses) \
-                    and job["final_combine"]["status"] != "failed":
+                    and all(preview.get("status") == "succeeded" for preview in previews) \
+                    and job["final_combine"]["status"] != "failed" \
+                    and (job.get("candidate") or {}).get("status") not in {"failed", "blocked"}:
                 job["status"] = "succeeded"
             else:
                 job["status"] = "failed"
@@ -1303,21 +1363,23 @@ class JobManager:
                     run["status"] = ("cancelled" if lane.cancel_requested
                                      else "succeeded" if code == 0 else "failed")
                     self._save(job)
-                built = [r["region"] for r in job["runs"] if r["status"] == "succeeded"]
-                if built and not lane.cancel_requested:
-                    every = list_regions(self.data / "out", "summary.json")
-                    selected = job.get("combine_regions") or built
-                    regions = sorted(set(every) | {
-                        region for region in selected
-                        if (self.data / "out" / region / "summary.json").is_file()
-                    })
+                self._finalize_local_previews(job, log)
+                if job.get("combine_existing") and (built_grids := [
+                        run["region"] for run in job["runs"]
+                        if run["status"] == "succeeded" and is_grid_selection_id(run["region"])]):
+                    regions = list(dict.fromkeys(job.get("combine_regions") or built_grids))
                     self._finalize_map(lane, job, regions, log)
-                    if job.get("candidate_finalizer"):
-                        self._finalize_candidate(lane, job, log)
+                if job.get("candidate_finalizer"):
+                    self._finalize_candidate(lane, job, log)
             statuses = [r["status"] for r in job["runs"]]
+            previews = [(run.get("preview") or {}) for run in job["runs"]
+                        if run["status"] == "succeeded" and not is_grid_selection_id(run["region"])]
             if lane.cancel_requested:
                 job["status"] = "cancelled"
-            elif all(s == "succeeded" for s in statuses) and job["final_combine"]["status"] != "failed":
+            elif all(s == "succeeded" for s in statuses) \
+                    and all(preview.get("status") == "succeeded" for preview in previews) \
+                    and job["final_combine"]["status"] != "failed" \
+                    and (job.get("candidate") or {}).get("status") not in {"failed", "blocked"}:
                 job["status"] = "succeeded"
             else:
                 job["status"] = "failed"

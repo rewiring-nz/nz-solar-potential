@@ -2380,9 +2380,12 @@
       ${job.staging_result ? job.staging_result.submissions.map((item) => `<div>${esc(item.region_id)} · submission ${esc(item.submission_id)} · ${esc(item.status)}</div>`).join("") : ""}
       ${(job.planning_warnings || []).map((warning) => `<div class="warn">${esc(warning)}</div>`).join("")}
       ${running && writable ? `<button class="small" id="cancel-btn">${job.status === "queued" ? "Remove from queue" : "Cancel"}</button>` : ""}
-      ${job.candidate_preview_url ? `<p><a href="${esc(job.candidate_preview_url)}" target="_blank" rel="noopener">Open the pinned candidate map</a></p>` : ""}
-      ${!job.candidate_preview_url && job.preview_url ? `<p><a href="${esc(job.preview_url)}" target="_blank" rel="noopener">Open the developer preview</a></p>` : ""}
-      ${job.status === "succeeded" && (job.target || "local") === "local" && !job.candidate_preview_url ? `<p><a href="/preview.html" target="_blank" rel="noopener">Open the working map preview</a></p>` : ""}`;
+      ${(job.runs || []).filter((run) => run.preview && run.preview.preview_url &&
+        run.preview.preview_url !== job.candidate_preview_url).map((run) =>
+        `<p><a href="${esc(run.preview.preview_url)}" target="_blank" rel="noopener">Open ${esc(run.region)} locality preview</a></p>`).join("")}
+      ${job.candidate_preview_url ? `<p><a href="${esc(job.candidate_preview_url)}" target="_blank" rel="noopener">Open the selected-set candidate map</a></p>` : ""}
+      ${!job.candidate_preview_url && job.preview_url && (job.target || "local") !== "local"
+        ? `<p><a href="${esc(job.preview_url)}" target="_blank" rel="noopener">Open the developer preview</a></p>` : ""}`;
     const cancel = $("cancel-btn");
     if (cancel) cancel.addEventListener("click", () => cancelJob(job.job_id, job.status === "running", cancel));
     el.querySelectorAll("[data-map-region]").forEach((button) =>

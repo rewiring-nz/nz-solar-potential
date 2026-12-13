@@ -84,7 +84,7 @@
     if (latest && ACTIVE.has(latest.status)) return latest.status;
     if (latest && UNSUCCESSFUL.has(latest.status) && latest.status !== "cancelled") return "failed";
     if (latest && latest.status === "succeeded" && (latest.target || "local") === "local") {
-      const phases = [latest.final_combine, latest.candidate].filter(Boolean);
+      const phases = [latest.preview, latest.final_combine, latest.candidate].filter(Boolean);
       const finalisationStatus = latest.finalisation_status || latest.job_status;
       if (phases.some((p) => ["failed", "blocked", "cancelled", "interrupted"].includes(p.status)) ||
           UNSUCCESSFUL.has(latest.job_status) || UNSUCCESSFUL.has(finalisationStatus)) return "incomplete";

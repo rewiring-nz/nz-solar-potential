@@ -1,17 +1,15 @@
 # Backlog
 
-Purakaunui's regional build succeeded, but its checkout-wide combine failed on
-mixed system derates (13.79% versus 11.34%). Build data now separates regional
-success from enclosing-selection finalisation: running finalisation has its own
-state and later failure/cancellation is amber, with phase results in locality
-details and History. New map errors persist the failed phase and command excerpt.
-Selected-set candidates can assemble from successful regional outputs even when
-an unrelated working region blocks the shared map; the job remains failed.
-Catalogue/job regressions and tree/progress scripts pass offline; a mocked browser
-check confirms Purakaunui's amber state and phase error in locality details.
-No data rebuild,
-candidate recovery, cloud action or production publication has been performed;
-the existing mismatched outputs still require a common-assumptions update.
+Purakaunui's regional build succeeded, but its former automatic checkout-wide
+combine failed on mixed system derates (13.79% versus 11.34%). Local queue jobs
+now freeze each successful complete locality into an independently viewable
+rooftop candidate as soon as it finishes; they no longer scan every `data/out`
+directory or combine unrelated local regions. The later selected-set candidate
+combines only the explicit selection. Grid cells retain their explicit cell
+combine. Regional, locality-preview and selected-set candidate failures remain
+separate in History. Older jobs can still show their historical combine failure;
+they are not retried or rewritten. No data rebuild, candidate recovery, cloud
+action or production publication has been performed.
 
 Aranui's Developer selection failed before submission because the launcher
 passed queue arguments to the older `ee1f38e1` VM code. Bexley's unstarted

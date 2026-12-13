@@ -73,7 +73,7 @@ def _manager(tmp: Path, grace: float = 5.0) -> JobManager:
     (tmp / "combine.py").write_text(COMBINE)
     data = tmp / "data"
     data.mkdir()
-    return JobManager(
+    manager = JobManager(
         data, ROOT, sys.executable,
         command_builder=lambda py, region, paid: [py, str(tmp / "fake.py"), str(data), region],
         combine_builder=lambda py, regions: [py, str(tmp / "combine.py"), *regions],
@@ -82,6 +82,13 @@ def _manager(tmp: Path, grace: float = 5.0) -> JobManager:
             "from pathlib import Path; import sys; Path(sys.argv[1]).mkdir(parents=True, exist_ok=True)",
             str(destination)],
         cancel_grace_s=grace, lock_poll_s=0.05)
+
+    class Candidates:
+        def create(self, regions, **_kwargs):
+            return {"candidate_id": ("f" * 32), "regions": regions}
+
+    manager.candidate_store = Candidates()
+    return manager
 
 
 def _estimate(*regions):
@@ -99,7 +106,7 @@ def _wait(manager, job_id, timeout=30):
     raise AssertionError("job did not finish")
 
 
-def test_regions_run_in_order_failures_continue_and_combine_runs():
+def test_regions_run_in_order_failures_continue_and_each_success_gets_preview():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _manager(Path(tmp))
         job_id = m.start(_estimate("a", "bad", "b"))
@@ -110,15 +117,17 @@ def test_regions_run_in_order_failures_continue_and_combine_runs():
         assert job["status"] == "failed"
         assert job["runs"][0]["run_dir"].endswith("run-a")
         assert job["runs"][0]["status_json"]["overall"] == "RUNNING"
-        assert job["final_combine"]["status"] == "succeeded"
-        assert job["final_combine"]["regions"] == ["a", "b"]
+        assert job["final_combine"]["status"] == "not needed"
+        assert sorted(job["local_previews"]) == ["a", "b"]
         log = m.log(job_id)
-        assert "built a" in log["text"] and "combined a b" in log["text"] and log["eof"]
+        assert "built a" in log["text"] and "create locality preview for a" in log["text"]
+        assert "combined" not in log["text"] and log["eof"]
         tail = m.log(job_id, offset=log["next_offset"] - 5)
         assert len(tail["text"]) == 5
         assert job["progress"] == 1.0 or job["status"] == "failed"
         later = _wait(m, second)
         assert later["status"] == "succeeded" and later["started"] >= job["finished"]
+        assert later["preview_url"].endswith("/rooftop-solar.html")
 
 
 def test_successful_local_selection_creates_one_pinned_candidate():
@@ -143,7 +152,11 @@ def test_successful_local_selection_creates_one_pinned_candidate():
         }
         job = _wait(m, m.start(estimate))
         assert job["status"] == "succeeded"
-        assert calls == [(["a", "b"], "local", "selection-1", job["job_id"])]
+        assert calls == [
+            (["a"], "local", f"locality:{job['job_id']}:a", job["job_id"]),
+            (["b"], "local", f"locality:{job['job_id']}:b", job["job_id"]),
+            (["a", "b"], "local", "selection-1", job["job_id"]),
+        ]
         assert job["candidate"]["status"] == "succeeded"
         assert job["candidate_preview_url"] == \
             "/council-candidates/" + "1" * 32 + "/rooftop-solar.html"
@@ -169,7 +182,7 @@ def test_failed_local_selection_does_not_create_candidate():
         assert job["candidate"]["status"] == "blocked"
 
 
-def test_map_failures_preserve_regional_success_and_report_phase_errors():
+def test_unrelated_combine_failure_is_not_part_of_local_job():
     for parallel in (False, True):
         for phase in ("combine", "terrain", "validation"):
             with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
@@ -181,14 +194,10 @@ def test_map_failures_preserve_regional_success_and_report_phase_errors():
                 estimate = _estimate("a", "b") if parallel else _estimate("a")
                 job_id = m.start_batch(estimate, workers=2)[0] if parallel else m.start(estimate)
                 job = _wait(m, job_id)
-                assert job["status"] == "failed"
+                assert job["status"] == "succeeded"
                 assert all(run["status"] == "succeeded" for run in job["runs"])
-                final = job["final_combine"]
-                assert final["status"] == "failed" and final["phase"] == phase
-                assert "different PV assumptions <test>" in final["error"]
-                assert m.load(job_id)["final_combine"]["error"] == final["error"]
-                if phase == "validation":
-                    assert final["region"] == "a"
+                assert job["final_combine"]["status"] == "not needed"
+                assert all(run["preview"]["status"] == "succeeded" for run in job["runs"])
 
 
 def test_candidate_does_not_depend_on_unrelated_shared_map_outputs():
@@ -210,29 +219,69 @@ def test_candidate_does_not_depend_on_unrelated_shared_map_outputs():
                 "candidate_regions": ["a", "b"], "candidate_finalizer": True}
         first_job = _wait(m, m.start(first))
         last_job = _wait(m, m.start(last))
-        assert first_job["status"] == last_job["status"] == "failed", "shared map failure stays visible"
-        assert calls == [["a", "b"]], "regional successes, not shared-map outcomes, decide eligibility"
+        assert first_job["status"] == last_job["status"] == "succeeded"
+        assert calls == [["a"], ["b"], ["a", "b"]], \
+            "locality previews and the selected-set candidate ignore unrelated map outputs"
         assert last_job["candidate"]["status"] == "succeeded"
         assert last_job["candidate_preview_url"].startswith("/council-candidates/")
 
 
-def test_candidate_failure_does_not_hide_successful_regional_and_map_phases():
+def test_candidate_failure_does_not_hide_successful_regional_and_preview_phases():
     from tools.artifact_common import ArtifactError
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _manager(Path(tmp))
 
         class Candidates:
-            def create(self, *_args, **_kwargs):
-                raise ArtifactError("candidate terrain unavailable", 409)
+            def create(self, regions, **_kwargs):
+                if len(regions) > 1:
+                    raise ArtifactError("candidate terrain unavailable", 409)
+                return {"candidate_id": "1" * 32, "regions": regions}
 
         m.candidate_store = Candidates()
-        job = _wait(m, m.start({**_estimate("a"), "candidate_selection_id": "selection",
+        job = _wait(m, m.start({**_estimate("a", "b"), "candidate_selection_id": "selection",
+                               "candidate_regions": ["a", "b"],
                                "candidate_finalizer": True}))
         assert job["status"] == "failed"
-        assert job["runs"][0]["status"] == "succeeded"
-        assert job["final_combine"]["status"] == "succeeded"
+        assert all(run["status"] == "succeeded" for run in job["runs"])
+        assert job["final_combine"]["status"] == "not needed"
+        assert all(run["preview"]["status"] == "succeeded" for run in job["runs"])
         assert job["candidate"]["status"] == "failed"
         assert job["candidate"]["error"] == "candidate terrain unavailable"
+
+
+def test_selected_candidate_finalizes_without_shared_map_even_when_it_fails():
+    from tools.artifact_common import ArtifactError
+    for parallel in (False, True):
+        for candidate_fails in (False, True):
+            with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+                m = _manager(Path(tmp))
+                candidates = []
+
+                class Candidates:
+                    def create(self, regions, **_kwargs):
+                        candidates.append(regions)
+                        if candidate_fails and len(regions) > 1:
+                            raise ArtifactError("Selected regions use mixed PV assumptions", 409)
+                        return {"candidate_id": "1" * 32, "regions": regions}
+
+                m.candidate_store = Candidates()
+                m.combine_builder = lambda *_args: (_ for _ in ()).throw(
+                    AssertionError("shared map must not be combined"))
+                estimate = {**_estimate("a", "b"), "candidate_selection_id": "selection",
+                            "candidate_regions": ["a", "b"], "candidate_finalizer": True}
+                identifier = m.start_batch(estimate, workers=2)[0] if parallel else m.start(estimate)
+                job = _wait(m, identifier)
+                assert candidates == [["a"], ["b"], ["a", "b"]]
+                assert job["status"] == ("failed" if candidate_fails else "succeeded")
+                assert all(run["status"] == "succeeded" for run in job["runs"])
+                assert job["final_combine"]["status"] == "not needed"
+                if candidate_fails:
+                    assert job["candidate"]["status"] == "failed"
+                    assert "mixed PV assumptions" in job["candidate"]["error"]
+                    assert not job.get("candidate_preview_url")
+                else:
+                    assert job["candidate"]["status"] == "succeeded"
+                    assert job["candidate_preview_url"].startswith("/council-candidates/")
 
 
 def test_multi_chunk_selection_finalizes_candidate_once_after_last_job():
@@ -264,7 +313,7 @@ def test_multi_chunk_selection_finalizes_candidate_once_after_last_job():
             "a", "b", "c"]
         views = [_wait(m, identifier) for identifier in first_jobs + last_jobs]
         assert all(view["status"] == "succeeded" for view in views)
-        assert calls == [["a", "b", "c"]]
+        assert calls == [["a"], ["b"], ["c"], ["a", "b", "c"]]
         assert not any(view.get("candidate") for view in views[:-1])
         assert views[-1]["candidate"]["status"] == "succeeded"
 
@@ -321,7 +370,7 @@ def test_cancel_during_default_planning_does_not_start_a_build():
         assert not (m.data / "out" / "pilot").exists()
 
 
-def test_parallel_batch_uses_selected_workers_and_combines_once():
+def test_parallel_batch_uses_selected_workers_and_builds_locality_previews():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _manager(Path(tmp))
         commands = []
@@ -333,7 +382,8 @@ def test_parallel_batch_uses_selected_workers_and_combines_once():
         assert job["workers"] == 2 and job["status"] == "succeeded"
         assert [run["status"] for run in job["runs"]] == ["succeeded", "succeeded", "succeeded"]
         assert all("--regional-only" in command for command in commands)
-        assert job["final_combine"]["status"] == "succeeded"
+        assert job["final_combine"]["status"] == "not needed"
+        assert sorted(job["local_previews"]) == ["parallel-a", "parallel-b", "parallel-c"]
         starts = sorted(float(path.read_text())
                         for path in (m.data / "parallel-starts").iterdir())
         assert starts[1] - starts[0] < 0.5 and starts[2] - starts[0] >= 0.6
@@ -360,7 +410,7 @@ def test_grid_batch_final_job_combines_all_submitted_cells():
         assert jobs[-1]["final_combine"]["regions"] == cells
 
 
-def test_single_region_success_is_combined_by_coordinator():
+def test_single_region_success_gets_its_own_preview():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         m = _manager(Path(tmp))
         commands = []
@@ -370,8 +420,9 @@ def test_single_region_success_is_combined_by_coordinator():
         est["options"]["paid_referee"] = True
         job = _wait(m, m.start(est, paid_referee=True))
         assert job["status"] == "succeeded" and job["progress"] == 1.0 and job["eta_s"] == 0
-        assert job["final_combine"]["status"] == "succeeded"
-        assert job["final_combine"]["regions"] == ["a"]
+        assert job["final_combine"]["status"] == "not needed"
+        assert job["local_previews"]["a"]["status"] == "succeeded"
+        assert job["preview_url"].endswith("/rooftop-solar.html")
         assert "--regional-only" in commands[0]
         assert job["paid_referee"] is True and job["approved"]["paid_referee_usd_upper"] == 1.0
 
@@ -990,18 +1041,19 @@ def test_queue_and_detail_share_progress_and_recent_outcomes():
 
 
 if __name__ == "__main__":
-    for test in (test_regions_run_in_order_failures_continue_and_combine_runs,
+    for test in (test_regions_run_in_order_failures_continue_and_each_success_gets_preview,
                  test_successful_local_selection_creates_one_pinned_candidate,
                  test_failed_local_selection_does_not_create_candidate,
-                 test_map_failures_preserve_regional_success_and_report_phase_errors,
+                 test_unrelated_combine_failure_is_not_part_of_local_job,
                  test_candidate_does_not_depend_on_unrelated_shared_map_outputs,
-                 test_candidate_failure_does_not_hide_successful_regional_and_map_phases,
+                 test_candidate_failure_does_not_hide_successful_regional_and_preview_phases,
+                 test_selected_candidate_finalizes_without_shared_map_even_when_it_fails,
                  test_multi_chunk_selection_finalizes_candidate_once_after_last_job,
                  test_default_jobs_plan_at_launch_skip_duplicates_and_remove_waiting,
                  test_cancel_during_default_planning_does_not_start_a_build,
-                 test_parallel_batch_uses_selected_workers_and_combines_once,
+                 test_parallel_batch_uses_selected_workers_and_builds_locality_previews,
                  test_grid_batch_final_job_combines_all_submitted_cells,
-                 test_single_region_success_is_combined_by_coordinator,
+                 test_single_region_success_gets_its_own_preview,
                  test_source_choice_is_pinned_to_job_and_command,
                  test_approved_raster_batch_is_passed_to_each_local_job,
                  test_invalid_approved_raster_plan_is_not_silently_discarded,

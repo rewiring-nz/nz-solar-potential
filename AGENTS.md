@@ -151,9 +151,11 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   workflow input; candidates are selection-complete, not council-complete.
   Local candidates freeze into ignored `data/council_candidates/`, combine a
   standalone map with selected markup and both terrain layers, and open through
-  `/council-candidates/<id>/rooftop-solar.html`. Local candidate creation depends
-  on selected regional successes, not the checkout-wide combine; that combine
-  can fail while the selected candidate succeeds. The job still reports failure.
+  `/council-candidates/<id>/rooftop-solar.html`. Each successful complete Local
+  locality first receives its own immutable candidate preview; a normal locality
+  job does not scan or combine unrelated `data/out` regions. A later complete
+  selection can create one explicit selected-set candidate from those localities.
+  Grid-cell batches combine only their submitted cells.
   Developer selections persist
   one task per area in the single VM's `data/developer_queue/`, using the shared
   regional coordinator and worker (`tools/developer_queue.py`,

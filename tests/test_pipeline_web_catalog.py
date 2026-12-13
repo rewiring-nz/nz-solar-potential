@@ -180,6 +180,24 @@ def test_attempts_preserve_finalisation_after_regional_success():
             "phase results survive removal of the pipeline run directory"
 
 
+def test_attempts_expose_one_locality_preview_without_requiring_map_combine():
+    region = "dunedin-city/port-chalmers/purakaunui"
+    preview = {
+        "status": "succeeded", "candidate_id": "a" * 32,
+        "preview_url": f"/council-candidates/{'a' * 32}/rooftop-solar.html",
+    }
+    job = {
+        "job_id": "locality", "target": "local", "status": "succeeded",
+        "runs": [{"region": region, "status": "succeeded", "preview": preview}],
+        "final_combine": {"status": "not needed"},
+    }
+    attempt = RS.attempts(runs={}, jobs=[job])[region][0]
+    assert attempt["status"] == "succeeded"
+    assert attempt["preview"] == preview
+    assert attempt["preview_url"] == preview["preview_url"]
+    assert attempt["final_combine"]["status"] == "not needed"
+
+
 def test_selection_finalisation_is_visible_on_every_built_locality():
     jobs = [
         {"job_id": "last", "status": "failed", "candidate_selection_id": "selection",

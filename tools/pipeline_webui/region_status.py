@@ -183,7 +183,9 @@ def attempts(data: Path = DATA, runs: dict | None = None, jobs: list | None = No
                 status = job["status"] if status in (None, "pending", "queued") else status
             entry = {**options, "region": region, "status": status, "run_id": run_id,
                      "at": run.get("finished") or run.get("started") or job.get("created"),
-                     "started": run.get("started"), "finished": run.get("finished")}
+                     "started": run.get("started"), "finished": run.get("finished"),
+                     "preview": run.get("preview"),
+                     "preview_url": (run.get("preview") or {}).get("preview_url")}
             if run_id:
                 by_run[run_id] = entry
             else:
@@ -199,6 +201,7 @@ def attempts(data: Path = DATA, runs: dict | None = None, jobs: list | None = No
                 "finalisation_job_id": linked.get("finalisation_job_id"),
                 "finalisation_status": linked.get("finalisation_status"),
                 "final_combine": linked.get("final_combine"), "candidate": linked.get("candidate"),
+                "preview": linked.get("preview"), "preview_url": linked.get("preview_url"),
                 "region": region, "run_id": run["run_id"],
                 "status": linked.get("status") if linked.get("status") in ACTIVE else run["status"],
                 "overall": run.get("overall"), "git": run.get("git"),
@@ -327,7 +330,9 @@ def status(data: Path = DATA, artifacts=None, use_cache: bool = True) -> dict:
             "latest_local_status": (local_try or {}).get("status"),
             "staged": staged.get(region), "live": live.get(region),
             "staging_now": region in staging_now,
-            "preview_url": (local.get(region) or {}).get("preview_url"),
+            "preview_url": ((latest or {}).get("preview_url")
+                            if (latest or {}).get("job_id")
+                            else (local.get(region) or {}).get("preview_url")),
         }
         regions[region] = row
     from tools.pipeline_webui import estimate as E
