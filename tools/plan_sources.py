@@ -161,7 +161,13 @@ def plan(region):
     path = surveys._catalog_path(DATA)
     catalog = surveys._read_catalog(path)
     is_dsm = lambda title: "lidar" in title.casefold() and "dsm" in title.casefold()
-    layers = [l for l in surveys._layers_for("LiDAR 1m DSM", bbox, is_dsm, catalog, path, surveys._http_json, time.time())
+    # A survey whose extent only overlaps the region's box is a candidate too:
+    # the share of the region's buildings on its surface (HELD_MIN) decides.
+    # Brooklyn's box runs to the south coast, 400 m past the edge of the
+    # 2019-2020 city survey that holds its houses, and with whole-box cover
+    # required the suburb had no survey with a point cloud (14 Dec 2026).
+    layers = [l for l in surveys._layers_for("LiDAR 1m DSM", bbox, is_dsm, catalog, path, surveys._http_json,
+                                             time.time(), reaches=surveys._touches)
               if "new zealand lidar" not in l["title"].casefold()]
     surveys._write_catalog(path, catalog)
     # newest first; among surveys ending the same year, the smaller extent

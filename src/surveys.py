@@ -62,7 +62,9 @@ def _read_catalog(path: Path) -> dict:
 
 def _write_catalog(path: Path, catalog: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
+    # one temporary file per process: two planners writing the cache at once
+    # shared one name, and the second replace found its file already moved
+    temporary = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
     temporary.write_text(json.dumps(catalog, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     temporary.replace(path)
 
@@ -170,7 +172,16 @@ def _place_terms(region: str) -> list[str]:
     return output
 
 
-def _layers_for(query: str, bbox, predicate, catalog, path, get_json, now) -> list[dict]:
+def _touches(bounds: list[float] | None, bbox) -> bool:
+    if bounds is None:
+        return False
+    west, south, east, north = (float(v) for v in bbox)
+    return bounds[0] < east and bounds[2] > west and bounds[1] < north and bounds[3] > south
+
+
+def _layers_for(query: str, bbox, predicate, catalog, path, get_json, now, reaches=_covers) -> list[dict]:
+    """Layers whose extent holds the bbox; `reaches=_touches` also takes those
+    that only overlap it, for a caller that measures the overlap itself."""
     layers = _query_layers(query, catalog, path, get_json, now)
     found = []
     for layer in layers:
@@ -178,7 +189,7 @@ def _layers_for(query: str, bbox, predicate, catalog, path, get_json, now) -> li
             continue
         metadata = _layer_detail(layer, catalog, path, get_json, now)
         bounds = _extent_bounds(metadata)
-        if _covers(bounds, bbox):
+        if reaches(bounds, bbox):
             found.append({"id": layer["id"], "title": layer["title"],
                           "bounds": bounds, "metadata": metadata})
     return found
@@ -345,6 +356,11 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
                 overrides["dsm_layer"], bbox,
                 lambda title: "lidar" in title.casefold() and "dsm" in title.casefold(),
                 catalog, path, get_json, now,
+                # A pinned survey need only overlap the region's box: the pin
+                # is a measured choice (tools/plan_sources.py pins a survey
+                # holding 90% of the buildings), and a suburb's box can run
+                # past the survey its houses are in (Brooklyn, 14 Dec 2026).
+                allow_partial=True,
             )
         else:
             dsm = _select_dsm(bbox, terms, catalog, path, get_json, now)
