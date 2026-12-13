@@ -48,9 +48,10 @@
   // remembered in this browser. Set before the page paints, so it never flashes.
   try { if (localStorage.getItem("rsp-theme") !== "dark") document.documentElement.classList.add("light"); }
   catch (e) { document.documentElement.classList.add("light"); }
-  // UI SIZE (Advanced > UI size): small, medium (the default) or big,
-  // remembered in this browser and set before the page paints.
-  try { const z = localStorage.getItem("rsp-ui-size"); if (z === "small" || z === "big") document.documentElement.dataset.uiSize = z; }
+  // UI SIZE (Advanced > UI size): small, medium or big, remembered in this
+  // browser and set before the page paints. With no choice saved the CSS
+  // picks: small on tablets and narrow windows, medium otherwise.
+  try { const z = localStorage.getItem("rsp-ui-size"); if (z === "small" || z === "medium" || z === "big") document.documentElement.dataset.uiSize = z; }
   catch (e) {}
 </script>
 <style>
@@ -827,6 +828,16 @@
      still fit the window. */
   html { --ui-zoom: 1; --ui-vw: calc(100vw / var(--ui-zoom)); --ui-vh: calc(100vh / var(--ui-zoom)); }
   html[data-ui-size="small"] { --ui-zoom: .85; }
+  /* No choice saved: small on a touch tablet and in any window under
+     960 px. At medium the dashboard (326 px), the search and map buttons
+     (~50 px) and the roof card (523 px) need ~900 px side by side; on an
+     820 px iPad in portrait the card covered the dashboard and the map
+     buttons. At small they need ~765 px. */
+  @media (min-width: 701px) and (max-width: 960px), (min-width: 701px) and (pointer: coarse) {
+    html:not([data-ui-size]) { --ui-zoom: .85; }
+  }
+  /* iPad Safari must not inflate text on top of the chosen size */
+  html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   html[data-ui-size="big"] { --ui-zoom: 1.25; }
   #ui-size-row { display: flex; gap: 6px; align-items: center; }
   @media (min-width: 701px) {
@@ -836,10 +847,10 @@
     .maplibregl-ctrl-top-right, .maplibregl-ctrl-top-left, .maplibregl-ctrl-bottom-right,
     .maplibregl-ctrl-bottom-left { zoom: var(--ui-zoom); }
   }
-  /* Big on a 1024 px tablet: the roof card (465 px + 46 px of padding and
-     border, 12 px from the right edge) would cover the dashboard (326 px
-     from the left), so it narrows to leave a 12 px gap. */
-  html[data-ui-size="big"] .side-panel.compact { max-width: calc(var(--ui-vw) - 396px); }
+  /* The roof card (465 px + 46 px of padding and border, 12 px from the
+     right edge) narrows before it would cover the dashboard (326 px from
+     the left), leaving a 12 px gap: Big at 1024 px wide, Medium under 861. */
+  @media (min-width: 701px) { .side-panel.compact { max-width: calc(var(--ui-vw) - 396px); } }
   @media (max-width: 700px) { #ui-size-row { display: none !important; } }
   #advanced-menu .adv-items { display: flex; flex-direction: column; gap: 6px; align-items: flex-start;
     padding: 6px 0 0 10px; margin-left: 4px; border-left: 2px solid var(--card-line); }
@@ -1950,12 +1961,14 @@ map.addControl(new ThreeDControl());
 (function () {
   const btns = [...document.querySelectorAll("#ui-size-row [data-ui-size]")];
   const root = document.documentElement;
-  const mark = () => { const cur = root.dataset.uiSize || "medium";
+  const auto = matchMedia("(min-width: 701px) and (max-width: 960px), (min-width: 701px) and (pointer: coarse)");
+  const mark = () => { const cur = root.dataset.uiSize || (auto.matches ? "small" : "medium");
     btns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.uiSize === cur))); };
   mark();
+  auto.addEventListener("change", mark);   // a tablet turned on its side
   btns.forEach(b => b.addEventListener("click", () => {
     const size = b.dataset.uiSize;
-    if (size === "medium") delete root.dataset.uiSize; else root.dataset.uiSize = size;
+    root.dataset.uiSize = size;
     try { localStorage.setItem("rsp-ui-size", size); } catch (e) {}
     mark();
     // the panel's width feeds --panel-w, and the map's padding follows it
