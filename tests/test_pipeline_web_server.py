@@ -546,9 +546,15 @@ def test_cloud_catalog_requires_confirmation_and_reports_results():
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         server, c = _serve(Path(tmp))
         try:
-            expected = {"bucket": "gs://test", "submissions": [], "errors": [],
+            import config
+            expected = {"bucket": "gs://test", "submissions": [{
+                "region_id": "pilot", "summary": {
+                    "model": {"geometry": ["old"], "yield": "y"},
+                    "assumptions": config.PV_ASSUMPTIONS,
+                }}], "errors": [],
                         "verification": "Manifest checked; artifacts verified on import."}
-            with patch.object(server.app.artifacts.cloud_staging, "catalog", return_value=expected) as catalog:
+            with patch.object(server.app.artifacts.cloud_staging, "catalog", return_value=expected) as catalog, \
+                    patch.object(RS, "current_model", return_value={"geometry": "g", "yield": "y"}):
                 body = {"catalog_confirmed": True}
                 assert c.request("POST", "/api/staging/cloud-catalog", body, token=None)[0] == 403
                 assert c.request("POST", "/api/staging/cloud-catalog", {})[0] == 400
@@ -560,9 +566,44 @@ def test_cloud_catalog_requires_confirmation_and_reports_results():
                     if record["status"] != "running":
                         break
                     time.sleep(.01)
-                assert record["status"] == "succeeded" and record["result"] == expected
+                assert record["status"] == "succeeded"
+                assert record["result"]["freshness_checked_at"]
+                assert record["result"]["submissions"][0]["freshness"] == {
+                    "code": "stale", "assumptions": "current", "sources": "unknown"}
                 catalog.assert_called_once()
         finally:
+            server.shutdown()
+            server.server_close()
+
+
+def test_automatic_cloud_catalog_reports_manifest_progress():
+    with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
+        server, c = _serve(Path(tmp))
+        ready, finish = threading.Event(), threading.Event()
+        def catalog(progress):
+            progress(completed=1, total=2)
+            ready.set()
+            assert finish.wait(10)
+            return {"bucket": "gs://test", "submissions": [], "errors": [], "verification": "test"}
+
+        try:
+            with patch.object(server.app.artifacts.cloud_staging, "catalog", side_effect=catalog):
+                assert c.request("POST", "/api/staging/cloud-catalog", {"automatic": True}, token=None)[0] == 403
+                status, operation = c.request("POST", "/api/staging/cloud-catalog", {"automatic": True})
+                assert status == 202
+                assert ready.wait(10)
+                _, record = c.request("GET", "/api/operations/" + operation["operation_id"])
+                assert record["status"] == "running"
+                assert record["progress"] == {"completed": 1, "total": 2}
+                finish.set()
+                for _ in range(200):
+                    _, record = c.request("GET", "/api/operations/" + operation["operation_id"])
+                    if record["status"] != "running":
+                        break
+                    time.sleep(.01)
+                assert record["status"] == "succeeded", record
+        finally:
+            finish.set()
             server.shutdown()
             server.server_close()
 
@@ -852,6 +893,7 @@ if __name__ == "__main__":
     test_cloud_submission_requires_summary_and_explicit_upload_confirmation()
     test_developer_staging_requires_both_approvals_and_exact_snapshot()
     test_cloud_catalog_requires_confirmation_and_reports_results()
+    test_automatic_cloud_catalog_reports_manifest_progress()
     test_direct_cloud_staging_confirms_current_build_without_local_staging()
     test_finished_operation_frees_its_regions_before_its_outcome_is_readable()
     test_release_readiness_checks_staged_inputs_without_claiming_live_identity()

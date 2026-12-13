@@ -71,6 +71,7 @@
   const stagingVersions = new Map();
   let stagingInventoryLoaded = false;
   let stagingInventoryIncomplete = false;
+  let stagingCheckedAt = null;
   let remoteMeta = "";
   let tree = T.buildTree([], [], {});
   const byLinz = new Map();     // LINZ locality id -> locality leaf
@@ -366,19 +367,27 @@
   let productionPlanOperation = null;
   let stagingSubmissions = [];
   let productionPlanCloud = false;
+  let stagingRefreshing = false;
+  let stagingRefreshPending = false;
   function mixedButtons() {
     for (const id of ["mixed-capture", "mixed-refresh", "mixed-import", "mixed-assemble", "mixed-cloud-catalog",
                       "production-plan", "production-review-load", "production-gate", "production-verify",
                       "staging-catalog", "staging-plan", "staging-review-load", "staging-gate", "staging-verify"])
       $(id).disabled = !writable || mixedBusy;
     $("staging-tree-catalog").disabled = !writable || mixedBusy;
+    $("staging-tree-plan").disabled = !writable || mixedBusy || target !== "staging" || !selected.size;
     const selectedRemote = $("staging-submissions").querySelectorAll("input:checked").length;
     $("staging-plan").disabled = !writable || mixedBusy || !selectedRemote;
+    if (!mixedBusy && writable && stagingRefreshPending && target === "staging") {
+      stagingRefreshPending = false;
+      refreshStagingInventory(true);
+    }
   }
-  async function mixedWait(operation) {
+  async function mixedWait(operation, onProgress) {
     if (operation.action !== "release_create" && operation.action !== "cloud_catalog" &&
         !operation.action.startsWith("production_")) showStartedStagingTask(operation);
     while (operation.status === "running") {
+      if (onProgress) onProgress(operation);
       await sleep(1000);
       try { operation = await api(`operations/${operation.operation_id}`); }
       catch (error) { throw new Error(`Status unavailable; check Tasks, History or refresh candidates before retrying. ${error.message}`); }
@@ -456,6 +465,7 @@
   function renderStagingSubmissions(catalog) {
     stagingSubmissions = catalog.submissions || [];
     stagingInventoryLoaded = true;
+    stagingCheckedAt = catalog.freshness_checked_at || null;
     const groups = T.stagingRegions(stagingSubmissions, stagingVersions);
     const changedSelection = [];
     for (const region of target === "staging" ? selected : []) {
@@ -471,7 +481,7 @@
     stagingInventoryIncomplete = errors.length > 0;
     $("staging-tree-status").textContent =
       `${fmtInt(stagingSubmissions.length)} committed submissions across ${fmtInt(groups.size)} areas. ` +
-      `Manifest metadata checked; payloads are not verified. ${changedSelection.length
+      `Checked ${fmtDate(stagingCheckedAt) || "at an unknown time"} UTC against this checkout; source freshness is unknown. Manifest metadata checked; payloads are not verified. ${changedSelection.length
         ? `Selection cleared because a chosen version disappeared: ${changedSelection.join(", ")}. ` : ""}${errors.length
         ? `${errors.length} submission(s) could not be read: ${errors.map((item) => `${item.staging_id}: ${item.error}`).join("; ")}`
         : ""}`;
@@ -489,10 +499,10 @@
           summary.built_at ? `built ${fmtDate(summary.built_at)}` : null,
         ].filter(Boolean).join(" · ");
         return `<div class="submission">
-          <input type="checkbox" value="${esc(item.staging_id)}" aria-label="Select ${esc(item.region_id)}">
+          <input type="checkbox" value="${esc(item.staging_id)}" aria-label="Select ${esc(item.region_id)}" ${item.importable === false ? "disabled" : ""}>
           <div><b>${esc(item.region_id)}</b><div class="submission-meta">
             ${esc(fmtInt(item.bytes))} bytes · ${esc(fmtInt(item.artifact_count))} files · ${esc(metrics || "No summary metrics")}
-          </div><div class="submission-meta">Submission <code>${esc(item.staging_id)}</code> · source SHA-256 <code>${esc(item.source_manifest_sha256)}</code></div></div>
+          </div><div class="submission-meta">Submission <code>${esc(item.staging_id)}</code> · source SHA-256 <code>${esc(item.source_manifest_sha256)}</code>${item.importable === false ? " · original manifest missing; upload again to import" : ""}</div></div>
           <button class="small" type="button" data-focus-submission="${index}">Locate</button>
         </div>`;
       }).join("") || "<p>No committed submissions found.</p>";
@@ -551,31 +561,64 @@
     } catch (error) { $("staging-catalog-status").textContent = `Cannot review inventory: ${error.message}`; }
     finally { mixedBusy = false; mixedButtons(); }
   });
-  $("staging-tree-catalog").addEventListener("click", () => $("staging-catalog").click());
+  function requestStagingInventory() {
+    if (!writable || stagingRefreshing) return;
+    stagingRefreshPending = true;
+    if (mixedBusy) $("staging-tree-status").textContent =
+      "Waiting for the current staging operation before refreshing cloud inventory. Listing can incur charges.";
+    mixedButtons();
+  }
+  $("staging-tree-catalog").addEventListener("click", requestStagingInventory);
   $("mixed-catalog-cancel").addEventListener("click", () => $("mixed-catalog-dialog").close());
-  $("mixed-catalog-confirm").addEventListener("click", async () => {
+  $("mixed-catalog-confirm").addEventListener("click", () => {
+    $("mixed-catalog-dialog").close();
+    refreshStagingInventory(false);
+  });
+  async function refreshStagingInventory(automatic) {
     if (mixedBusy) return;
+    const version = authVersion;
+    stagingRefreshing = true;
     mixedBusy = true; mixedButtons();
     $("mixed-catalog-confirm").disabled = true;
+    const bar = $("staging-progress");
+    bar.hidden = false;
+    bar.removeAttribute("value");
+    stagingInventoryIncomplete = true;
+    $("staging-tree-status").textContent = "Refreshing cloud inventory; listing and retrieval may incur charges. " +
+      (stagingInventoryLoaded ? "Showing the last inventory until refresh completes." : "Staging status is unknown while loading.");
+    if (target === "staging") render();
     try {
-      const operation = await api("staging/cloud-catalog", {method: "POST", body: {catalog_confirmed: true}});
-      $("mixed-catalog-dialog").close();
+      const operation = await api("staging/cloud-catalog", {method: "POST", body: automatic
+        ? {automatic: true} : {catalog_confirmed: true}});
       $("mixed-status").textContent = "Reading cloud submission manifests…";
       $("staging-catalog-status").textContent = "Reading remote submission manifests…";
-      const catalog = await mixedWait(operation);
+      const catalog = await mixedWait(operation, (state) => {
+        if (version !== authVersion) return;
+        const progress = state.progress;
+        if (progress && Number.isInteger(progress.total) && progress.total > 0) {
+          bar.max = progress.total;
+          bar.value = progress.completed;
+          $("staging-tree-status").textContent =
+            `Refreshing cloud inventory: ${fmtInt(progress.completed)} of ${fmtInt(progress.total)} manifests checked. ` +
+            (stagingInventoryLoaded ? "Showing the last inventory until refresh completes." : "Staging status is unknown while loading.");
+        }
+      });
+      if (version !== authVersion) return;
       mixedCloudSubmissions = catalog.submissions;
       renderStagingSubmissions(catalog);
       $("mixed-cloud-submissions").innerHTML =
         `<p class="muted">${esc(catalog.verification)}</p>` +
         (catalog.submissions.map((item, index) =>
           `<p>${esc(item.region_id)} · <code>${esc(item.staging_id)}</code> · ${esc(fmtInt(item.bytes))} bytes ` +
-          `<button class="small" type="button" data-cloud-submission="${index}">Select for import</button></p>`).join("") ||
+          (item.importable === false ? "Original manifest missing; upload again to import." :
+            `<button class="small" type="button" data-cloud-submission="${index}">Select for import</button>`) + `</p>`).join("") ||
           "<p>No committed submissions found.</p>") +
         catalog.errors.map((item) => `<p class="warn">${esc(item.staging_id)}: ${esc(item.error)}</p>`).join("");
       $("mixed-status").textContent = "Cloud inventory read; select a submission to review its import.";
       $("staging-catalog-status").textContent =
         `Cloud inventory read from ${catalog.bucket}; select submissions for a production candidate.`;
     } catch (error) {
+      if (version !== authVersion) return;
       $("mixed-status").textContent = `Cloud inventory unavailable: ${error.message}`;
       $("staging-catalog-status").textContent = `Cloud inventory unavailable: ${error.message}`;
       stagingInventoryIncomplete = true;
@@ -583,8 +626,15 @@
         `Cloud inventory unavailable: ${error.message}. ${stagingInventoryLoaded ? "Showing the last successful inventory; it may be stale." : "Staging status is unknown."}`;
       if (target === "staging") render();
     }
-    finally { mixedBusy = false; $("mixed-catalog-confirm").disabled = false; mixedButtons(); }
-  });
+    finally {
+      bar.hidden = true;
+      stagingRefreshing = false;
+      mixedBusy = false;
+      $("mixed-catalog-confirm").disabled = false;
+      if (version !== authVersion && target === "staging") stagingRefreshPending = true;
+      mixedButtons();
+    }
+  }
   $("mixed-cloud-submissions").addEventListener("click", (event) => {
     const button = event.target.closest("[data-cloud-submission]");
     if (!button) return;
@@ -675,15 +725,12 @@
     } catch (error) { $("production-status").textContent = `Cannot prepare plan: ${error.message}`; }
     finally { mixedBusy = false; mixedButtons(); }
   });
-  $("staging-plan").addEventListener("click", async () => {
+  async function reviewCloudCandidate(submissions) {
     mixedBusy = true; mixedButtons();
     try {
-      const selectedIds = new Set([...$("staging-submissions").querySelectorAll("input:checked")]
-        .map((input) => input.value));
-      const submissions = stagingSubmissions.filter((item) => selectedIds.has(item.staging_id))
-        .map(({staging_id, source_manifest_sha256}) => ({staging_id, source_manifest_sha256}));
       if (!submissions.length) throw new Error("Select at least one remote submission.");
       $("staging-candidate-status").textContent = "Checking selected submissions and live production…";
+      if (target === "staging") $("staging-tree-status").textContent = "Checking selected submissions and live production…";
       const operation = await api("production-candidates/cloud-plan", {
         method: "POST", body: {submissions},
       });
@@ -693,13 +740,19 @@
       $("production-plan-title").textContent = "Confirm cloud production candidate";
       const importEstimate = productionPlan.import_estimate;
       $("production-plan-copy").textContent =
-        `Selected remote submissions will be downloaded for local candidate assembly. Estimated transfer cost: NZD ${importEstimate.cost_nzd} (not a spending cap). They replace their regions. Untouched regions are carried forward only when this checkout's emitted outputs match the published summary. This creates a local preview candidate only; it does not promote or publish production.`;
+        `Selected remote submissions will be downloaded for local candidate assembly. Estimated transfer cost: NZD ${importEstimate.cost_nzd} (not a spending cap). They replace their regions. Untouched regions are carried forward only when this checkout's emitted outputs match the published summary. Freshness comparisons below are advisory and do not approve publication. This creates a local preview candidate only; it does not promote or publish production.`;
       $("production-confirm-label").textContent =
         "Type Import and Replace to approve cloud retrieval and the listed replacements:";
       $("production-plan-confirm").textContent = "Import and assemble";
       $("production-plan-summary").innerHTML =
         `<p>Live baseline: ${esc(productionPlan.baseline.data_base)} · version ${esc(productionPlan.baseline.data_version)}</p>` +
         `<p>Estimated transfer: NZD ${esc(importEstimate.cost_nzd)} for ${esc(fmtInt(importEstimate.bytes))} bytes. ${esc(importEstimate.cost_basis)} ${esc(importEstimate.cost_warning)}</p>` +
+        `<p>Selected versions' freshness against this checkout (checked ${esc(fmtDate(stagingCheckedAt) || "at an unknown time")} UTC; source data is not checked):</p>` +
+        submissions.map(({staging_id}) => {
+          const item = stagingSubmissions.find((entry) => entry.staging_id === staging_id);
+          const f = (item || {}).freshness || {};
+          return `<div>${esc((item || {}).region_id || staging_id)} · code ${esc(f.code || "unknown")} · assumptions ${esc(f.assumptions || "unknown")} · sources unknown</div>`;
+        }).join("") +
         `<p>Candidate region sources:</p>` +
         Object.entries(productionPlan.regions).map(([region, source]) =>
           `<div>${esc(region)} · ${source.kind === "submission"
@@ -713,9 +766,24 @@
       $("production-confirm-text").value = "";
       $("production-plan-dialog").showModal();
       $("staging-candidate-status").textContent = "Review the replacement list and warnings.";
+      if (target === "staging") $("staging-tree-status").textContent = "Review the candidate plan and warnings; production will not be published.";
     } catch (error) {
       $("staging-candidate-status").textContent = `Cannot prepare candidate plan: ${error.message}`;
+      if (target === "staging") $("staging-tree-status").textContent = `Cannot prepare candidate plan: ${error.message}`;
     } finally { mixedBusy = false; mixedButtons(); }
+  }
+  $("staging-plan").addEventListener("click", () => {
+    const selectedIds = new Set([...$("staging-submissions").querySelectorAll("input:checked")]
+      .map((input) => input.value));
+    reviewCloudCandidate(stagingSubmissions.filter((item) => selectedIds.has(item.staging_id))
+      .map(({staging_id, source_manifest_sha256}) => ({staging_id, source_manifest_sha256})));
+  });
+  $("staging-tree-plan").addEventListener("click", () => {
+    try {
+      reviewCloudCandidate(T.stagingSelection(stagingSubmissions, stagingVersions, selected));
+    } catch (error) {
+      $("staging-tree-status").textContent = error.message;
+    }
   });
   $("production-plan-cancel").addEventListener("click", () => $("production-plan-dialog").close());
   $("production-plan-confirm").addEventListener("click", async () => {
@@ -733,6 +801,8 @@
       status.textContent = productionPlanCloud
         ? "Assembling cloud production candidate…"
         : "Assembling production-coverage candidate locally…";
+      if (productionPlanCloud && target === "staging")
+        $("staging-tree-status").textContent = "Importing and assembling the local candidate; production will not be published.";
       const result = await mixedWait(operation);
       const idInput = productionPlanCloud ? $("staging-candidate-id") : $("production-id");
       idInput.value = result.release_id;
@@ -753,9 +823,16 @@
           ? ` Asset warnings could not be loaded: ${esc(reviewLoadError)}.`
           : " Asset warnings are loaded for review.") +
         ` <a href="/production-candidates/${esc(result.release_id)}/rooftop-solar.html">Open candidate</a>`;
+      if (productionPlanCloud && target === "staging") {
+        $("staging-tree-status").innerHTML = `Candidate assembled; not published. ` +
+          `<a href="/production-candidates/${esc(result.release_id)}/rooftop-solar.html">Open candidate</a> · ` +
+          `<a href="#config">Review warnings and run the gate in Config</a>.`;
+      }
     } catch (error) {
       const status = productionPlanCloud ? $("staging-candidate-status") : $("production-status");
       status.textContent = `Assembly not confirmed complete: ${error.message}`;
+      if (productionPlanCloud && target === "staging")
+        $("staging-tree-status").textContent = `Assembly not confirmed complete: ${error.message}`;
     }
     finally { mixedBusy = false; $("production-plan-confirm").disabled = false; mixedButtons(); }
   });
@@ -919,6 +996,8 @@
       }
       rebuildTree();
     }
+    if (name !== "staging") stagingRefreshPending = false;
+    else if (writable && (changed || !stagingInventoryLoaded)) requestStagingInventory();
     loadRemote(false);
     loadLayers();
     scheduleDsmView();
@@ -1020,7 +1099,7 @@
   }
 
   const stateColour = ["match", ["coalesce", ["feature-state", "state"], "none"],
-    ...T.STATES.flatMap((s) => [s, T.STATE_COLOURS[s]]), T.STATE_COLOURS.none];
+    ...[...T.STATES, ...T.STAGING_STATES.filter((s) => s !== "none")].flatMap((s) => [s, T.STATE_COLOURS[s]]), T.STATE_COLOURS.none];
   const isOn = (key) => ["boolean", ["feature-state", key], false];
   let mapReady = false;
   let dsmRevision = 0, dsmRunning = false, dsmTimer = null, dsmForceRefresh = false;
@@ -1212,6 +1291,7 @@
       state = states.includes("building") ? "building"
         : states.includes("failed") ? "failed" : state === "none" && states.some((s) => s === "built") ? "built" : state;
     }
+    if (target === "staging") state = T.stagingClass((views.get(leaf.id) || {}).view || {});
     const sel = T.leavesOf(leaf).some((l) => selected.has(l.id));
     return { state, selected: sel, hidden: hiddenStates.has(state) };
   }
@@ -1346,7 +1426,7 @@
     }
     computeViews();
     if (target === "staging") {
-      for (const id of [...selected]) if ((views.get(id) || {}).state !== "staged") selected.delete(id);
+      for (const id of [...selected]) if (!selectable(tree.leaves.get(id))) selected.delete(id);
     }
     render();
   }
@@ -1364,7 +1444,7 @@
   const filtering = () => !!query || activeFilters.size > 0 || hiddenStates.size > 0;
   function visible(leaf) {
     const v = views.get(leaf.id);
-    if (!v || hiddenStates.has(v.state)) return false;
+    if (!v || hiddenStates.has(target === "staging" ? T.stagingClass(v.view) : v.state)) return false;
     return T.matchesQuery(tree, leaf, query) && T.passesFilters(v.view, v.state, activeFilters);
   }
 
@@ -1375,11 +1455,15 @@
       `<span style="flex:${counts[s]};background:${T.STATE_COLOURS[s]}"></span>`).join("");
     const title = T.STATES.filter((s) => counts[s]).map((s) => `${stateLabel(s)}: ${counts[s]}`).join(", ");
     const built = target === "staging" ? counts.staged || 0 : (counts.built || 0) + (counts.published || 0);
-    return `<span class="meta"><span class="rollup" title="${esc(title)}">${bar}</span> ${fmtInt(leaves.length)} · ${fmtInt(built)} ${target === "staging" ? "staged" : "built"}</span>`;
+    const result = target !== "staging" ? `${fmtInt(built)} built`
+      : !stagingInventoryLoaded ? "staging unknown"
+        : stagingInventoryIncomplete ? `${fmtInt(built)} known staged` : `${fmtInt(built)} staged`;
+    return `<span class="meta"><span class="rollup" title="${esc(title)}">${bar}</span> ${fmtInt(leaves.length)} · ${result}</span>`;
   }
 
   function stateLabel(state) {
     if (target === "staging" && state === "none") return stagingInventoryLoaded && !stagingInventoryIncomplete ? "Not staged" : "Unknown";
+    if (target === "staging" && T.STAGING_LABELS[state]) return T.STAGING_LABELS[state];
     return T.STATE_LABELS[state];
   }
   function stateHtml(state) {
@@ -1388,7 +1472,11 @@
 
   function tagsHtml(leaf, v) {
     const tags = [];
-    if (v.view.stale) tags.push('<span class="tag stale" title="Built with an older solar model">stale</span>');
+    if (target === "staging" && v.view.staged) {
+      const state = T.stagingClass(v.view);
+      tags.push(`<span class="tag${state === "staged-stale" ? " stale" : ""}">${esc(stateLabel(state))}</span>`);
+    }
+    if (v.view.stale && target !== "staging") tags.push('<span class="tag stale" title="Built with an older solar model">stale</span>');
     if (v.view.options && v.view.options.include_imagery === false) tags.push('<span class="tag" title="Built without aerial imagery">no imagery</span>');
     if (leaf.grid) tags.push(`<span class="tag" title="Building as grid cells">grid ${leaf.grid.built_cells}/${Object.keys(leaf.grid.cells).length}</span>`);
     if (leaf.legacy) tags.push(target === "staging"
@@ -1439,12 +1527,14 @@
       return `<div class="detail" style="--depth:${depth}">
         ${versions.length ? `<label>Submission version
           <select data-staging-version="${esc(leaf.id)}" aria-label="Submission version for ${esc(leaf.name)}">
-          ${versions.map((item) => `<option value="${esc(item.staging_id)}" ${item.staging_id === view.selected_id ? "selected" : ""}>${esc(fmtDate(item.staged_at) || "Date unknown")} · ${esc(item.staging_id)}</option>`).join("")}
+          ${versions.map((item) => `<option value="${esc(item.staging_id)}" ${item.staging_id === view.selected_id ? "selected" : ""}>${esc(fmtDate(item.staged_at) || "Date unknown")} · ${esc(item.staging_id)}${item.importable === false ? " · original manifest missing" : ""}</option>`).join("")}
           </select></label>
           ${versions.map((item) => item.staging_id === view.selected_id
             ? `<div>${esc(fmtInt(item.bytes))} bytes · ${esc(fmtInt(item.artifact_count))} files · source SHA-256 <code>${esc(item.source_manifest_sha256)}</code></div>`
             : "").join("")}
-          <div class="muted">Manifest metadata checked; artifact payloads are not verified.</div>`
+          <div>Compared with this checkout: code ${esc((view.freshness || {}).code || "unknown")} · PV assumptions ${esc((view.freshness || {}).assumptions || "unknown")} · source data unknown.</div>
+          <div class="muted">Code compares geometry and yield fingerprints, not every code change. Source data has not been compared. Checked ${esc(fmtDate(stagingCheckedAt) || "at an unknown time")} UTC.</div>
+          <div class="muted">${view.importable ? "Manifest metadata checked; artifact payloads are not verified." : "Original source manifest missing; this version cannot be imported or selected. Upload it again."}</div>`
         : `<div class="muted">${!stagingInventoryLoaded ? "Cloud inventory has not been loaded." : stagingInventoryIncomplete
           ? "This area may be among submissions that could not be read." : "No committed submission found in the last inventory."}</div>`}
       </div>`;
@@ -1542,8 +1632,8 @@
 
   function renderLegend(all) {
     const counts = {};
-    all.forEach((l) => { const s = views.get(l.id).state; counts[s] = (counts[s] || 0) + 1; });
-    const states = target === "staging" ? ["none", "staged"] : T.STATES.filter((s) => s !== "staged");
+    all.forEach((l) => { const v = views.get(l.id); const s = target === "staging" ? T.stagingClass(v.view) : v.state; counts[s] = (counts[s] || 0) + 1; });
+    const states = target === "staging" ? T.STAGING_STATES : T.STATES.filter((s) => s !== "staged");
     $("status-legend").innerHTML = `<b>${esc(TARGETS[target].label)} status</b>` + states.map((s) =>
       `<button class="item${hiddenStates.has(s) ? " off" : ""}" data-state="${s}" aria-pressed="${!hiddenStates.has(s)}"
          title="Show or hide ${esc(stateLabel(s).toLowerCase())} areas in the list and map">
@@ -1573,7 +1663,8 @@
   }
 
   function selectable(leaf) {
-    return target !== "staging" || (views.get(leaf.id) || {}).state === "staged";
+    const row = views.get(leaf.id) || {};
+    return target !== "staging" || (row.state === "staged" && row.view.importable);
   }
   function toggleLeaves(leaves) {
     if (!writable) return;
@@ -1618,6 +1709,7 @@
     if (el.dataset.stagingVersion) {
       stagingVersions.set(el.dataset.stagingVersion, el.value);
       computeViews();
+      if (!selectable(tree.leaves.get(el.dataset.stagingVersion))) selected.delete(el.dataset.stagingVersion);
     } else if (el.dataset.leaf) {
       if (el.checked) selected.add(el.dataset.leaf); else selected.delete(el.dataset.leaf);
     } else if (el.dataset.group) {
@@ -1717,6 +1809,7 @@
     $("act-cancel").disabled = !writable || !cancellable.length;
     $("act-clear").disabled = !leaves.length;
     cloudPushButtons();
+    mixedButtons();
   }
 
   $("sel-sum").addEventListener("click", (e) => {

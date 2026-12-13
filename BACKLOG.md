@@ -1,5 +1,13 @@
 # Backlog
 
+Staging inventory now compares recorded geometry/yield fingerprints and PV
+assumptions with this checkout, shows known differences on the map and leaves
+source freshness unknown. Entering Staging refreshes cloud inventory with
+progress; older submissions without original manifests are shown but cannot be
+imported. Ticked staged localities can open the existing local candidate plan;
+production promotion remains disabled. These changes have offline tests, not a
+new live-cloud round-trip or production publication.
+
 Purakaunui's regional build succeeded, but its former automatic checkout-wide
 combine failed on mixed system derates (13.79% versus 11.34%). Local queue jobs
 now freeze each successful complete locality into an independently viewable
@@ -47,8 +55,8 @@ and verified import by staging ID and source-manifest hash. Imported copies can
 join locally staged regions in a local release candidate; terrain and markup
 remain unavailable. This has offline tests only: cloud assembly, production
 promotion and a real cloud round-trip remain open.
-The Staging workspace now reuses the locality tree and status map; after a
-confirmed inventory it shows staged areas and allows one version per area.
+The Staging workspace reuses the locality tree and status map; its automatic
+inventory shows staged areas and allows one version per area.
 Production promotion remains disabled. Browser checks use mocked cloud inventory,
 not a live bucket.
 Developer candidate uploads can now be submitted from the candidate's machine

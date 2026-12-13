@@ -155,6 +155,21 @@ def test_is_stale():
     assert RS.is_stale({"geometry": ["g1"], "yield": "y0"}, model) is True
 
 
+def test_staging_freshness_compares_evidence_and_keeps_sources_unknown():
+    model = {"geometry": "g1", "yield": "y1"}
+    assumptions = {"derate": 1}
+    summary = {"model": {"geometry": ["g1"], "yield": "y1"}, "assumptions": assumptions}
+    assert RS.staging_freshness(summary, model, assumptions) == {
+        "code": "current", "assumptions": "current", "sources": "unknown"}
+    assert RS.staging_freshness(
+        {"model": {"geometry": ["g0"], "yield": "y1"}, "assumptions": {"derate": 2}},
+        model, assumptions) == {"code": "stale", "assumptions": "stale", "sources": "unknown"}
+    for bad in (None, {}, {"geometry": ["unknown"], "yield": "y1"},
+                {"geometry": ["g1"], "yield": None}):
+        assert RS.staging_freshness({"model": bad}, model, assumptions) == {
+            "code": "unknown", "assumptions": "unknown", "sources": "unknown"}
+
+
 def test_attempts_preserve_finalisation_after_regional_success():
     region = "dunedin-city/port-chalmers/purakaunui"
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:

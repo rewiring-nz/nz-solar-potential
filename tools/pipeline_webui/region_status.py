@@ -108,6 +108,26 @@ def is_stale(summary_model: dict | None, model: dict) -> bool | None:
     return geometry != {model["geometry"]} or summary_model.get("yield") != model["yield"]
 
 
+def staging_freshness(summary: dict | None, model: dict, assumptions: dict) -> dict:
+    """Compare recorded build evidence with this checkout, not live sources."""
+    summary = summary if isinstance(summary, dict) else {}
+    recorded = summary.get("model")
+    geometry = recorded.get("geometry") if isinstance(recorded, dict) else None
+    yield_hash = recorded.get("yield") if isinstance(recorded, dict) else None
+    if (isinstance(geometry, list) and geometry
+            and all(isinstance(item, str) and item and item != "unknown" for item in geometry)
+            and isinstance(yield_hash, str) and yield_hash and yield_hash != "unknown"):
+        code = "stale" if is_stale(recorded, model) else "current"
+    else:
+        code = "unknown"
+    recorded_assumptions = summary.get("assumptions")
+    if isinstance(recorded_assumptions, dict) and recorded_assumptions:
+        pv = "current" if recorded_assumptions == assumptions else "stale"
+    else:
+        pv = "unknown"
+    return {"code": code, "assumptions": pv, "sources": "unknown"}
+
+
 def parent_of(region: str) -> str:
     """Locality id of a grid selection id (<ta>/<town>/<locality>/grid-<hex>)."""
     return region.rsplit("/", 1)[0]

@@ -120,6 +120,20 @@ staging = T.stagingRegions(staged.filter((v) => v.staging_id !== "old"), new Map
 assert.equal(view({}, "staging", staging.get("pilot")).selected_id, "new", "removed version is not selected");
 assert.equal(T.lifecycle(view({}, "developer", staging.get("pilot"))), "none",
   "cloud staging does not change Developer status");
+assert.equal(T.stagingClass(view({}, "staging", staging.get("pilot"))), "staged-unknown");
+const staleStaging = T.stagingRegions([{region_id: "pilot", staging_id: "s",
+  freshness: {code: "stale", assumptions: "current", sources: "unknown"}}]);
+assert.equal(T.stagingClass(view({}, "staging", staleStaging.get("pilot"))), "staged-stale");
+assert.equal(T.stagingClass(view({}, "staging")), "none");
+const pinned = [{region_id: "pilot", staging_id: "a", source_manifest_sha256: "sha-a", staged_at: "2026-01-01"},
+  {region_id: "pilot", staging_id: "b", source_manifest_sha256: "sha-b", staged_at: "2026-02-01"}];
+assert.deepEqual(T.stagingSelection(pinned, new Map([["pilot", "a"]]), new Set(["pilot"])),
+  [{staging_id: "a", source_manifest_sha256: "sha-a"}]);
+assert.throws(() => T.stagingSelection(pinned, new Map(), new Set(["missing"])), /refresh the inventory/);
+const legacy = [{region_id: "pilot", staging_id: "legacy", importable: false}];
+assert.equal(T.lifecycle(view({}, "staging", T.stagingRegions(legacy).get("pilot"))), "staged");
+assert.equal(view({}, "staging", T.stagingRegions(legacy).get("pilot")).importable, false);
+assert.throws(() => T.stagingSelection(legacy, new Map(), new Set(["pilot"])), /upload it again/);
 
 const pass = (key, v) => T.passesFilters(v, T.lifecycle(v), new Set([key]));
 assert.ok(pass("built", view(base)));

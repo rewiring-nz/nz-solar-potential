@@ -209,13 +209,15 @@
         <button class="small" id="collapse-all" title="Collapse the tree to councils">Collapse</button>
         <button class="small" id="select-matching" title="Tick every area that matches the search and filters">Select all matching</button>
       </div>
+      <button class="btn staging-action" id="staging-tree-catalog" disabled>Refresh cloud inventory</button>
     </div>
     <section id="stage-build" aria-label="Areas"><div id="tree" role="tree"><p class="muted" style="padding:10px">Loading areas…</p></div></section>
     <div id="actionbar">
       <div id="sel-sum"></div>
       <div class="staging-action" id="staging-tree-status" role="status" aria-live="polite">
-        Review cloud inventory to see staged areas. Manifest metadata is not payload verification.
+        Staging loads the cloud inventory automatically. Listing and retrieval may incur charges; no VM is started.
       </div>
+      <progress class="staging-action" id="staging-progress" aria-label="Cloud inventory progress" hidden></progress>
       <div class="staging-action warn" id="staging-map-status" role="status"></div>
       <div class="btns">
         <button class="btn" id="act-data-plan" disabled title="Review the real source choices and estimates for the selected areas.">Plan datasets…</button>
@@ -223,7 +225,7 @@
         <button class="btn" id="act-cloud-stage" disabled title="Upload selected local builds to private cloud staging.">Push to cloud staging</button>
         <button class="btn" id="act-cancel" disabled>Cancel queued</button>
         <button class="btn" id="act-clear" disabled>Clear</button>
-        <button class="btn staging-action" id="staging-tree-catalog" disabled>Review cloud inventory</button>
+        <button class="btn staging-action" id="staging-tree-plan" disabled>Review local candidate plan</button>
         <button class="btn primary staging-action" disabled title="Cloud candidate assembly and production promotion are not yet implemented.">Push to production unavailable</button>
       </div>
       <div class="muted" id="act-notes" role="status" aria-live="polite"></div>

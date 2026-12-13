@@ -166,19 +166,25 @@ def test_cloud_catalog_lists_committed_manifests_and_reports_corruption():
         submitted = cloud.submit([identifier])["submissions"][0]
         # A partial upload without a manifest must not appear as a submission.
         runner.objects[f"{cloud.root}/{'f' * 32}/artifacts/partial"] = {"bytes": b"x"}
-        catalog = cloud.catalog()
+        progress = []
+        catalog = cloud.catalog(progress=lambda **state: progress.append(state))
+        assert progress == [{"completed": 0, "total": 1}, {"completed": 1, "total": 1}]
         summary = cloud.staging.verify(identifier)["summary"]
         assert catalog["submissions"] == [{
             "staging_id": identifier, "region_id": "pilot",
             "source_manifest_sha256": submitted["source_manifest_sha256"],
+            "importable": True,
             "staged_at": cloud.staging.verify(identifier)["staged_at"],
             "bytes": submitted["bytes"], "artifact_count": submitted["artifact_count"],
             "summary": {key: summary.get(key) for key in
-                        ("n", "n_est", "panel_count", "kwh", "built_at", "git", "centroid", "elevation")},
+                        ("n", "n_est", "panel_count", "kwh", "built_at", "git", "centroid", "elevation",
+                         "model", "assumptions")},
         }]
         assert not catalog["errors"]
         runner.objects[f"{cloud.root}/{identifier}/manifest.json"]["metadata"]["sha256"] = "0" * 64
-        broken = cloud.catalog()
+        progress = []
+        broken = cloud.catalog(progress=lambda **state: progress.append(state))
+        assert progress == [{"completed": 0, "total": 1}, {"completed": 1, "total": 1}]
         assert not broken["submissions"] and broken["errors"][0]["staging_id"] == identifier
         assert "verified on import" in broken["verification"]
         failed = CloudStaging(cloud.staging, cloud.bucket, cloud.cost_model,
@@ -514,6 +520,18 @@ def test_existing_legacy_cloud_submission_can_be_retried():
         remote["metadata"]["sha256"] = hashlib.sha256(raw).hexdigest()
         remote["md5Hash"] = base64.b64encode(hashlib.md5(raw).digest()).decode()
         assert cloud.submit([identifier])["submissions"][0]["status"] == "complete"
+        catalog = cloud.catalog()
+        assert not catalog["errors"]
+        assert catalog["submissions"][0]["region_id"] == "pilot"
+        assert catalog["submissions"][0]["importable"] is False
+        from tools.cloud_release import ProductionCandidates
+        try:
+            ProductionCandidates(cloud.staging, None, None, cloud).plan_cloud([{
+                "staging_id": identifier, "source_manifest_sha256": manifest["source_manifest_sha256"]}])
+        except ArtifactError as exc:
+            assert "no original source manifest" in str(exc)
+        else:
+            raise AssertionError("legacy submission was accepted for a production candidate")
         consumer = StagingStore(Path(tmp) / "consumer" / "data")
         receiver = CloudStaging(consumer, cloud.bucket, cloud.cost_model,
                                 runner=runner, gcloud="/fake/gcloud")
@@ -525,6 +543,12 @@ def test_existing_legacy_cloud_submission_can_be_retried():
         else:
             raise AssertionError("legacy submission without original manifest was imported")
         assert not (consumer.root / identifier).exists()
+        manifest["source_manifest"]["schema_version"] = 1
+        raw = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode()
+        remote["bytes"] = raw
+        remote["metadata"]["sha256"] = hashlib.sha256(raw).hexdigest()
+        remote["md5Hash"] = base64.b64encode(hashlib.md5(raw).digest()).decode()
+        assert cloud.catalog()["submissions"][0]["importable"] is False
 
 
 def test_cli_refuses_noninteractive_cloud_operations():

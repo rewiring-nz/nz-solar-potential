@@ -125,10 +125,14 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   (`/api/catalog*`, `tests/test_pipeline_web_catalog.py`). The former
   `data-explorer.html` URL redirects to this page. See
   [docs/data-maintainers/web-pipeline.md](docs/data-maintainers/web-pipeline.md).
-  Staging uses the same tree and map to show committed remote submissions after
-  an explicitly confirmed inventory request. A locality's details select one
-  version; manifest metadata does not verify its payload. The separate Config
-  overlay-candidate workflow imports submissions and carries forward matching
+  Staging automatically refreshes its cloud inventory on entry and shows
+  progress; listing and retrieval may incur charges but do not start a VM.
+  The tree and map show committed remote submissions, including older entries
+  without original manifests which cannot be selected or imported. A locality's
+  details select one version; manifest metadata does not verify its payload. The inventory compares
+  recorded geometry/yield fingerprints and PV assumptions to this checkout;
+  source freshness remains unknown. The tree selection can open the same local
+  overlay-candidate plan as Config. That workflow imports submissions and carries forward matching
   emitted outputs from this checkout; it creates a local preview only and does
   not provide shared-VM assembly or production promotion. Before import, the
   reviewed plan shows a conservative transfer estimate (not a spending cap) and
@@ -188,8 +192,9 @@ Setup: [docs/data-maintainers/local-setup.md](docs/data-maintainers/local-setup.
   without the original source manifest cannot be imported. Build data Config
   imports pinned cloud submissions after confirmation, captures selected local
   areas and assembles local mixed-source candidates from frozen copies. Its
-  confirmed cloud inventory lists committed manifests and checks their metadata
-  and source identities; artifact payloads are verified only during import.
+  cloud inventory lists committed manifests and checks their metadata;
+  original source identity and artifact payloads are verified only where available
+  and during import respectively.
   The panel can also plan, assemble and preview a production-coverage
   candidate on this machine after explicit confirmation of unverified
   replacements; its production gate presents locality-specific warnings with

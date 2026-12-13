@@ -14,10 +14,11 @@ applies:
 | **Published** | Built areas in the live map data version | `tools/remote_build.sh --regions "<regions>" --publish` on the shared build VM; it publishes only if the [deploy gate](../../tools/predeploy_check.py) passes | Google Cloud, shown before you start |
 
 **Staging** uses the locality tree and map to browse committed submissions in
-the private cloud staging bucket. It is not a build target. Review the cloud
-inventory request to load staged-area status; expand a locality to choose a
-submission version. Shared-VM assembly and production promotion are not yet
-available from the panel.
+the private cloud staging bucket. It is not a build target. Entering Staging
+automatically refreshes the cloud inventory; listing and retrieval may incur
+charges, but no VM is started. Progress is shown while manifests are read.
+Expand a locality to choose a submission version. Shared-VM assembly and
+production promotion are not yet available from the panel.
 
 The panel never publishes past a failed gate: `--reviewed` is left to the
 command line, after someone has rendered and judged the gate's list.
@@ -734,13 +735,24 @@ Existing submissions without the original manifest embedded cannot be imported;
 make a fresh staging copy and submit it. Import supports schema-two staged
 copies.
 
-**Staging** shows committed submissions in the locality tree and colours their
-localities on the map after the operator confirms the cloud inventory request;
-listing and retrieval can incur charges. Expand a locality to select a version
-(the latest staged version is selected initially). Areas outside the national
-catalogue appear under Other; their map boundaries may be unavailable. Manifest
-identity and metadata are checked, but artifact payloads are not verified until
-import. Listing errors are shown; when the inventory is incomplete, absence is
+**Staging** automatically reads committed submissions when opened and colours
+their localities on the map. Listing and retrieval can incur charges; no VM is
+started. Use **Refresh cloud inventory** to see later uploads; a progress bar
+shows manifest checks, or waits while the bucket is listed. Expand a locality to select a version
+(the latest staged version is selected initially). Its geometry and yield
+fingerprints and PV assumptions are compared with this checkout at the stated
+time. A differing fingerprint or assumptions is shown as **differs from
+checkout**; otherwise freshness is **unknown** because source data is not
+rechecked. Missing evidence is unknown, not current. These comparisons do not
+prove that a different commit changed the output or that matching inputs are
+fresh. Select one or more areas and choose **Review local candidate plan** to
+use their chosen versions in the local preview workflow described below.
+Areas outside the national
+catalogue appear under Other; their map boundaries may be unavailable. Older
+submissions without original manifests appear with unknown freshness, but
+cannot be selected or imported; upload a fresh staging copy instead. Manifest
+metadata is checked, but artifact payloads are not verified until import.
+Listing errors are shown; when the inventory is incomplete, absence is
 unknown rather than not staged. A failed refresh retains the last results with
 a stale warning.
 
@@ -781,8 +793,9 @@ transfer estimate for downloading the selected submissions; it is not a
 spending cap, and retrieval requests, taxes or price changes may add cost. Type
 `Import and Replace` to approve the download and listed replacements, then
 assemble and gate the local preview candidate. It is not a cloud-hosted
-candidate and cannot be promoted through the panel. Selecting a version in the
-Staging locality tree does not yet create a candidate or publish.
+candidate and cannot be promoted through the panel. The same plan can be
+opened from ticked localities in the Staging tree. Selecting versions alone
+does not create a candidate or publish.
 
 To prepare a candidate covering the current production region list from
 already-imported staging copies, run `tools/cloud_release.py assemble

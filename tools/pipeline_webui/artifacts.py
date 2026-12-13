@@ -142,9 +142,10 @@ class Artifacts:
             if (value.get("import_confirmed") is not True or self.cloud_staging is None
                     or not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)):
                 raise ArtifactError("Cloud import needs confirmation and a source manifest SHA-256", 400)
-        if action == "cloud_catalog" and (value.get("catalog_confirmed") is not True
+        if action == "cloud_catalog" and ((value.get("catalog_confirmed") is not True
+                                           and value.get("automatic") is not True)
                                            or self.cloud_staging is None):
-            raise ArtifactError("Cloud inventory needs confirmation and configured storage", 400)
+            raise ArtifactError("Cloud inventory needs an automatic or confirmed request and configured storage", 400)
         with self.lock:
             if self.busy:
                 raise ArtifactError("Another staging or release operation is running", 409)
@@ -200,7 +201,20 @@ class Artifacts:
                 record.update(status="succeeded", phase="complete", result=result)
                 return
             if action == "cloud_catalog":
-                record.update(status="succeeded", phase="complete", result=self.cloud_staging.catalog())
+                import config
+                from tools.pipeline_webui import region_status
+                def progress(**state) -> None:
+                    record.update(status="running", phase="reading_manifests", progress=state, progress_at=now())
+                    write_json_atomic(self.operations / f"{record['operation_id']}.json", record)
+
+                result = self.cloud_staging.catalog(progress=progress)
+                model = region_status.current_model()
+                for submission in result["submissions"]:
+                    submission["freshness"] = region_status.staging_freshness(
+                        submission.get("summary") if submission.get("importable") is not False else None,
+                        model, config.PV_ASSUMPTIONS)
+                result["freshness_checked_at"] = now()
+                record.update(status="succeeded", phase="complete", result=result)
                 return
             if action == "cloud_submit":
                 def progress(phase: str, **state) -> None:

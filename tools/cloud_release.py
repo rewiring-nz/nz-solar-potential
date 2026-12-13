@@ -58,6 +58,8 @@ class ProductionCandidates:
             row = available.get(identifier)
             if row is None or row["source_manifest_sha256"] != sha:
                 raise ArtifactError(f"Cloud submission {identifier} is missing, invalid or changed", 409)
+            if row.get("importable") is False:
+                raise ArtifactError(f"Cloud submission {identifier} has no original source manifest; upload it again", 409)
             region = row["region_id"]
             if region in selected:
                 raise ArtifactError(f"Choose only one cloud submission for {region}", 409)

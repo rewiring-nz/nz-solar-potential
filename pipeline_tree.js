@@ -14,6 +14,12 @@
   const STATE_COLOURS = {
     none: "#c9ced4", building: "#56b4e9", built: "#009e73",
     staged: "#0072b2", published: "#5b3f99", failed: "#d55e00",
+    "staged-stale": "#d55e00", "staged-unknown": "#0072b2",
+  };
+  const STAGING_STATES = ["none", "staged-stale", "staged-unknown"];
+  const STAGING_LABELS = {
+    "staged-stale": "Staged · differs from checkout",
+    "staged-unknown": "Staged · freshness unknown",
   };
   const ACTIVE = new Set(["queued", "running"]);
   const UNSUCCESSFUL = new Set(["failed", "cancelled", "interrupted"]);
@@ -43,6 +49,23 @@
     return regions;
   }
 
+  function stagingClass(view) {
+    if (!view.staged) return "none";
+    const freshness = view.freshness || {};
+    return Object.values(freshness).includes("stale") ? "staged-stale" : "staged-unknown";
+  }
+
+  function stagingSelection(submissions, selectedVersions, regions) {
+    const groups = stagingRegions(submissions, selectedVersions);
+    return [...regions].map((region) => {
+      const group = groups.get(region);
+      const item = group && group.versions.find((version) => version.staging_id === group.selected_id);
+      if (!item) throw new Error("Selected submissions changed; refresh the inventory and select them again.");
+      if (item.importable === false) throw new Error("An older submission has no original source manifest; upload it again.");
+      return {staging_id: item.staging_id, source_manifest_sha256: item.source_manifest_sha256};
+    });
+  }
+
   // One row's view for a target. Local reads the status join; developer and
   // published read the remote area record plus this panel's cloud jobs.
   function rowView(status, remote, target) {
@@ -65,8 +88,10 @@
         latest: null, history: [], built: false, staged: versions.length > 0,
         built_at: chosen && chosen.summary && chosen.summary.built_at,
         n: chosen && chosen.summary && chosen.summary.n, kwp: null,
-        stale: false, options: null, live: null, preview_url: null, versions,
-        selected_id: chosen && chosen.staging_id,
+        stale: !!(chosen && chosen.freshness && Object.values(chosen.freshness).includes("stale")),
+        options: null, live: null, preview_url: null, versions,
+        selected_id: chosen && chosen.staging_id, freshness: chosen && chosen.freshness,
+        importable: !!chosen && chosen.importable !== false,
       };
     }
     return {
@@ -227,9 +252,9 @@
   };
 
   const api = {
-    STATES, STATE_LABELS, STATE_COLOURS, FILTERS, SORTS, OTHER_ID, GRID_BUILDINGS_PER_CELL,
+    STATES, STATE_LABELS, STATE_COLOURS, STAGING_STATES, STAGING_LABELS, FILTERS, SORTS, OTHER_ID, GRID_BUILDINGS_PER_CELL,
     autoGridSize, breadcrumb, buildTree, checkState, forTarget, leavesOf, lifecycle,
-    matchesQuery, passesFilters, roughSeconds, rowView, stagingRegions,
+    matchesQuery, passesFilters, roughSeconds, rowView, stagingRegions, stagingClass, stagingSelection,
   };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipelineTree = api;

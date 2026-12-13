@@ -224,7 +224,7 @@ class CloudStaging:
                 results.append(result)
         return {"submissions": results}
 
-    def catalog(self) -> dict:
+    def catalog(self, progress: Callable | None = None) -> dict:
         """List committed manifests; artifact payloads are verified on import."""
         if not self._gcloud:
             raise ArtifactError("gcloud is not installed or not on PATH", 503)
@@ -236,7 +236,9 @@ class CloudStaging:
             raise ArtifactError("Cloud staging has more than 5000 submissions; narrow the inventory", 409)
         rows = []
         errors = []
-        for identifier in identifiers:
+        if progress:
+            progress(completed=0, total=len(identifiers))
+        for index, identifier in enumerate(identifiers):
             uri = f"{self.root}/{identifier}/manifest.json"
             try:
                 raw = self._cat(uri)
@@ -247,17 +249,22 @@ class CloudStaging:
                 submission = json.loads(raw)
                 if not isinstance(submission, dict):
                     raise ValueError("submission manifest must be an object")
-                source_bytes = base64.b64decode(submission["source_manifest_base64"], validate=True)
-                source = json.loads(source_bytes)
-                if not isinstance(source, dict):
-                    raise ValueError("source manifest must be an object")
-                source_hash = hashlib.sha256(source_bytes).hexdigest()
+                importable = "source_manifest_base64" in submission
+                if importable:
+                    source_bytes = base64.b64decode(submission["source_manifest_base64"], validate=True)
+                    source = json.loads(source_bytes)
+                    source_hash = hashlib.sha256(source_bytes).hexdigest()
+                else:
+                    source = submission.get("source_manifest")
+                    source_hash = submission.get("source_manifest_sha256")
+                if not isinstance(source, dict) or not isinstance(source_hash, str) or not _SHA256.fullmatch(source_hash):
+                    raise ValueError("invalid source manifest or hash")
                 if (submission.get("schema_version") != SCHEMA
                         or submission.get("submission_id") != identifier
                         or submission.get("staging_id") != identifier
                         or submission.get("source_manifest_sha256") != source_hash
                         or source != submission.get("source_manifest")
-                        or source.get("schema_version") != 2
+                        or source.get("schema_version") not in ({2} if importable else {1, 2})
                         or source.get("staging_id") != identifier
                         or source.get("region_id") != submission.get("region_id")
                         or source.get("artifacts") != submission.get("artifacts")):
@@ -270,18 +277,22 @@ class CloudStaging:
                     raise ValueError("invalid artifact inventory")
                 rows.append({"staging_id": identifier, "region_id": source["region_id"],
                              "source_manifest_sha256": source_hash,
+                             "importable": importable,
                              "staged_at": source.get("staged_at"),
                              "bytes": sum(item["bytes"] for item in artifacts),
                              "artifact_count": len(artifacts),
                              "summary": {
                                  key: source.get("summary", {}).get(key)
                                  for key in ("n", "n_est", "panel_count", "kwh", "built_at",
-                                             "git", "centroid", "elevation")
+                                             "git", "centroid", "elevation", "model", "assumptions")
                              } if isinstance(source.get("summary"), dict) else None})
             except (ArtifactError, KeyError, TypeError, ValueError) as exc:
                 errors.append({"staging_id": identifier, "error": str(exc)})
+            finally:
+                if progress:
+                    progress(completed=index + 1, total=len(identifiers))
         return {"bucket": self.bucket, "submissions": rows, "errors": errors,
-                "verification": "Manifest metadata and source identity checked; artifact payloads are verified on import."}
+                "verification": "Manifest metadata checked; older submissions without original manifests cannot be imported. Artifact payloads are verified on import."}
 
     def import_submission(self, identifier: str, expected_manifest_sha256: str) -> dict:
         """Import one explicitly pinned cloud submission without selecting it as current."""
