@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import config
+
 
 _COLOURS = {
     "lidar": "#7c3aed",
@@ -45,6 +47,8 @@ _SOURCE_INVENTORY = (
      "Survey-year aerial imagery considered for alignment against the elevation capture."),
     ("source-terrain-dem", "8 m national DEM",
      "The national bare-earth elevation model considered for distant-terrain horizons and broad context."),
+    ("source-terrain-dem-requested", "8 m DEM requested buffers",
+     "The exact buffered acquisition shapes used to select national terrain tiles for prepared areas."),
 )
 
 
@@ -437,6 +441,55 @@ def _raster_layer(data: Path, warnings: list[str]) -> list[dict]:
     ):
         if layer:
             result.append(layer)
+    requested = []
+    regions_root = data / "regions"
+    if regions_root.is_dir():
+        import pyproj
+        from shapely.geometry import box
+        from shapely.ops import transform, unary_union
+        to_nztm = pyproj.Transformer.from_crs(
+            "EPSG:4326", "EPSG:2193", always_xy=True).transform
+        to_wgs84 = pyproj.Transformer.from_crs(
+            "EPSG:2193", "EPSG:4326", always_xy=True).transform
+        for path in sorted(regions_root.rglob("locality.json")):
+            region = path.parent.relative_to(regions_root).as_posix()
+            try:
+                record = json.loads(path.read_text(encoding="utf-8"))
+                boxes = record.get("acquisition_footprints")
+                if not isinstance(boxes, list) or not boxes:
+                    bbox = record.get("bbox")
+                    boxes = [bbox] if isinstance(bbox, list) and len(bbox) == 4 else []
+                if not boxes:
+                    raise ValueError("locality has no acquisition footprint")
+                shape = transform(
+                    to_wgs84,
+                    unary_union([
+                        transform(to_nztm, box(*bounds)).buffer(
+                            config.ACQUISITION_BUFFER_M["wide_dem"])
+                        for bounds in boxes
+                    ]),
+                )
+                bounds = _valid_bounds(shape.bounds)
+                if bounds is None:
+                    raise ValueError("wide-DEM acquisition shape has invalid bounds")
+                requested.append(_geometry_feature(
+                    f"terrain-request:{region}", region, dict(shape.__geo_interface__), bounds, [region],
+                    source="wide_dem_request", status="requested",
+                    extent_kind="wide_dem_acquisition_footprint",
+                    source_layer=config.LINZ_WIDE_DEM_LAYER,
+                    buffer_m=config.ACQUISITION_BUFFER_M["wide_dem"],
+                ))
+            except (OSError, ValueError, TypeError) as exc:
+                _warn(warnings, path, data, f"wide-DEM request footprint unavailable ({type(exc).__name__})")
+    request_layer = _layer(
+        "source-terrain-dem-requested", "8 m DEM requested buffers", "source", "footprint",
+        requested, _COLOURS["raster"],
+        "Exact 30 km buffered acquisition shapes used to select national 8 m DEM tiles. "
+        "Compare these polygons with cached terrain tile headers to distinguish missing tiles "
+        "from insufficient coverage or invalid pixels. Sea/nodata inside a tile remains possible.",
+    )
+    if request_layer:
+        result.append(request_layer)
     return result
 
 

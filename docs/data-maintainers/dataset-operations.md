@@ -100,10 +100,20 @@ physical mosaic is preserved by a hard link before the atomic symlink switch.
 A VRT's outer rectangle is **not** proof of coverage: disjoint Auckland and
 Otago tiles enclose Christchurch while leaving its pixels empty. Acquisition
 resolves the required tile set regardless of the existing rectangle. It and
-regional terrain-dependent stage preflight reject missing or invalid ground at
-the regional model origin and building centroids. Nodata in sea portions of
-the far context is permitted; these checks do not certify every land pixel
-or the accuracy of this cartographic DEM.
+regional terrain-dependent stage preflight reject missing ground at the
+regional model origin and require valid terrain within 24 m of each building
+centroid. The latter allows an 8 m coastline cell at the centroid to be
+nodata because the building horizon gets its observer height from the 1 m DSM.
+Nodata in sea portions of the far context is permitted; these checks do not
+certify every land pixel or the accuracy of this cartographic DEM.
+
+Build data's **Layers** control includes the exact buffered acquisition shape
+as **8 m DEM requested buffers**, alongside the cached national DEM tile
+headers. The latest estimate also pins **DSM tiles selected by estimate** with
+their cache state. Compare these before treating a failure as a missing source:
+a tile outside the required buffer cannot explain missing pixels, while a
+required tile with local header coverage and invalid pixels is a valid-data
+problem rather than an incomplete tile buffer.
 
 For the former Papanui gap:
 

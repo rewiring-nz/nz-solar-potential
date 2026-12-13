@@ -160,23 +160,29 @@ def validate_dem_tile(path, bbox=None):
 
 
 def validate_dem_observers(path, areas=None, data_dir=DATA_DIR):
-    """Require valid ground at regional model origins and building centroids.
+    """Require usable ground for regional origins and building horizon rays.
 
-    Sea pixels in the far context may be nodata; building/model origins may
-    not. Tile completeness is checked separately during acquisition.
+    Regional model origins use the DEM without an explicit observer height and
+    must have a valid cell. Building horizons instead pass the eave height from
+    the 1 m DSM, so an 8 m coastal centroid cell may be nodata when valid
+    neighbouring terrain is available. The march begins 24 m from the
+    building; accepting a valid 24 m-radius neighbourhood avoids treating the
+    DEM's coastline rasterisation as missing acquisition coverage.
     """
     import json
     import numpy as np
     import pyproj
     import rasterio
+    from rasterio.windows import Window
     import geopandas as gpd
     from src.region_build import area_centroid_wgs84
     to_nztm = pyproj.Transformer.from_crs(4326, 2193, always_xy=True)
-    observers = []
+    origins = []
+    buildings = []
     if areas is None:
         boxes = _wide_dem_boxes(None, data_dir)
-        observers.extend(to_nztm.transform((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
-                         for b in boxes)
+        origins.extend(to_nztm.transform((b[0] + b[2]) / 2, (b[1] + b[3]) / 2)
+                       for b in boxes)
     else:
         for area in areas:
             directory = Path(data_dir) / "regions" / area
@@ -191,19 +197,19 @@ def validate_dem_observers(path, areas=None, data_dir=DATA_DIR):
                 if centroid is None:
                     b = config.PILOT_BBOX
                     centroid = ((b[1] + b[3]) / 2, (b[0] + b[2]) / 2)
-            observers.append(to_nztm.transform(centroid[1], centroid[0]))
+            origins.append(to_nztm.transform(centroid[1], centroid[0]))
             outlines = directory / "building_outlines_dedup.geojson"
             if not outlines.exists():
                 outlines = directory / "building_outlines.geojson"
             if outlines.exists():
                 frame = gpd.read_file(outlines).to_crs(2193)
-                observers.extend((g.centroid.x, g.centroid.y)
+                buildings.extend((g.centroid.x, g.centroid.y)
                                  for g in frame.geometry if g is not None and not g.is_empty)
     try:
         with rasterio.open(path) as ds:
             if ds.crs.to_epsg() != 2193:
                 raise ValueError(f"Wide DEM must use EPSG:2193: {path}")
-            for xy, sample in zip(observers, ds.sample(observers, masked=True)):
+            for xy, sample in zip(origins, ds.sample(origins, masked=True)):
                 row, col = ds.index(*xy)
                 if (not (0 <= row < ds.height and 0 <= col < ds.width)
                         or np.ma.getmaskarray(sample).any() or not np.isfinite(sample).all()):
@@ -212,6 +218,49 @@ def validate_dem_observers(path, areas=None, data_dir=DATA_DIR):
                         "run python src/fetch_dem_wide.py "
                         + " ".join(areas or [])
                         + ". Rebuild terrain-dependent layouts and outputs afterwards.")
+            if buildings:
+                values = list(ds.sample(buildings, masked=True))
+                radius = 3
+                for xy, sample in zip(buildings, values):
+                    row, col = ds.index(*xy)
+                    if (not (0 <= row < ds.height and 0 <= col < ds.width)):
+                        raise ValueError(
+                            f"Wide DEM does not contain building observer {xy}; "
+                            "run python src/fetch_dem_wide.py "
+                            + " ".join(areas or [])
+                            + ". Rebuild terrain-dependent layouts and outputs afterwards.")
+                    if not np.ma.getmaskarray(sample).any() and np.isfinite(sample).all():
+                        continue
+                    window = ds.read(
+                        1,
+                        window=Window(
+                            max(0, col - radius), max(0, row - radius),
+                            min(ds.width, col + radius + 1) - max(0, col - radius),
+                            min(ds.height, row + radius + 1) - max(0, row - radius),
+                        ),
+                        masked=True,
+                    )
+                    left = max(0, col - radius)
+                    top = max(0, row - radius)
+                    rows, cols = np.indices(window.shape)
+                    xs, ys = ds.transform @ (
+                        left + cols.ravel() + 0.5,
+                        top + rows.ravel() + 0.5,
+                    )
+                    within_ray_start = (
+                        (xs - xy[0]) ** 2 + (ys - xy[1]) ** 2
+                    ) <= (24.0 ** 2)
+                    valid = (
+                        ~np.ma.getmaskarray(window).ravel()
+                        & np.isfinite(np.ma.getdata(window)).ravel()
+                        & within_ray_start
+                    )
+                    if not valid.any():
+                        raise ValueError(
+                            f"Wide DEM has no valid ground within 24 m of building observer NZTM {xy}; "
+                            "run python src/fetch_dem_wide.py "
+                            + " ".join(areas or [])
+                            + ". Rebuild terrain-dependent layouts and outputs afterwards.")
     except rasterio.errors.RasterioError as exc:
         raise ValueError(f"Cannot read wide DEM {path}: {exc}") from exc
 

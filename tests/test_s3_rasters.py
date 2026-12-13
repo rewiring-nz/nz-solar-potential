@@ -150,6 +150,41 @@ class WideDemTests(unittest.TestCase):
             with self.assertRaises(preflight.PreflightError):
                 preflight.preflight("fixture_dem", self.region)
 
+    def test_coastal_building_centroid_can_use_nearby_valid_dem_ground(self):
+        with patch("src.s3_rasters.urllib.request.urlretrieve", side_effect=self.download):
+            self.acquire()
+        self.assertIsNone(fetch_dem_wide.validate_dem_observers(
+            self.vrt, [self.region], self.root))
+        with rasterio.open(self.tiles / "left.tiff", "r+") as ds:
+            row, col = 0, 0
+            band = np.full((ds.height, ds.width), 30.0, dtype="float32")
+            band[row, col] = -9999
+            ds.write(band, 1)
+            x, y = ds.xy(row, col)
+        building = {
+            "type": "FeatureCollection",
+            "features": [{
+                "type": "Feature",
+                "properties": {"building_id": 1},
+                "geometry": {
+                    "type": "Polygon",
+                    "coordinates": [[
+                        [x - 1, y - 1], [x + 1, y - 1], [x + 1, y + 1],
+                        [x - 1, y + 1], [x - 1, y - 1],
+                    ]],
+                },
+            }],
+            "crs": {"type": "name", "properties": {"name": "EPSG:2193"}},
+        }
+        (self.directory / "building_outlines.geojson").write_text(json.dumps(building))
+        fetch_dem_wide.validate_dem_observers(self.vrt, [self.region], self.root)
+        with rasterio.open(self.tiles / "left.tiff", "r+") as ds:
+            band = np.full((ds.height, ds.width), 30.0, dtype="float32")
+            band[:, :] = -9999
+            ds.write(band, 1)
+        with self.assertRaisesRegex(ValueError, "within 24 m"):
+            fetch_dem_wide.validate_dem_observers(self.vrt, [self.region], self.root)
+
     def test_task_origin_takes_precedence_over_locality_origin(self):
         (self.directory / "task.json").write_text(json.dumps({
             "bbox": self.index["left"][0]}))

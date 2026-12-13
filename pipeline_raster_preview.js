@@ -16,12 +16,14 @@
     if (entry.group !== "source") return entry.order || 0;
     if (entry.id === "source-imagery-all") return 100;
     if (entry.id === "dsm-preview") return 90;
+    if (entry.id === "source-dsm-selected") return 85;
     if (entry.id === "source-native-raster") return 80;
     if (entry.id === "source-council-outlines") return 70;
     if (entry.id === "source-council-areas") return 60;
     if (entry.id === "source-dsm" || entry.id === "source-imagery") return 50;
     if (entry.id === "source-reference-imagery") return 40;
     if (entry.id === "source-lidar") return 20;
+    if (entry.id === "source-terrain-dem-requested") return -5;
     if (entry.id === "source-terrain-dem") return -10;
     return 0;
   }
@@ -140,6 +142,57 @@
       data: { type: "FeatureCollection", features },
     }];
   }
+  function dsmMapLayers(assets, catalogue) {
+    const downloaded = new Map(
+      (catalogue?.layers || []).filter(layer => layer.id === "source-native-raster")
+        .flatMap(layer => layer.representation === "footprint" ? layer.data.features : [])
+        .map(feature => [JSON.stringify([feature.properties.collection_id,
+          feature.properties.name, feature.properties.asset_key]), feature]));
+    const selected = new Map();
+    for (const asset of assets || []) {
+      const uses = (asset.uses || []).filter(use => use.role === "dsm");
+      if (!uses.length) continue;
+      const key = JSON.stringify([asset.collection_id, asset.item_id, asset.asset_key]);
+      selected.set(key, { ...asset, uses: [...(selected.get(key)?.uses || []), ...uses] });
+    }
+    const features = [...selected].map(([key, asset]) => {
+      const cached = downloaded.get(key);
+      const [west, south, east, north] = asset.bbox_wgs84;
+      return {
+        type: "Feature",
+        geometry: { type: "Polygon", coordinates: [[[west, south], [east, south],
+          [east, north], [west, north], [west, south]]] },
+        properties: {
+          ...cached?.properties,
+          name: asset.item_id,
+          layer_id: "source-dsm-selected",
+          collection_id: asset.collection_id,
+          asset_key: asset.asset_key,
+          extent_kind: "stac_item_extent",
+          bounds: asset.bbox_wgs84,
+          display_state: asset.cache_state === "missing" ? "missing" :
+            cached || asset.cache_state === "cached" ? "present" : "attention",
+          estimate_cache_state: asset.cache_state,
+          size_bytes: asset.size_bytes,
+          regions: [...new Set(asset.uses.map(use => use.region))].join(", "),
+          dsm_layers: [...new Set(asset.uses.map(use => use.layer_id))].join(", "),
+        },
+      };
+    });
+    return features.length ? [{
+      id: "source-dsm-selected", label: "DSM tiles selected by estimate", group: "source",
+      representation: "footprint", colour: "#d97706", defaultVisible: true,
+      description: "National DSM tiles selected by the latest build estimate. " +
+        "Cache state is a snapshot and item rectangles are not valid-pixel coverage. " +
+        "Use Query to compare source and locality details.",
+      categories: { property: "display_state", values: [
+        { value: "missing", label: "Selected: missing locally", colour: "#dc2626" },
+        { value: "attention", label: "Selected: inspect cache state", colour: "#f59e0b" },
+        { value: "present", label: "Selected: present locally", colour: "#0ea5e9" },
+      ] },
+      data: { type: "FeatureCollection", features },
+    }] : [];
+  }
   function catalogueLayers(catalogue, assets) {
     return [
       ...catalogue.layers.filter(layer =>
@@ -155,10 +208,11 @@
             { value: "cached_subset", label: "Packed subset", colour: "#c4b5fd" },
           ] },
         }),
+      ...dsmMapLayers(assets, catalogue),
       ...imageryMapLayers(assets, catalogue),
     ];
   }
-  const api = { renderAssetList, mapLayers, imageryMapLayers, catalogueLayers, sourceLayerOrder };
+  const api = { renderAssetList, mapLayers, dsmMapLayers, imageryMapLayers, catalogueLayers, sourceLayerOrder };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.PipelineRasterPreview = api;
 })(globalThis);

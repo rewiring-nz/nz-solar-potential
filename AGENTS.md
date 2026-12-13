@@ -644,10 +644,13 @@ figure for the same thing. Code enforces this:
   VRT unchanged, while replaced tiles refresh it to invalidate stage markers.
   Outer VRT bounds are not coverage. Acquisition and regional
   terrain-dependent preflight require valid ground at the regional model
-  origin and building centroids; sea nodata is allowed in far context. These
-  checks do not certify every land pixel. Failed acquisition retains the
-  previous VRT; open readers retain its source list. The regional fetcher owns
-  DEM acquisition, without a second legacy-district fetch in the local pipeline.
+  origin and within 24 m of each building centroid. Building horizons use the
+  1 m DSM eave height, so an 8 m coastal centroid cell may be nodata while
+  valid neighbouring terrain remains usable; sea nodata is allowed in far
+  context. These checks do not certify every land pixel. Failed acquisition
+  retains the previous VRT; open readers retain its source list. The regional
+  fetcher owns DEM acquisition, without a second legacy-district fetch in the
+  local pipeline.
   A corrected DEM requires a full regional rebuild, not `--yield-only`, because
   terrain is baked into panel shading. LINZ calls it cartographic, not precision
   terrain. Recovery: [dataset operations](docs/data-maintainers/dataset-operations.md#wide-terrain-dem).
@@ -719,6 +722,9 @@ figure for the same thing. Code enforces this:
   The national DSM viewport and full/packed LiDAR also use colour keys. The
   panel refreshes local headers on queue transitions and about every 15 seconds
   while a local job runs; header presence is not integrity validation.
+  The legend also shows exact wide-DEM acquisition buffers and selected DSM tiles
+  from the latest estimate, so missing cache tiles can be distinguished from
+  insufficient buffered coverage or invalid pixels.
 - `src/raster_execution.py` executes an explicit plan inside a cooperative
   reservation held by its caller, with exports delegated to a callback.
   The live fetcher uses its mapped-input preparation under the queue reservation.

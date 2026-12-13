@@ -50,7 +50,7 @@ def _assert_contract(catalogue: dict) -> None:
             for feature in layer["data"]["features"]:
                 properties = feature["properties"]
                 assert properties["layer_id"] == layer["id"]
-                assert properties["status"] in {"cached", "cached_subset", "built", "emitted"}
+                assert properties["status"] in {"cached", "cached_subset", "built", "emitted", "requested"}
                 path = properties.get("cached_path", "")
                 assert not path.startswith("/") and ".." not in path.split("/")
         elif layer["representation"] == "vector":
@@ -206,11 +206,15 @@ def test_local_catalog_uses_cached_headers_deduplicates_and_marks_subsets():
         reference = layers["source-reference-imagery"]["data"]["features"]
         assert len(reference) == 1 and reference[0]["properties"]["regions"] == ["alpha"]
         assert layers["source-terrain-dem"]["label"] == "8 m national DEM"
+        requests = layers["source-terrain-dem-requested"]["data"]["features"]
+        assert {feature["properties"]["regions"][0] for feature in requests} == {"alpha", "beta"}
+        assert all(feature["properties"]["buffer_m"] == 30_000 for feature in requests)
         assert "source-regional-dem" not in layers
         source_ids = {layer["id"] for layer in catalogue["layers"] if layer["group"] == "source"}
         assert {
             "source-council-areas", "source-council-outlines", "source-lidar", "source-dsm",
             "source-imagery", "source-reference-imagery", "source-terrain-dem",
+            "source-terrain-dem-requested",
         } <= source_ids
         outlines = layers["source-council-outlines"]["data"]["features"]
         assert len(outlines) == 1

@@ -51,6 +51,12 @@ assert.equal(selected[0].data.features[1].properties.roles, "reference_imagery")
 assert.equal(selected[0].data.features[0].properties.imagery_layers, "123118");
 assert.equal(selected[0].data.features[0].properties.display_state, "selected-present");
 assert.equal(MapLayers.validCatalogue({ version: 1, layers: selected }).layers.length, 1);
+const selectedDsm = R.dsmMapLayers([dsm, photo]);
+assert.equal(selectedDsm.length, 1);
+assert.equal(selectedDsm[0].id, "source-dsm-selected");
+assert.equal(selectedDsm[0].data.features.length, 1);
+assert.equal(selectedDsm[0].data.features[0].properties.dsm_layers, "122082");
+assert.equal(MapLayers.validCatalogue({ version: 1, layers: selectedDsm }).layers.length, 1);
 const feature = (name, properties = {}) => ({ type: "Feature", geometry: selected[0].data.features[0].geometry,
   properties: { name, bounds: [170, -45, 171, -44], ...properties } });
 const local = { layers: [
@@ -85,4 +91,6 @@ assert.equal(combined[1].id, "source-imagery-all");
 assert.equal(R.imageryMapLayers([dsm])[0].representation, "metadata");
 assert.equal(R.imageryMapLayers([])[0].representation, "metadata");
 assert.equal(R.imageryMapLayers([], { layers: [local.layers[1]] })[0].defaultVisible, false);
+const combinedDsm = R.catalogueLayers(local, [dsm]);
+assert.equal(combinedDsm.some(layer => layer.id === "source-dsm-selected"), true);
 console.log("pipeline raster preview tests passed");
