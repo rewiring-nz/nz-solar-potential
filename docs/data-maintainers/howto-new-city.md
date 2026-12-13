@@ -37,6 +37,10 @@ has, and name the newer surface for the merge in step 5.
 git add pins && git commit        # pins/<flat region id>.json is tracked: every machine reads it
 ```
 
+Planners can run side by side (`xargs -P 8`); each takes about five minutes.
+A region whose line ends "NO SURVEY WITH A PUBLIC POINT CLOUD" is listed with
+the share of its buildings each survey holds: under 90% it stays unpinned.
+
 `plan_sources.py` makes the three checks of step 1 from the sources' own
 metadata and writes `data/regions/<region id>/survey_pins.json`: the newest
 survey with a public point cloud, the newest urban photos at 0.1 m or finer,
@@ -112,6 +116,11 @@ tools/split_reader.sh status <tag>         # clones alive, regions uploaded, reg
   type and zone (`tools/vm_start.sh`). A clone Google takes back is deleted:
   `status` lists its regions under "launched, no upload yet" with no clone
   alive, and a second `launch` under the same tag finishes them.
+- Quotas cap the clones before `data/vm_budget.json` does: each clone is 16
+  CPUs and a 600 GB standard disk. With 100 CPUs and 4,096 GB in Sydney, five
+  fit beside the build VM; a further `launch` under the same tag with
+  `CLONE_MACHINE=n2-standard-16 CLONE_ZONE=australia-southeast2-a` puts one
+  in Melbourne (Wellington City, 14 Dec 2026).
 - One region builds on one machine. A region larger than a clone can build
   in its 12 hours needs splitting first; there is no tool for that yet.
 

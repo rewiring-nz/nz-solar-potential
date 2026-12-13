@@ -1,5 +1,41 @@
 # Backlog
 
+**Wellington City build under way (14 Dec 2026, tag `wcc1`).** 50 of the
+city's 56 suburbs (69,595 buildings; Island Bay is already served) were
+pinned, fetched and launched on six spot clones, reader-led recipe with
+`SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1`, commit `b7c9373e`. All 50
+pin to the 2019-2020 city LiDAR (point cloud `NZ19_Wellington`), the 2025
+0.075 m photos and the 2025 surface for the merge. Each clone holds about
+11,600 buildings, more than 12 hours of work, so a second launch under the
+same tag finishes what the first leaves. Brooklyn (2,858) reads and builds on
+the build VM. Not published: collect, `check_region`, terrain tiles, the
+address check and the gate are still to run.
+- *One footprint with no photo tile cost Karori all its photos.* 4 of its 82
+  building groups lie past the edge of the 0.075 m urban photos. A footprint
+  the collection has no tile over is now left out and reported
+  (`fetch_regions.fetch_s3_footprints`, `tests/test_s3_rasters.py`).
+- *Brooklyn had no survey with a point cloud* because its box runs 400 m past
+  the city survey's extent. `tools/plan_sources.py` now takes surveys that
+  overlap the box and lets the share of buildings held decide (99% for
+  Brooklyn), and a pinned survey need only overlap the region.
+- *Planners run side by side* now: the source cache is written through a
+  temporary file per process. 56 suburbs took over an hour, at about 5
+  minutes each. **Open:** most of that is listing the same photo and
+  point-cloud stores for every suburb; cache the listings per run.
+- **Open: five rural suburbs are not built.** Ohariu, Mākara, Mākara Beach,
+  Horokiwi and Takapu Valley (1,416 buildings): the city LiDAR holds 4% to
+  80% of their buildings and the 2013-2014 regional survey has no public
+  point cloud. They can build from the surface alone, unpinned.
+- *Clone limits met on the day:* 128 CPUs over all regions, 100 in Sydney and
+  4,096 GB of standard disk there, so five clones of 600 GB fit in Sydney
+  beside the build VM and the sixth ran in Melbourne
+  (`CLONE_MACHINE=n2-standard-16 CLONE_ZONE=australia-southeast2-a`, a second
+  `launch` under the same tag). Increases were requested.
+- **Open, for a national run:** a clone should fetch its own regions from the
+  open stores (the build VM fetched 23 suburbs in 42 minutes, one at a time,
+  and a batch is limited to what its 600 GB disk holds), and take regions
+  from a queue so a preempted clone's work is picked up without a relaunch.
+
 The Build data and rooftop-solar page links now retain the geographic map
 extent in both directions. Root loopback rooftop maps read the latest combined
 local outputs rather than the published bucket; `?data=published` remains
