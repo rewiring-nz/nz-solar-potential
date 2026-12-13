@@ -258,7 +258,8 @@ class NativeImageryWebTests(unittest.TestCase):
         for choices in ([], {"area": True}, {"area": 0}, {"area": "101"}, {"../bad": 101}):
             with self.subTest(choices=choices), self.assertRaises(E.EstimateError):
                 store.start(["area"], imagery_choices=choices, background=False)
-        for options in ({"include_imagery": False}, {"target": "developer"}):
+        # imagery choices apply to Local and Developer builds, never to Published
+        for options in ({"include_imagery": False}, {"target": "published"}):
             with self.subTest(options=options), self.assertRaises(E.EstimateError):
                 store.start(["area"], imagery_choices={"area": 101}, background=False, **options)
 
