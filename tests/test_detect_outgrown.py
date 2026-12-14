@@ -71,6 +71,31 @@ class ApplyTest(unittest.TestCase):
             kept = json.loads((d / "building_outlines.linz.geojson").read_text())["features"]
             self.assertAlmostEqual(shape(kept[0]["geometry"]).area, 300.0)
 
+    def test_reshaped_outline_survives_a_neighbour_holding_the_same_building(self):
+        """In two overlapping regions the neighbour has the building's LINZ
+        outline under the new shape; a new building there is still dropped."""
+        feat = lambda bid, g, **p: {"type": "Feature", "geometry": g.__geo_interface__,   # noqa: E731
+                                    "properties": {"building_id": bid, **p}}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "nowhere_region"
+            d.mkdir()
+            (d / "building_outlines.geojson").write_text(json.dumps(
+                {"type": "FeatureCollection", "features": [feat(1644407, box(0, 0, 20, 15))]}))
+            (d / "building_outlines_detected.geojson").write_text(json.dumps(
+                {"type": "FeatureCollection", "features": [
+                    feat(1644407, box(0, 0, 30, 20), source="photo_reshaped"),
+                    feat(900000001, box(100, 0, 110, 10), source="photo_detected")]}))
+            old, D.REGIONS_DIR = D.REGIONS_DIR, Path(tmp)
+            neighbours, D._neighbour_outlines = D._neighbour_outlines, lambda region: [
+                box(0, 0, 20, 15), box(100, 0, 110, 10)]
+            try:
+                D.apply("nowhere_region")
+            finally:
+                D.REGIONS_DIR, D._neighbour_outlines = old, neighbours
+            got = json.loads((d / "building_outlines.geojson").read_text())["features"]
+            self.assertEqual([f["properties"]["building_id"] for f in got], [1644407])
+            self.assertAlmostEqual(shape(got[0]["geometry"]).area, 600.0)
+
 
 if __name__ == "__main__":
     unittest.main()

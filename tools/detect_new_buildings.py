@@ -411,6 +411,14 @@ def apply(region):
     kept = []
     for f in det["features"]:
         g = shape(f["geometry"])
+        # An outgrown outline keeps its LINZ id, so the id dedupe already
+        # gives it to one region. The neighbour holds the same building's LINZ
+        # outline, which the new shape always overlaps: checked like a new
+        # building, 6 of 61 reshaped outlines in Cromwell (those in the
+        # east/west overlap, 94 Barry Ave among them) were dropped (14 Dec).
+        if f["properties"].get("source") == "photo_reshaped":
+            kept.append(f)
+            continue
         if tree is not None and any(others[i].intersection(g).area > OVERLAP_MAX * g.area
                                     for i in tree.query(g)):
             continue          # a neighbouring region already has this building
