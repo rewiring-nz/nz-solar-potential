@@ -86,7 +86,16 @@ FLAT_SCORE_MIN = 0.9
 # a garden path, play equipment), nearly all below 0.72 confidence, while
 # real houses sat mostly above 0.8. A detected outline gets panels drawn on
 # it, so precision wins over the last few real sheds.
-KEEP_SCORE_MIN = 0.75
+# On the 0.15 m 2025-26 photo of Cromwell and Bannockburn (14 Dec) 0.75 kept
+# conifer blocks, vineyard rows, ponds and car parks: of 64 kept candidates
+# under 0.87 seen close up about 40 were not buildings, against about 3 of 64
+# at 0.87 and over (read by eye, not against markup).
+KEEP_SCORE_MIN = 0.87
+# tree canopy the finder is sure of: dark and greener than red or blue. Dark
+# green steel roofs measured brighter (the 24 real roofs checked: none at
+# green margin 5 with brightness under 100).
+DARK_GREEN_MARGIN = 5
+DARK_GREEN_BRIGHT = 100
 RAGGED_SOLIDITY_MAX = 0.6
 # pools: clearly bluer than any roof colour sold here
 BLUE_MARGIN = 20
@@ -339,6 +348,8 @@ def screen(region, photo=None):
                 reason = "ragged shape"
             elif b - max(r, gr) >= BLUE_MARGIN:
                 reason = "water (pool)"
+            elif gr - max(r, b) >= DARK_GREEN_MARGIN and (r + gr + b) / 3 < DARK_GREEN_BRIGHT:
+                reason = "vegetation"
             elif gr - max(r, b) >= LAWN_MARGIN and (r + gr + b) / 3 >= LAWN_BRIGHT:
                 reason = "lawn"
             elif gr - max(r, b) >= GREEN_MARGIN and (score < GREEN_SCORE_MIN or solidity < GREEN_SOLIDITY_MIN):
