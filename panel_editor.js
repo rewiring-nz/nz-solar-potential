@@ -1130,6 +1130,10 @@
     setSize: (bid, n, fresh) => { if (S.buildingId === bid) setSize(n, fresh); },
     /* redraw the edited panels (their colours follow the page's settings) */
     repaint: () => { if (S.buildingId != null && S.panels.length && canEdit()) map.getSource("live-layout").setData(featureCollection()); },
+    /* the right-click menu's Edit and Reset: open the roof in the editor,
+       and put it back to the map's layout */
+    editAt: (bid, point) => runOn(bid, point, () => {}),
+    resetAt: (bid, point) => runOn(bid, point, () => enter(S.buildingId, { fresh: true, noZoom: true })),
     modeOn: () => S.modeOn,
     isActive: () => S.active,
     buildingId: () => S.buildingId,

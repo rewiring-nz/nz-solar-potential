@@ -2062,8 +2062,13 @@ void main() {
   }
 
   // ---------------------------------------------------------------- switching
+  // The flat map's yellow selection outline. While the solids are drawn the
+  // selected building has its own outline at the eaves, and the flat one,
+  // draped over the ground under it, showed as a second, broken yellow line.
+  const SELECT_2D = ["buildings-selected-halo", "buildings-selected"];
   function hide2D(hide) {
     const m = S.map;
+    for (const id of SELECT_2D) if (m.getLayer(id)) m.setLayoutProperty(id, "visibility", hide ? "none" : "visible");
     for (const id of HIDE_2D) {
       if (!m.getLayer(id)) continue;
       if (hide) m.setLayoutProperty(id, "visibility", "none");

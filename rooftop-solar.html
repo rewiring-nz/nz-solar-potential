@@ -401,7 +401,8 @@
     font: 700 17px/1 system-ui, sans-serif; cursor: pointer; padding: 0; }
   .roof-saving .rs-bk button:hover:not(:disabled), .roof-saving .rs-bk button:focus-visible { background: rgba(255,255,255,.3); outline: none; }
   .roof-saving .rs-bk button:disabled { opacity: .35; cursor: default; }
-  .roof-saving .rs-bk label { display: inline-flex; align-items: baseline; gap: 3px; padding: 0 6px; cursor: text; }
+  /* the label takes the spare width, so + sits at the box's right edge whatever the box is stretched to */
+  .roof-saving .rs-bk label { display: inline-flex; flex: 1; justify-content: center; align-items: baseline; gap: 3px; padding: 0 6px; cursor: text; }
   .roof-saving .rs-bk input { width: 4ch; background: transparent; border: 0; color: #fff; font: inherit; font-weight: 700; text-align: right; padding: 0; }
   .roof-saving .rs-bk input:focus { outline: 1px solid rgba(255,255,255,.6); border-radius: 3px; }
   .roof-saving .rs-bk i { font-style: normal; opacity: .85; }
@@ -498,6 +499,15 @@
   .flag-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
   .flag-done { font-size:12px; color:#9ae6b4; margin-top:7px; }
   .flag-chip.sent { opacity:.55; cursor:default; }
+  /* the horizon chart's sun controls: on the chart's pale sky in both themes */
+  .hz-sun { padding: 2px 6px 6px; color: #3d4b5a; font-size: 11px; }
+  .hz-seasons { display: flex; gap: 4px; justify-content: center; margin-bottom: 4px; }
+  .hz-seasons button { appearance: none; border: 1px solid rgba(20,40,60,.3); background: rgba(255,255,255,.55); color: #24303c;
+    border-radius: 99px; padding: 3px 10px; font: inherit; font-weight: 600; cursor: pointer; }
+  .hz-seasons button[aria-pressed="true"] { background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+  .hz-time { display: flex; align-items: center; gap: 8px; }
+  .hz-time input { flex: 1; min-width: 0; accent-color: #b45309; }
+  .hz-time span { flex: none; font-variant-numeric: tabular-nums; }
   .flag-chip.sent::before { content:"\2713\00a0"; }
   /* Layer toggles read their state from a dot rather than the word "Off",
      so the row is the same length whichever way it is set. */
@@ -721,8 +731,40 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
   .sba-more { margin-top: 18px; }
   .sba-gone { display: none !important; }
+  /* ONE DASHBOARD AT A TIME (wide screens). Opening a roof slides the
+     all-buildings dashboard out to the left and the roof's card in where it
+     was; closing the card reverses it. The search box and the corner buttons
+     move to the card's right edge, so nothing sits under it. */
   @media (min-width: 701px) {
-    body.panel-open .maplibregl-ctrl-top-right { right: calc(var(--panel-w, 0px) / var(--ui-zoom) + 18px); transition: right .2s ease; }
+    .dashboard-inview { transition: transform .3s cubic-bezier(.2,.8,.2,1), opacity .3s ease; }
+    body.panel-open .dashboard-inview { transform: translateX(calc(-100% - 30px)); opacity: 0; pointer-events: none; }
+    .side-panel { right: auto; left: 12px; }
+    .side-panel.visible { animation: card-in .3s cubic-bezier(.2,.8,.2,1) both; }
+    .side-panel.visible.leaving { animation: card-out .26s ease-in both; pointer-events: none; }
+    .addr-search, #corner-actions { transition: left .3s cubic-bezier(.2,.8,.2,1); }
+    body.panel-open .addr-search, body.panel-open #corner-actions { left: calc(var(--panel-w, 0px) / var(--ui-zoom) + 24px); }
+  }
+  /* the night sky shown before dark mode (the theme button) */
+  #night-sky { position: fixed; inset: 0; z-index: 9000; background: #000; opacity: 0; transition: opacity .45s ease;
+    display: flex; align-items: center; justify-content: center; text-align: center; }
+  #night-sky.on { opacity: 1; }
+  #night-sky .ns-stars { position: absolute; inset: 0; overflow: hidden; }
+  #night-sky .ns-stars i { position: absolute; border-radius: 50%; background: #fff; animation: ns-twinkle 3s ease-in-out infinite; }
+  @keyframes ns-twinkle { 0%, 100% { opacity: .15; transform: scale(.7); } 50% { opacity: 1; transform: scale(1.2); } }
+  #night-sky .ns-box { position: relative; padding: 24px; }
+  #night-sky p { margin: 0 0 26px; color: #fff; font-size: clamp(24px, 4.4vw, 44px); font-weight: 700; letter-spacing: -.3px; }
+  #night-sky .ns-box div { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  #night-sky button { appearance: none; font: inherit; font-size: 16px; font-weight: 700; min-height: 46px; padding: 0 22px;
+    border-radius: 99px; cursor: pointer; border: 1px solid rgba(255,255,255,.55); background: transparent; color: #fff; }
+  #night-sky button[data-ns="light"] { background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+  #night-sky button:hover { filter: brightness(1.15); }
+  #night-sky button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { #night-sky { transition: none; } #night-sky .ns-stars i { animation: none; opacity: .7; } }
+  @keyframes card-in { from { transform: translateX(calc(-100% - 30px)); opacity: 0; } }
+  @keyframes card-out { to { transform: translateX(calc(-100% - 30px)); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .dashboard-inview, .addr-search, #corner-actions { transition: none; }
+    .side-panel.visible, .side-panel.visible.leaving { animation: none; }
   }
   .sba-more > summary { cursor: pointer; font-size: 14.5px; font-weight: 600; padding: 11px 14px; border-radius: 12px;
     background: rgba(255,255,255,.055); list-style: none; }
@@ -1314,11 +1356,11 @@
       </details>
       <!-- one switch for outlines and obstructions; roof markup is on the M key -->
       <button class="corner-btn" id="toggle-outlines" title="Show building outlines and roof obstructions"><span class="dot"></span>Outlines &amp; obstructions</button>
+      <button class="corner-btn" id="toggle-streets" title="Show street, place and house-number labels over the photo" aria-pressed="false"><span class="dot"></span>Street names</button>
       <button class="corner-btn" id="toggle-edit-panels" title="Add, remove and move panels on a roof by hand" aria-pressed="false"><span class="dot"></span>Edit panels</button>
       <button class="corner-btn" id="toggle-sun" title="Show shadows for any date and time"><span class="dot"></span>Sun simulation</button>
       <button class="corner-btn" id="export-video" title="Record a video of panels being added across the area in view">&#127909; Export video</button>
       <button class="corner-btn" id="open-settings">&#9881;&#65039; Assumptions &amp; pricing</button>
-      <button class="corner-btn" id="theme-toggle" title="Switch between light and dark"></button>
       <div id="ui-size-row" role="group" aria-label="UI size">
         <button class="corner-btn" data-ui-size="small" title="Smaller buttons and text">Small UI</button>
         <button class="corner-btn" data-ui-size="medium" title="The standard size">Medium UI</button>
@@ -1330,6 +1372,7 @@
     </div>
   </details>
   <button class="corner-btn" id="open-methodology" title="Where the data comes from and how each step works">&#128506;&#65039; How this map is made</button>
+  <button class="corner-btn" id="theme-toggle" title="Switch between light and dark"></button>
 </div>
 <div class="dashboard-stack">
   <div class="dashboard dashboard-inview" id="dashboard-inview">
@@ -1987,10 +2030,48 @@ map.addControl(new ThreeDControl());
   if (!b) return;
   const label = () => { b.textContent = document.documentElement.classList.contains("light") ? "\u25D0 Dark mode" : "\u25D1 Light mode"; };
   label();
-  b.addEventListener("click", () => {
-    const light = document.documentElement.classList.toggle("light");
+  const setTheme = light => {
+    document.documentElement.classList.toggle("light", light);
     try { localStorage.setItem("rsp-theme", light ? "light" : "dark"); } catch (e) {}
     label();
+  };
+  // GOING DARK asks first: the screen fades to a night sky that says the sun
+  // doesn't shine at night, with a way back to the light and a way on into
+  // dark mode. Going back to light switches at once.
+  function nightSky() {
+    const o = document.createElement("div");
+    o.id = "night-sky";
+    o.setAttribute("role", "dialog");
+    o.setAttribute("aria-modal", "true");
+    o.setAttribute("aria-label", "The sun doesn't shine at night");
+    let stars = "";
+    for (let i = 0; i < 110; i++) {
+      const s = (Math.random() * 2 + 1).toFixed(1);
+      stars += `<i style="left:${(Math.random() * 100).toFixed(2)}%;top:${(Math.random() * 100).toFixed(2)}%;width:${s}px;height:${s}px;` +
+        `animation-delay:${(-Math.random() * 4).toFixed(2)}s;animation-duration:${(2 + Math.random() * 3).toFixed(2)}s"></i>`;
+    }
+    o.innerHTML = `<div class="ns-stars" aria-hidden="true">${stars}</div>` +
+      `<div class="ns-box"><p>The sun doesn&rsquo;t shine at night</p>` +
+      `<div><button type="button" data-ns="light">&#9728;&#65039; Back to the light</button>` +
+      `<button type="button" data-ns="dark">&#127769; Hello darkness</button></div></div>`;
+    document.body.appendChild(o);
+    requestAnimationFrame(() => o.classList.add("on"));
+    const done = dark => {
+      document.removeEventListener("keydown", onKey);
+      if (dark) setTheme(false);
+      o.classList.remove("on");
+      setTimeout(() => o.remove(), 450);
+      b.focus();
+    };
+    const onKey = e => { if (e.key === "Escape") done(false); };
+    document.addEventListener("keydown", onKey);
+    o.querySelector('[data-ns="light"]').addEventListener("click", () => done(false));
+    o.querySelector('[data-ns="dark"]').addEventListener("click", () => done(true));
+    o.querySelector('[data-ns="light"]').focus();
+  }
+  b.addEventListener("click", () => {
+    if (document.documentElement.classList.contains("light")) nightSky();
+    else setTheme(true);
   });
 })();
 // UI size (Advanced > UI size; the sizes and what they scale are in the CSS)
@@ -3036,7 +3117,15 @@ function clearSelection() {
   if (window.__refreshDerived) window.__refreshDerived();
   clearLiveTuning();
   applyToggles();
-  document.getElementById("side-panel").classList.remove("visible", "expanded");
+  // The card slides out before it is hidden (wide screens; a phone's sheet
+  // and reduced motion close at once). A roof opened meanwhile cancels it.
+  const sp = document.getElementById("side-panel");
+  clearTimeout(sp.__leaveTimer);
+  const slide = sp.classList.contains("visible") && matchMedia("(min-width: 701px)").matches
+    && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!slide) { sp.classList.remove("visible", "expanded", "leaving"); return; }
+  sp.classList.add("leaving");
+  sp.__leaveTimer = setTimeout(() => sp.classList.remove("visible", "expanded", "leaving"), 260);
 }
 
 // --- Live parameter tuning (talks to src/live_server.py's /api/refit) ---
@@ -3370,6 +3459,27 @@ map.on("load", async () => {
         // traditional heat map rather than blocks.
         "fill-opacity": 0,
       }
+    });
+  });
+  // WHERE THE MAP HAS BEEN BUILT, as a yellow glow, while only part of the
+  // country is: zoomed out, every cell that holds built roofs adds one soft
+  // blob (its centre point, layer "cellpts"), so built towns merge into a
+  // glow that can be found from the whole-country view. Every cell counts the
+  // same: it shows where, not how much. It fades out by the zooms where roofs
+  // are drawn.
+  CELL_BANDS.forEach(([lod, from, to]) => {
+    map.addLayer({
+      id: `built-heat-${lod}`, type: "heatmap", source: "cells", "source-layer": "cellpts",
+      filter: ["==", ["get", "lod"], lod], minzoom: from, maxzoom: to,
+      paint: {
+        "heatmap-weight": 1,
+        "heatmap-intensity": 1.2,
+        // a cell is 8x smaller on screen at the band's first zoom than its last
+        "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], from, 9, to, 60],
+        "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
+          0, "rgba(255,214,10,0)", 0.25, "rgba(255,214,10,0.45)", 0.7, "rgba(255,214,10,0.8)", 1, "rgba(255,238,120,0.92)"],
+        "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 9, 0.85, 12, 0],
+      },
     });
   });
   // THE ZOOMED-OUT PICTURE: a kernel heat map of generation density. Each
@@ -4867,8 +4977,21 @@ map.on("load", async () => {
   const updateZoomHint = () => {
     // Panel areas are drawn from z13 (single panels from PANEL_MIN_ZOOM). Say
     // so instead of showing an empty map further out.
-    zoomHint.classList.toggle("show", mode === "layout" && map.getZoom() < 13);
+    // NOT BUILT HERE YET: nothing of the build is in view once the tiles for
+    // this view have loaded (the cells below z13, the buildings from there).
+    const z = map.getZoom();
+    let unbuilt = false;
+    if (map.loaded() && map.isSourceLoaded("cells") && map.isSourceLoaded("buildings")) {
+      const band = CELL_BANDS.find(([, from, to]) => z >= from && z < to);
+      const layer = band ? `cells-fill-${band[0]}` : "buildings-fill";
+      unbuilt = !!map.getLayer(layer) && map.queryRenderedFeatures({ layers: [layer] }).length === 0;
+    }
+    zoomHint.textContent = unbuilt
+      ? "This area hasn't been mapped yet. Zoom out: the areas we have are shown in yellow."
+      : "Zoom in to see panel layouts";
+    zoomHint.classList.toggle("show", unbuilt || (mode === "layout" && z < 13));
   };
+  map.on("idle", updateZoomHint);
   window.__updateZoomHint = updateZoomHint;
   map.on("zoomend", updateZoomHint);
   // big homes come from the building tiles as they load, not only on a move
@@ -6052,7 +6175,7 @@ map.on("load", async () => {
     const panel = document.getElementById("side-panel");
     if (!panel || typeof ResizeObserver === "undefined") return;
     const set = () => {
-      const open = panel.classList.contains("visible");
+      const open = panel.classList.contains("visible") && !panel.classList.contains("leaving");
       document.body.classList.toggle("panel-open", open);
       document.documentElement.style.setProperty("--panel-w", open ? panel.getBoundingClientRect().width + "px" : "0px");
     };
@@ -7157,15 +7280,69 @@ map.on("load", async () => {
         `${yel(pct(Math.max(0, 100 - p.horizon_beam_pct)))} of the year&rsquo;s direct sun` +
         (multiSel ? ` <span style="color:var(--ink-3);">(#${p._horizonOf})</span>` : ``) + `</div>`
       : "";
+    // THE SUN, DRAGGABLE: the Sun simulation's own date and time, drawn on
+    // this roof's sky. Dragging the sun along the chart, moving the slider or
+    // picking a season sets the simulation (and switches it on), so the map
+    // shows the shadows for the sun the chart shows.
+    const sunUi = window.SunShadows && SunShadows.onChange
+      ? `<div class="hz-sun"><div class="hz-seasons" role="group" aria-label="Season">` +
+          [["12-21", "Summer"], ["03-21", "Autumn / spring"], ["06-21", "Winter"]].map(([md, l]) =>
+            `<button type="button" data-md="${md}">${l}</button>`).join("") + `</div>` +
+        `<div class="hz-time"><input type="range" step="10" aria-label="Time of day for the sun on the chart (NZ time)"><span></span></div></div>`
+      : "";
     box.innerHTML =
       `<div style="background:${HZ_SKY}; border-radius:8px; padding:6px 4px 2px; margin-bottom:4px;">` +
-      `<svg width="100%" viewBox="0 0 ${W} ${H}">${svg}${az_ticks}</svg>` +
+      `<svg width="100%" viewBox="0 0 ${W} ${H}">${svg}${az_ticks}` +
+        `<g class="hz-sundot" style="display:none"><circle r="9" fill="#ffd60a" fill-opacity=".35"/><circle r="5" fill="#ffd60a" stroke="#7a4b00" stroke-width="1.2"/></g></svg>` +
+      sunUi +
       // the arcs carry their own names; the two ground shades get a swatch each
       (far ? `<div style="font-size:9.5px; color:#3d4b5a; display:flex; justify-content:center; gap:12px; padding:1px 0 4px;">` +
         `<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${HZ_HILL};vertical-align:-1px;margin-right:4px"></i>Hills</span>` +
         `<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${HZ_NEAR};vertical-align:-1px;margin-right:4px"></i>Trees &amp; buildings</span></div>` : "") +
       `</div>` + beam;
+    if (!sunUi) return;
+    const svgEl = box.querySelector("svg"), dot = box.querySelector(".hz-sundot");
+    const slider = box.querySelector(".hz-time input"), timeEl = box.querySelector(".hz-time span");
+    const lng = p._sx !== undefined ? p._sx : map.getCenter().lng;
+    const posAt = (date, minutes) => SunShadows.sunPosition(SunShadows.nzToUtc(date, minutes), lat, lng);
+    const tOf = az => ((90 - az) % 360 + 360) % 360;
+    const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "am" : "pm"}`;
+    const sync = () => {
+      const st = SunShadows.state();
+      slider.min = st.day.min; slider.max = st.day.max; slider.value = st.minutes;
+      timeEl.textContent = clock(st.minutes) + (st.on ? "" : " · drag to show shadows");
+      box.querySelectorAll(".hz-seasons button").forEach(b =>
+        b.setAttribute("aria-pressed", String(st.on && st.date.slice(5) === b.dataset.md)));
+      const s = posAt(st.date, st.minutes), t = tOf(s.azimuth);
+      const show = st.on && s.altitude > 0 && t <= 180;
+      dot.style.display = show ? "" : "none";
+      if (show) dot.setAttribute("transform", `translate(${x(t).toFixed(1)} ${y(Math.min(s.altitude, maxEl)).toFixed(1)})`);
+    };
+    box.__hzSync = sync;
+    const set = o => { if (!SunShadows.state().on) SunShadows.toggle(true); SunShadows.set(o); };
+    slider.addEventListener("input", () => set({ minutes: +slider.value }));
+    box.querySelectorAll(".hz-seasons button").forEach(b => b.addEventListener("click", () =>
+      set({ date: SunShadows.state().date.slice(0, 4) + "-" + b.dataset.md })));
+    // drag on the chart: the time of day whose sun is nearest that bearing
+    const dragTo = ev => {
+      const rc = svgEl.getBoundingClientRect();
+      const t = Math.max(0, Math.min(180, ((ev.clientX - rc.left) / rc.width * W - L) / (W - L - R) * 180));
+      const st = SunShadows.state();
+      let best = st.minutes, gap = Infinity;
+      for (let m = st.day.min; m <= st.day.max; m += 10) {
+        const g = Math.abs(tOf(posAt(st.date, m).azimuth) - t);
+        if (g < gap) { gap = g; best = m; }
+      }
+      set({ minutes: best });
+    };
+    svgEl.style.touchAction = "none"; svgEl.style.cursor = "ew-resize";
+    svgEl.addEventListener("pointerdown", ev => { svgEl.setPointerCapture(ev.pointerId); dragTo(ev); ev.stopPropagation(); });
+    svgEl.addEventListener("pointermove", ev => { if (svgEl.hasPointerCapture(ev.pointerId)) dragTo(ev); });
+    svgEl.addEventListener("click", ev => ev.stopPropagation());
+    sync();
   }
+  if (window.SunShadows && SunShadows.onChange) SunShadows.onChange(() =>
+    document.querySelectorAll("#card-horizon, #clb-horizon, #rs-horizon").forEach(b => { if (b.__hzSync) b.__hzSync(); }));
 
   // opts.box / opts.mode / opts.big: the lightbox draws the same chart,
   // larger, without touching the panel (no profile publish, no redraws).
@@ -7805,7 +7982,9 @@ map.on("load", async () => {
     // A fresh selection opens COMPACT in the corner (Josh, 18 Oct): the
     // headline figures only, until the reader asks for the detail. Once
     // expanded it stays expanded until the panel is closed.
-    if (!panel.classList.contains("visible")) setPanelCompact(true);
+    clearTimeout(panel.__leaveTimer);
+    if (!panel.classList.contains("visible") || panel.classList.contains("leaving")) setPanelCompact(true);
+    panel.classList.remove("leaving");
     panel.classList.add("visible");
     wireCoverageSelect(panel.querySelector("#coverage-select-bldg"));
     selectedPanelBuildingId = p.building_id;
@@ -8135,6 +8314,41 @@ map.on("load", async () => {
 
   // ONE switch for both: the outlines and the obstructions the layout
   // avoids are read together (Josh, 18 Oct).
+  // STREET NAMES: LINZ Basemaps' label style for aerial photos, loaded the
+  // first time it is switched on. Only its text layers are taken (roads,
+  // places, house numbers), without their icons, so no sprite sheet is
+  // needed; the letter shapes come from LINZ's glyph server.
+  (function () {
+    const btn = document.getElementById("toggle-streets");
+    const KEY = "c01m0keqqjx0anrxjrt7grvtqxh";      // the page's LINZ Basemaps key (see the linz-aerial source)
+    let ids = null, on = false, loading = null;
+    const show = () => { (ids || []).forEach(id => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none")); };
+    const load = () => loading || (loading = fetch(`https://basemaps.linz.govt.nz/v1/styles/labels.json?api=${KEY}`)
+      .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(st => {
+        if (!map.getStyle().glyphs) map.setGlyphs(st.glyphs);
+        ids = [];
+        for (const l of st.layers) {
+          if (l.type !== "symbol" || !l.layout || !l.layout["text-field"]) continue;
+          if (!/Road-Labels|Highway-Labels|Place-Names|Housenumber/.test(l.id)) continue;
+          const src = "linz-labels-" + l.source.replace(/\W+/g, "-");
+          if (!map.getSource(src)) map.addSource(src, Object.assign({ attribution: "LINZ Basemaps" }, st.sources[l.source]));
+          const layout = Object.fromEntries(Object.entries(l.layout).filter(([k]) => !k.startsWith("icon-")));
+          const paint = Object.fromEntries(Object.entries(l.paint || {}).filter(([k]) => !k.startsWith("icon-")));
+          map.addLayer(Object.assign({}, l, { id: "streets-" + l.id, source: src, layout, paint }));
+          ids.push("streets-" + l.id);
+        }
+      }).catch(e => { loading = null; throw e; }));
+    btn.addEventListener("click", () => {
+      on = !on;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", String(on));
+      load().then(show, e => {
+        console.warn("street names unavailable", e);
+        on = false; btn.classList.remove("active"); btn.setAttribute("aria-pressed", "false");
+      });
+    });
+  })();
   document.getElementById("toggle-outlines").addEventListener("click", () => {
     const on = !(outlinesOn || obstructionsOn);
     outlinesOn = on; obstructionsOn = on;
