@@ -189,6 +189,18 @@ def _edge_margin(x, y, bbox):
     return min(x - minx, maxx - x, y - miny, maxy - y)
 
 
+def _owned(gdf):
+    """building_id -> outline, for telling whether an owned file changed."""
+    return {int(b): g for b, g in zip(gdf["building_id"], gdf.geometry)}
+
+
+def _same_owned(a, b):
+    """Same buildings, each with the same shape to a millionth of its area
+    (a file read back differs from memory in its last digits)."""
+    return a.keys() == b.keys() and all(
+        g.symmetric_difference(b[i]).area <= 1e-6 * max(g.area, 1e-12) for i, g in a.items())
+
+
 def dedupe_outlines(region_names=None):
     """Assign every building to its deepest-inside region and write
     building_outlines_dedup.geojson for each. Run after fetching outlines,
@@ -221,11 +233,15 @@ def dedupe_outlines(region_names=None):
         keep = gdf[gdf["building_id"].map(lambda b: owner[b][1] == name and b not in demolished)]
         out = REGIONS_DIR / name / "building_outlines_dedup.geojson"
         # Unchanged ownership leaves the file (and its mtime) alone, so
-        # combine re-emits only the regions whose buildings moved.
+        # combine re-emits only the regions whose buildings moved. Unchanged
+        # means the same buildings with the same shapes: an outline reshaped
+        # from the photo (tools/detect_new_buildings.py) keeps its id, and
+        # comparing ids alone left 61 reshaped Cromwell outlines out of the
+        # owned file the roof reader and the build read (14 Dec).
         same = False
         if out.exists():
             try:
-                same = set(gpd.read_file(out)["building_id"]) == set(keep["building_id"])
+                same = _same_owned(_owned(gpd.read_file(out)), _owned(keep))
             except Exception:
                 pass
         if not same:
