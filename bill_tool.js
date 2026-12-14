@@ -1801,9 +1801,9 @@ function btSaveState(bid, st) {
 //
 // A HOME IS PRICED FOR ITS OWN AREA. `area` is the building's map region (its
 // `sr`); economics.js homePricesFor gives the Electricity Authority's prices
-// for that area's network region (SITE.priceRegionByArea). They apply while
-// the reader has not set home prices of their own in Assumptions & pricing;
-// once they have, theirs apply everywhere. Businesses keep econ's prices.
+// for that area's network region (SITE.priceRegionByArea). The reader's own
+// home prices replace them only in the network region they were typed in
+// (homePricesFor). Businesses keep econ's prices.
 function btTariffFromEcon(isBiz, area) {
   const E = typeof econ !== "undefined" ? econ : {};
   const p = isBiz ? "biz" : "home";
@@ -2337,13 +2337,15 @@ function renderBillTool(box, ctx) {
       if (v < 0 && !/_change_pct$|^elec_inflation_pct$|^cpi_pct$/.test(inp.dataset.econ)) return;
       if (/_change_pct$/.test(inp.dataset.econ) && v <= -100) return;
       if (inp.dataset.also) econ[inp.dataset.also] = v;
-      // The first edit of a home price while this area's EA prices are in
-      // use takes all of them as the reader's own first, so editing one
-      // price on a Wanaka home keeps Wanaka's others (not Queenstown's).
+      // An edit of a home price while this area's EA prices are in use takes
+      // all of them as the reader's own first, for this area's network
+      // region: editing one price on a Wanaka home keeps Wanaka's others
+      // (not Queenstown's), and homes on other networks keep the EA's prices.
       const area = typeof homePricesFor === "function" && /^home_(peak_c|offpeak_c|daily|buy_c)$/.test(inp.dataset.econ)
         ? homePricesFor(ctx.area) : null;
       if (area) Object.assign(econ, { home_peak_c: area.peak_c, home_offpeak_c: area.offpeak_c,
-                                      home_daily: area.daily, home_buy_c: area.flat_c });
+                                      home_daily: area.daily, home_buy_c: area.flat_c,
+                                      home_prices_region: area.code });
       econ[inp.dataset.econ] = v;
       if (ctx.onEcon) ctx.onEcon(); else redraw();
     }));
