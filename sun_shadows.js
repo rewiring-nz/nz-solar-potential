@@ -138,6 +138,40 @@
 
     // decoded height tiles, LRU (a Float32Array tile is 256 KB)
     const dsm = new Map(), DSM_MAX = 160;
+    // FINER THAN THE DATA. The height tiles stop at DATA_MAX_Z (1 m DSM,
+    // about 0.85 m a pixel in the south). A tile one zoom past that is the
+    // quarter of its parent, interpolated to 256 px, reading across the
+    // parent's edge into its neighbours so no seam shows. The sweep then runs
+    // on a grid twice as fine: shadow edges land to about 0.4 m and stay
+    // straight close up, though nothing finer than the survey casts.
+    const DATA_MAX_Z = 17;
+    async function finerDSM(z, x, y) {
+      const px = x >> 1, py = y >> 1, qx = x & 1, qy = y & 1;
+      const sx = qx ? 1 : -1, sy = qy ? 1 : -1;
+      const [P, PX, PY, PXY] = await Promise.all([getDSM(z - 1, px, py), getDSM(z - 1, px + sx, py),
+        getDSM(z - 1, px, py + sy), getDSM(z - 1, px + sx, py + sy)]);
+      if (!P) return null;
+      // a parent pixel, from a neighbour tile when off this one's edge
+      const at = (u, v) => {
+        const ox = u < 0 || u >= T, oy = v < 0 || v >= T;
+        const t = ox ? (oy ? PXY : PX) : (oy ? PY : P);
+        if (!t) return P[Math.min(T - 1, Math.max(0, v)) * T + Math.min(T - 1, Math.max(0, u))];
+        return t[((v + T) % T) * T + (u + T) % T];
+      };
+      const h = new Float32Array(T * T);
+      for (let j = 0; j < T; j++) {
+        const v = qy * (T / 2) + j / 2 - 0.25, v0 = Math.floor(v), fv = v - v0;
+        for (let i = 0; i < T; i++) {
+          const u = qx * (T / 2) + i / 2 - 0.25, u0 = Math.floor(u), fu = u - u0;
+          const a = at(u0, v0), b = at(u0 + 1, v0), c = at(u0, v0 + 1), d = at(u0 + 1, v0 + 1);
+          // beside a hole in the survey, the nearest value: never a blend with it
+          h[j * T + i] = Math.min(a, b, c, d) < -9000
+            ? at(Math.round(u), Math.round(v))
+            : (a + (b - a) * fu) * (1 - fv) + (c + (d - c) * fu) * fv;
+        }
+      }
+      return h;
+    }
     function getDSM(z, x, y) {
       const n = 1 << z;
       if (y < 0 || y >= n) return Promise.resolve(null);
@@ -145,6 +179,12 @@
       const k = z + "/" + x + "/" + y;
       let p = dsm.get(k);
       if (p) { dsm.delete(k); dsm.set(k, p); return p; }
+      if (z > DATA_MAX_Z) {
+        p = finerDSM(z, x, y).catch(() => { dsm.delete(k); return null; });
+        dsm.set(k, p);
+        while (dsm.size > DSM_MAX) dsm.delete(dsm.keys().next().value);
+        return p;
+      }
       p = fetch(`${base}data/terrain/${z}/${x}/${y}.png?v=${ver}`)
         .then(r => {
           if (r.status === 404 || r.status === 403) return null;   // outside the survey
@@ -454,7 +494,8 @@
   // ------------------------------------------------------------------
   // 0.7: at 0.55 the shade over dark panels and a photo with its own shadows
   // was hard to find on screen; past ~0.8 the photo under it is lost
-  const SHADE_OPACITY = 0.7, MIN_Z = 11, MAX_Z = 17;
+  // MAX_Z is one past the height tiles' finest zoom: see finerDSM
+  const SHADE_OPACITY = 0.7, MIN_Z = 11, MAX_Z = 18;
   // A swap cross-fades over FADE_MS instead of flipping in one frame: during
   // a drag the frames came 70 ms apart and every flip read as a flicker
   // (Josh, 21 Oct: "a bit glitchy when dragging").
@@ -627,6 +668,7 @@
     ui.play.innerHTML = state.playing ? "&#10074;&#10074;" : "&#9654;";
     ui.play.setAttribute("aria-label", state.playing ? "Pause" : "Play through the day");
     if (state.on && map) shadeSoon(tileUrl(sun));
+    changed();
   }
   // While the slider is dragged the shadows follow at most every SHADE_EVERY_MS
   // (the labels follow every step); the last position always lands.
@@ -666,12 +708,16 @@
     refresh();
   }
 
+  // told of every change of time, date or on/off: the horizon chart on the
+  // roof card draws the same sun (rooftop-solar.html renderHorizonChart)
+  const changeListeners = [];
+  function changed() { changeListeners.forEach(f => { try { f(); } catch (e) { console.warn(e); } }); }
   function setOn(on) {
     state.on = on;
     const btn = document.getElementById("toggle-sun");
     if (btn) btn.classList.toggle("active", on);
     if (ui) ui.panel.style.display = on ? "" : "none";
-    if (!on) { setPlaying(false); if (map) removeLayers(); return; }
+    if (!on) { setPlaying(false); if (map) removeLayers(); changed(); return; }
     const c = map.getCenter();
     state.lat = c.lat; state.lng = c.lng;
     refresh();
@@ -723,8 +769,6 @@
   html.light #sun-panel input[type=date] { color-scheme: light; }
   #sun-panel .sun-meta { margin-top: 7px; color: var(--sp-ink2); font-size: 11px; line-height: 1.4; }
   #sun-panel .sun-meta b { color: var(--sp-ink); }
-  #sun-panel .sun-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: -1px;
-    margin-right: 4px; background: var(--sp-shade); opacity: 0.75; border: 1px solid var(--sp-chip-line); }
   #sun-panel .sun-note { margin-top: 4px; color: var(--sp-ink3); font-size: 10.5px; line-height: 1.35; }
   @media (max-width: 700px) {
     #sun-panel { left: 8px; right: 8px; width: auto; bottom: 112px; z-index: 7; }
@@ -762,7 +806,7 @@
         <input type="date" aria-label="Date">
       </div>
       <div class="sun-meta"></div>
-      <div class="sun-note"><span class="sun-key"></span>Shade at this moment, cast by buildings and trees
+      <div class="sun-note">Shade at this moment, cast by buildings and trees
         (1&nbsp;m LiDAR) and by hills (8&nbsp;m terrain model). NZ time. Drag the slider or press &#9654;.</div>`;
     // above the corner buttons, so the switch that closes it stays in reach
     const host = document.getElementById("corner-actions");
@@ -825,6 +869,7 @@
     // the 3D view switching on or off changes whether fields are wanted
     refresh: () => { if (state.on) refresh(); },
     toggle: on => setOn(on === undefined ? !state.on : !!on),
+    onChange: f => { changeListeners.push(f); },
     set: (o) => { if (o.date) state.date = o.date; if (o.minutes != null) state.minutes = o.minutes; refresh(); },
     state: () => Object.assign({ sun: lastSun, day: dayInfo(), busy: busy() }, state),
     stats: () => ({ tiles: stats.tiles, avgMs: stats.tiles ? +(stats.totalMs / stats.tiles).toFixed(1) : 0,

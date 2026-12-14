@@ -498,6 +498,15 @@
   .flag-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
   .flag-done { font-size:12px; color:#9ae6b4; margin-top:7px; }
   .flag-chip.sent { opacity:.55; cursor:default; }
+  /* the horizon chart's sun controls: on the chart's pale sky in both themes */
+  .hz-sun { padding: 2px 6px 6px; color: #3d4b5a; font-size: 11px; }
+  .hz-seasons { display: flex; gap: 4px; justify-content: center; margin-bottom: 4px; }
+  .hz-seasons button { appearance: none; border: 1px solid rgba(20,40,60,.3); background: rgba(255,255,255,.55); color: #24303c;
+    border-radius: 99px; padding: 3px 10px; font: inherit; font-weight: 600; cursor: pointer; }
+  .hz-seasons button[aria-pressed="true"] { background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+  .hz-time { display: flex; align-items: center; gap: 8px; }
+  .hz-time input { flex: 1; min-width: 0; accent-color: #b45309; }
+  .hz-time span { flex: none; font-variant-numeric: tabular-nums; }
   .flag-chip.sent::before { content:"\2713\00a0"; }
   /* Layer toggles read their state from a dot rather than the word "Off",
      so the row is the same length whichever way it is set. */
@@ -7157,15 +7166,69 @@ map.on("load", async () => {
         `${yel(pct(Math.max(0, 100 - p.horizon_beam_pct)))} of the year&rsquo;s direct sun` +
         (multiSel ? ` <span style="color:var(--ink-3);">(#${p._horizonOf})</span>` : ``) + `</div>`
       : "";
+    // THE SUN, DRAGGABLE: the Sun simulation's own date and time, drawn on
+    // this roof's sky. Dragging the sun along the chart, moving the slider or
+    // picking a season sets the simulation (and switches it on), so the map
+    // shows the shadows for the sun the chart shows.
+    const sunUi = window.SunShadows && SunShadows.onChange
+      ? `<div class="hz-sun"><div class="hz-seasons" role="group" aria-label="Season">` +
+          [["12-21", "Summer"], ["03-21", "Autumn / spring"], ["06-21", "Winter"]].map(([md, l]) =>
+            `<button type="button" data-md="${md}">${l}</button>`).join("") + `</div>` +
+        `<div class="hz-time"><input type="range" step="10" aria-label="Time of day for the sun on the chart (NZ time)"><span></span></div></div>`
+      : "";
     box.innerHTML =
       `<div style="background:${HZ_SKY}; border-radius:8px; padding:6px 4px 2px; margin-bottom:4px;">` +
-      `<svg width="100%" viewBox="0 0 ${W} ${H}">${svg}${az_ticks}</svg>` +
+      `<svg width="100%" viewBox="0 0 ${W} ${H}">${svg}${az_ticks}` +
+        `<g class="hz-sundot" style="display:none"><circle r="9" fill="#ffd60a" fill-opacity=".35"/><circle r="5" fill="#ffd60a" stroke="#7a4b00" stroke-width="1.2"/></g></svg>` +
+      sunUi +
       // the arcs carry their own names; the two ground shades get a swatch each
       (far ? `<div style="font-size:9.5px; color:#3d4b5a; display:flex; justify-content:center; gap:12px; padding:1px 0 4px;">` +
         `<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${HZ_HILL};vertical-align:-1px;margin-right:4px"></i>Hills</span>` +
         `<span><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${HZ_NEAR};vertical-align:-1px;margin-right:4px"></i>Trees &amp; buildings</span></div>` : "") +
       `</div>` + beam;
+    if (!sunUi) return;
+    const svgEl = box.querySelector("svg"), dot = box.querySelector(".hz-sundot");
+    const slider = box.querySelector(".hz-time input"), timeEl = box.querySelector(".hz-time span");
+    const lng = p._sx !== undefined ? p._sx : map.getCenter().lng;
+    const posAt = (date, minutes) => SunShadows.sunPosition(SunShadows.nzToUtc(date, minutes), lat, lng);
+    const tOf = az => ((90 - az) % 360 + 360) % 360;
+    const clock = m => `${Math.floor(m / 60) % 12 || 12}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "am" : "pm"}`;
+    const sync = () => {
+      const st = SunShadows.state();
+      slider.min = st.day.min; slider.max = st.day.max; slider.value = st.minutes;
+      timeEl.textContent = clock(st.minutes) + (st.on ? "" : " · drag to show shadows");
+      box.querySelectorAll(".hz-seasons button").forEach(b =>
+        b.setAttribute("aria-pressed", String(st.on && st.date.slice(5) === b.dataset.md)));
+      const s = posAt(st.date, st.minutes), t = tOf(s.azimuth);
+      const show = st.on && s.altitude > 0 && t <= 180;
+      dot.style.display = show ? "" : "none";
+      if (show) dot.setAttribute("transform", `translate(${x(t).toFixed(1)} ${y(Math.min(s.altitude, maxEl)).toFixed(1)})`);
+    };
+    box.__hzSync = sync;
+    const set = o => { if (!SunShadows.state().on) SunShadows.toggle(true); SunShadows.set(o); };
+    slider.addEventListener("input", () => set({ minutes: +slider.value }));
+    box.querySelectorAll(".hz-seasons button").forEach(b => b.addEventListener("click", () =>
+      set({ date: SunShadows.state().date.slice(0, 4) + "-" + b.dataset.md })));
+    // drag on the chart: the time of day whose sun is nearest that bearing
+    const dragTo = ev => {
+      const rc = svgEl.getBoundingClientRect();
+      const t = Math.max(0, Math.min(180, ((ev.clientX - rc.left) / rc.width * W - L) / (W - L - R) * 180));
+      const st = SunShadows.state();
+      let best = st.minutes, gap = Infinity;
+      for (let m = st.day.min; m <= st.day.max; m += 10) {
+        const g = Math.abs(tOf(posAt(st.date, m).azimuth) - t);
+        if (g < gap) { gap = g; best = m; }
+      }
+      set({ minutes: best });
+    };
+    svgEl.style.touchAction = "none"; svgEl.style.cursor = "ew-resize";
+    svgEl.addEventListener("pointerdown", ev => { svgEl.setPointerCapture(ev.pointerId); dragTo(ev); ev.stopPropagation(); });
+    svgEl.addEventListener("pointermove", ev => { if (svgEl.hasPointerCapture(ev.pointerId)) dragTo(ev); });
+    svgEl.addEventListener("click", ev => ev.stopPropagation());
+    sync();
   }
+  if (window.SunShadows && SunShadows.onChange) SunShadows.onChange(() =>
+    document.querySelectorAll("#card-horizon, #clb-horizon, #rs-horizon").forEach(b => { if (b.__hzSync) b.__hzSync(); }));
 
   // opts.box / opts.mode / opts.big: the lightbox draws the same chart,
   // larger, without touching the panel (no profile publish, no redraws).
