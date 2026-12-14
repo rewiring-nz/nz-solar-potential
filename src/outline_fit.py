@@ -22,6 +22,19 @@ The shape is not changed: growing outlines to the eaves fragmented faces
 (geometry lessons), and a roof the LiDAR reads thinly would shrink. Roofs
 with hand-drawn markup are not moved: the markup governs their geometry.
 
+NEIGHBOURS KEEP THEIR OWN GROUND (keep_apart, SOLAR_OUTLINES_APART=0 turns it
+off). An outline that replaces the surveyed one -- a roof edge traced on the
+photo, an edge fitted to the returns, a slide -- is found one building at a
+time, and nothing stopped it covering the building next door. Two units
+under one roof (2/14 and 1/14 Vancouver Drive, 5370945 and 5373415: surveyed
+outlines of 166 and 162 m2 that touch along the party wall) each got the
+photo's whole roof as their outline, 216 and 174 m2 sharing 105 m2, and v100
+drew 51 and 41 panels over each other. Across v100, 169 pairs of buildings
+had overlapping panels this way (tools/panel_overlap.py). The rule: ground
+inside another building's surveyed outline (moved by that building's own
+slide) is that building's, and what two outlines still share goes to the
+building whose surveyed outline holds it or is nearer.
+
 Writes data/regions/<r>/outline_fit.json:
     {building_id: [dx_east_m, dy_north_m, iou_before, iou_after, vacated_roof_share]}
 for every building measured. The stages that clip to the outline read it
@@ -55,6 +68,12 @@ MIN_FIT_IOU = 0.80       # the slid outline must then fit the roof well
 MIN_ROOF_CELLS = 200     # 12.5 m2 of returns
 VACATED_MAX = 0.35       # share of the vacated strip that may be roof
 USE = os.environ.get("SOLAR_OUTLINE_FIT", "1") == "1"  # on; =0 turns it off
+APART = os.environ.get("SOLAR_OUTLINES_APART", "1") == "1"  # keep_apart; =0 turns it off
+APART_MIN_M2 = 0.05      # shared ground under this is coordinate rounding (outlines are kept to 1 cm)
+APART_SLIVER_M = 0.1     # a strip narrower than twice this left by a cut is dropped: no panel fits on 0.2 m
+COVERED_SHARE = 0.5      # an outline that keeps less than this share of its own ground is not a
+# building of its own: v100's 56 such pairs were outlines detected on the photo (ids from
+# 900,000,000) lying over a row of surveyed houses, a median 89% of each house covered
 
 
 def roof_cells(pc, geom, others, ground_z=None):
@@ -173,11 +192,102 @@ def _marked():
     return {int(k) for k in (d.get("buildings", d) or {}) if str(k).isdigit()}
 
 
+def keep_apart(ids, surveyed, claims, used, fixed=()):
+    """`used` with no two buildings covering the same ground, and the
+    buildings left without ground of their own: ({id: polygon}, {ids}).
+
+    ids       building ids
+    surveyed  {id: outline as surveyed}
+    claims    {id: the ground that is the building's own: its surveyed
+              outline moved by the slide it is built with, or its hand-drawn
+              outline}
+    used      {id: the outline the build would use}
+    fixed     ids whose outline is hand-drawn: never cut, and a neighbour
+              gives up all of the ground it covers (markup wins)
+
+    1. A building gives up the part of its outline that lies in a
+       neighbour's claim and not in its own.
+    2. Ground two outlines still share (two claims that overlap: one unit of
+       a terrace slid and the next did not, or two surveyed outlines that
+       overlap) goes, piece by piece, to the building whose surveyed outline
+       is nearer the piece; equal, to the lower id, which puts a LINZ outline
+       before one detected on the photo (ids from 900,000,000).
+    A cut outline keeps its largest part. A building that keeps less than
+    COVERED_SHARE of its own claim is covered: its roof is its neighbours',
+    it keeps its claim as its outline so it still draws, and it gets no
+    layout (build_layout_geojson, reason `covered`)."""
+    from shapely.geometry import Polygon
+    from shapely.ops import unary_union
+    from shapely.strtree import STRtree
+    ids = [int(b) for b in ids]
+    fixed = {int(b) for b in fixed}
+    out = {b: used[b] for b in ids}
+    cut = set()
+
+    def pairs(geoms):
+        tree = STRtree(geoms)
+        a, b = tree.query(geoms, predicate="intersects")
+        return [(ids[i], ids[j]) for i, j in zip(a.tolist(), b.tolist()) if i != j]
+
+    # 1. out of the neighbour's claim
+    take = {}
+    claim_list = [claims[b] for b in ids]
+    tree = STRtree(claim_list)
+    a, b = tree.query([out[i] for i in ids], predicate="intersects")
+    for i, j in zip(a.tolist(), b.tolist()):
+        bi, bj = ids[i], ids[j]
+        if bi == bj or bi in fixed:
+            continue
+        theirs = claims[bj] if bj in fixed else claims[bj].difference(claims[bi])
+        if out[bi].intersection(theirs).area > APART_MIN_M2:
+            take.setdefault(bi, []).append(theirs)
+    for bi, theirs in take.items():
+        out[bi] = out[bi].difference(unary_union(theirs))
+        cut.add(bi)
+
+    # 2. what is still shared goes to the nearer surveyed outline
+    lose = {}
+    for bi, bj in pairs([out[b] for b in ids]):
+        if bi > bj:
+            continue
+        shared = out[bi].intersection(out[bj])
+        if shared.area <= APART_MIN_M2:
+            continue
+        for part in getattr(shared, "geoms", [shared]):
+            if part.geom_type != "Polygon" or part.area <= 0:
+                continue
+            if (bi in fixed) != (bj in fixed):
+                loser = bj if bi in fixed else bi
+            elif bi in fixed:
+                continue                     # two hand-drawn outlines: both stand
+            else:
+                pt = part.representative_point()
+                di, dj = surveyed[bi].distance(pt), surveyed[bj].distance(pt)
+                loser = bj if di <= dj else bi   # bi is the lower id
+            lose.setdefault(loser, []).append(part)
+    for b, parts in lose.items():
+        out[b] = out[b].difference(unary_union(parts))
+        cut.add(b)
+
+    covered = set()
+    for b in cut:
+        g = out[b].buffer(-APART_SLIVER_M, join_style=2).buffer(APART_SLIVER_M, join_style=2)
+        parts = [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 1]
+        out[b] = max(parts, key=lambda p: p.area) if parts else Polygon()
+        if out[b].intersection(claims[b]).area < COVERED_SHARE * claims[b].area:
+            covered.add(b)
+            out[b] = claims[b]
+    return out, covered
+
+
 def fitted_outlines(gdf, region_dir, use=None):
     """`gdf` with each accepted slide applied to its outline (in place, and
     returned). A no-op when SOLAR_OUTLINE_FIT=0, unless `use`. An outline
     drawn in the labelling tool replaces the surveyed and the fitted one:
-    hand markup wins (roof_line_source.hand_outline)."""
+    hand markup wins (roof_line_source.hand_outline). No two outlines
+    returned cover the same ground (keep_apart), so `gdf` must hold the
+    building's neighbours: pass a region's whole outline file. Column
+    `outline_covered` marks a building whose ground is its neighbours'."""
     from src.roof_line_source import hand_outline
     from src.point_roof import point_outline, point_shift
     from src.vision_roof import vision_outline
@@ -191,11 +301,14 @@ def fitted_outlines(gdf, region_dir, use=None):
             fits = {}
     from shapely.affinity import translate
     marked = _marked()
-    new = []
+    new, claims, fixed, covered = [], {}, set(), set()
+    surveyed = {int(b): g for b, g in zip(ids, gdf.geometry)}
     for bid, g in zip(ids, gdf.geometry):
         drawn = hand_outline(int(bid))
         if drawn is not None:
             new.append(drawn)
+            claims[int(bid)] = drawn
+            fixed.add(int(bid))
             continue
         # the roof edge a vision reading traced on the photo replaces the
         # surveyed outline, already in the LiDAR frame (src/vision_roof.py)
@@ -212,21 +325,25 @@ def fitted_outlines(gdf, region_dir, use=None):
             points_lead = (roof_partition.selected_doc(int(bid)) or {}).get("source") == "points"
             if points_lead:
                 edge = point_outline(bid)
-        if edge is not None:
-            new.append(edge)
-            continue
-        seen = None if int(bid) in marked else vision_outline(bid)
-        if seen is not None:
-            new.append(seen)
-            continue
         s = None if int(bid) in marked else accepted(fits.get(str(int(bid))))
         # faces made from the raw returns carry the slide they were made
         # with; the outline must be in their frame (src/point_roof.py)
         ps = point_shift(bid) if points_lead else None
         if ps is not None:
             s = ps if (ps[0] or ps[1]) else None
-        new.append(translate(g, s[0], s[1]) if s else g)
+        # the building's own ground: its surveyed outline where its faces are
+        claims[int(bid)] = translate(g, s[0], s[1]) if s else g
+        if edge is not None:
+            new.append(edge)
+            continue
+        seen = None if int(bid) in marked else vision_outline(bid)
+        new.append(seen if seen is not None else claims[int(bid)])
+    if APART and len(new) > 1:
+        apart, covered = keep_apart(list(surveyed), surveyed, claims,
+                                    {int(b): g for b, g in zip(ids, new)}, fixed)
+        new = [apart[int(b)] for b in ids]
     gdf[col] = new
+    gdf["outline_covered"] = [int(b) in covered for b in ids]
     return gdf
 
 

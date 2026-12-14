@@ -73,7 +73,8 @@ class ProductionCoverageTests(unittest.TestCase):
         path = self.root / "data/summaries" / f"{region}.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps({"region": region, "ladder": {str(building): [5, 100]},
-                                    "workings": {"checked": 1}}))
+                                    "workings": {"checked": 1},
+                                    "panel_overlap": {"min_m2": 0.2, "pairs": 0, "worst": []}}))
         sun = self.root / "data/sun" / f"{region}.json"
         sun.parent.mkdir(parents=True, exist_ok=True)
         sun.write_text("{}")
@@ -138,7 +139,8 @@ class ProductionCoverageTests(unittest.TestCase):
         (data / "sun").mkdir()
         (data / "build_summary.json").write_text('{"regions":["pilot"]}')
         (data / "summaries/pilot.json").write_text(json.dumps({
-            "region": "pilot", "ladder": {"22": [5, 100]}, "workings": {"checked": 1}}))
+            "region": "pilot", "ladder": {"22": [5, 100]}, "workings": {"checked": 1},
+            "panel_overlap": {"min_m2": 0.2, "pairs": 0, "worst": []}}))
         (data / "sun/pilot.json").write_text("{}")
         result, output = self.run_gate(["pilot"], [22], ["--candidate-dir", str(candidate)])
         self.assertEqual(result, 0, output)

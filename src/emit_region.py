@@ -527,6 +527,16 @@ def emit(region, out_root=OUT_ROOT):
         f["properties"]["btype"] = btype_of.get(int(b), "home") if b is not None else "home"
         if b is not None and shifts.get(str(b)):
             f["geometry"] = _shift_geom(f["geometry"], b)
+    # NO TWO BUILDINGS' PANELS IN ONE PLACE (src/panel_overlap.py), measured
+    # on the panels where the map draws them and before they are shrunk for
+    # display. v100 shipped 226 such pairs, 2/14 Vancouver Drive among them.
+    # Recorded in the summary; tools/predeploy_check.py fails a release that
+    # has any, or a region emitted without the measure.
+    from src import panel_overlap
+    overlap = panel_overlap.summary(lay_copy["features"])
+    if overlap["pairs"]:
+        print(f"[{region}] PANELS OF DIFFERENT BUILDINGS OVERLAP: {overlap['pairs']} pairs, "
+              f"worst {overlap['worst'][0]}")
     shrink(lay_copy)
     lay_tmp = tmp / "_layouts.geojson"
     lay_tmp.write_text(json.dumps(lay_copy, separators=(",", ":")))
@@ -627,6 +637,7 @@ def emit(region, out_root=OUT_ROOT):
         "ladder": ladder,
     }
     summary["workings"] = checks
+    summary["panel_overlap"] = overlap
     (tmp / "sun.json").write_text(json.dumps(
         WD.sun_doc(region, slat, slon, sun_model, captured, sun_source, used_bins),
         separators=(",", ":")))
