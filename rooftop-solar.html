@@ -497,6 +497,8 @@
   .flag-wrap { margin-top:12px; border-top:1px solid rgba(255,255,255,.10); padding-top:10px; }
   .flag-chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
   .flag-done { font-size:12px; color:#9ae6b4; margin-top:7px; }
+  .flag-chip.sent { opacity:.55; cursor:default; }
+  .flag-chip.sent::before { content:"\2713\00a0"; }
   /* Layer toggles read their state from a dot rather than the word "Off",
      so the row is the same length whichever way it is set. */
 
@@ -1320,12 +1322,11 @@
         <button class="corner-btn" data-ui-size="big" title="Bigger buttons and text, for tablets and touch screens">Big UI</button>
       </div>
       <button class="corner-btn" id="bug-report-btn">&#128030; Report an issue</button>
-      <a class="corner-btn" href="build-maps.html" data-map-page>Map Builder</a>
+      <!-- the public review page (tools/rate_game.py): anyone rates drawn roofs and pins what is wrong -->
+      <a class="corner-btn" id="open-rate-roofs" href="rate_roofs.html" title="Look at roofs as the map draws them and say where it got them wrong">&#128077; Roof Improvement Game</a>
     </div>
   </details>
   <button class="corner-btn" id="open-methodology" title="Where the data comes from and how each step works">&#128506;&#65039; How this map is made</button>
-  <!-- the public review page (tools/rate_game.py): anyone rates drawn roofs and pins what is wrong -->
-  <a class="corner-btn" id="open-rate-roofs" href="rate_roofs.html" title="Look at roofs as the map draws them and say where it got them wrong">&#128077; Roof Improvement Game</a>
 </div>
 <div class="dashboard-stack">
   <div class="dashboard dashboard-inview" id="dashboard-inview">
@@ -1341,7 +1342,7 @@
       <button type="button" id="inview-expand">Totals for all buildings in view &#9662;</button>
       
       <div class="rsp-row">
-        <div class="rsp-assumption" id="inview-assumption">
+        <div class="rsp-assumption" id="inview-assumption" style="display:none">
           Assuming
           <select class="coverage-select" id="coverage-select-main"></select>
           of the roof covered in panels:
@@ -4548,7 +4549,7 @@ map.on("load", async () => {
     bldgSys.mode = "hand";
     e.target.style.setProperty("--fill", bldgSys.orders.length ? 100 * bldgSys.k / bldgSys.orders.length : 0);
     document.getElementById("bldg-sys-val").textContent =
-      `${bldgSys.k.toLocaleString()} of ${bldgSys.orders.length.toLocaleString()} panels`;
+      `${bldgSys.k.toLocaleString()} of ${bldgSys.orders.length.toLocaleString()} max estimated panels`;
     applyPanelDensityPaint();            // the map follows at once
     clearTimeout(bldgSysTimer);
     bldgSysTimer = setTimeout(() => {
@@ -5023,7 +5024,9 @@ map.on("load", async () => {
   }
   function syncModeUI() {
     const isLayout = mode === "layout";
-    document.getElementById("inview-assumption").style.display = isLayout ? "none" : "";
+    // Both modes size the roofs with the one slider (panel density in Panel
+    // Layout, roof coverage in Heat Map), so the dropdown sentence stays hidden.
+    document.getElementById("inview-assumption").style.display = "none";
     // With both overlays off the numbers are still the coverage-based estimate,
     // but calling it the "heat map estimate" while no heat map is drawn reads
     // as a bug. Name it for what it is instead.
@@ -5051,10 +5054,7 @@ map.on("load", async () => {
       s.min = 5; s.step = 5; s.value = coveragePct;
       document.getElementById("vslider-value").textContent = coveragePct + "%";
     }
-    // The slider only means something for panel density now; Heat Map mode uses
-    // the coverage ladder in the dashboard instead.
-    const vwrap = document.getElementById("vslider-wrap");
-    if (vwrap) vwrap.style.display = isLayout ? "" : "none";
+    s.setAttribute("aria-label", isLayout ? "Panel density, percent of roof" : "Roof coverage, percent of roof covered in panels");
     const eh = document.getElementById("est-heatmap"), ep = document.getElementById("est-panels"),
           ld = document.getElementById("layout-details");
     if (eh) eh.style.display = isLayout ? "none" : "";
@@ -5240,8 +5240,19 @@ map.on("load", async () => {
     const chip = ev.target.closest("[data-flag-kind]");
     if (chip) {
       send(`BAD LAYOUT on building ${bid}: ${chip.textContent.trim()}`);
-      wrap.querySelector(".flag-chips").innerHTML =
-        `<span class="flag-done">&#10003; Noted: "${chip.textContent.trim()}"</span>`;
+      // The chips stay: a roof can be wrong in more than one way, so each
+      // reason sent is ticked and listed, and the rest can still be sent.
+      if (chip.disabled) return;
+      chip.disabled = true;
+      chip.classList.add("sent");
+      let noted = wrap.querySelector(".flag-noted");
+      if (!noted) {
+        noted = document.createElement("div");
+        noted.className = "flag-done flag-noted";
+        wrap.querySelector(".flag-chips").after(noted);
+      }
+      const sent = [...wrap.querySelectorAll(".flag-chip.sent")].map(c => `"${c.textContent.trim()}"`);
+      noted.textContent = `\u2713 Noted: ${sent.join(", ")}. Pick another if more is wrong.`;
     }
   });
 
@@ -5254,7 +5265,7 @@ map.on("load", async () => {
     sendReport("note", note, bugCtx(), sel ? sel.building_id : null).then(ok => {
       if (ok) {
         document.getElementById("bug-note").value = "";
-        status.textContent = "\u2713 Sent. Thank you.";
+        status.textContent = "\u2713 Sent, thank you. Send another any time.";
       } else {
         status.textContent = "Not sent. Check your connection and try again.";
       }
@@ -6135,7 +6146,6 @@ map.on("load", async () => {
               <div class="sys-note" id="bldg-sys-note"></div>
             </div>
           </div>
-          <div class="sba-cap"><span id="bldg-density-note">${panelDensityPct}%</span> panel density &middot; set with the slider</div>
           <div class="rsp-assumption" id="bldg-unmodelled" style="display:none;"></div>
         </div>
         </div>
@@ -6614,11 +6624,11 @@ map.on("load", async () => {
     sl.max = S.orders.length; sl.value = S.k;
     sl.style.setProperty("--fill", S.orders.length ? (100 * S.k / S.orders.length) : 0);
     document.getElementById("bldg-sys-val").textContent =
-      `${S.k.toLocaleString()} of ${S.orders.length.toLocaleString()} panels`;
+      `${S.k.toLocaleString()} of ${S.orders.length.toLocaleString()} max estimated panels`;
     // no prose under the slider: only the way back to the default size once
     // it has been moved
     const auto = S.mode === "hand" || (S.mode === "map" && !sizingDefault)
-      ? ` <button type="button" class="auto-reset" id="bldg-sys-auto" title="Back to this roof's default size">&#8634; Back to auto</button>` : "";
+      ? ` <button type="button" class="auto-reset" id="bldg-sys-auto" title="Back to this roof's default size">&#8634; Back to default</button>` : "";
     const noteEl = document.getElementById("bldg-sys-note");
     noteEl.innerHTML = auto.trim();
     noteEl.hidden = !auto;
@@ -6893,7 +6903,6 @@ map.on("load", async () => {
         setPanelEcon(!!panelEcon);
       }
     }
-    if (el("bldg-density-note")) el("bldg-density-note").textContent = panelDensityPct + "%";
     renderBldgSys(buildingId, count);
     // Mirror into the mobile "Selected building" box: the same GEN figures
     // the desktop card shows, in every mode and for a multi-selection.

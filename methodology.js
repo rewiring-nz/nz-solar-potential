@@ -546,7 +546,10 @@
   function close() {
     if (!box) return;
     box.hidden = true;
-    if (location.hash.startsWith("#how")) {
+    // Clear the dialog's own hash, whichever tab it names: with "#reported"
+    // left in the address, following the same link again changes nothing and
+    // fires no hashchange, so the dialog would not reopen.
+    if (/^#(how|status|roadmap|reported)\b/.test(location.hash)) {
       try { history.replaceState(history.state, "", location.pathname + location.search); } catch (e) { /* sandboxed */ }
     }
   }

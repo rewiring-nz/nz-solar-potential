@@ -31,11 +31,11 @@ developer-preview link when sharing a build with someone else.
 
 The simple map is `rooftop-solar.html`; old `preview.html` links redirect to
 it, preserving their query string and fragment. Open **Advanced** in the
-map's bottom-left controls and select **Map Builder** to reach Build data, or
-open **Tools & docs** for the documentation. Build data requires its local
+map's bottom-left controls and then **Tools & docs**, and select **Build data (local server)** to
+reach Build data, or **Documentation** for the documentation. Build data requires its local
 backend; it cannot run builds from static hosting.
 
-The **Rooftop solar**, **Map Builder**, and **Build data** links carry the current map extent
+The **Rooftop solar** and **Build data** links carry the current map extent
 between pages, rather than resetting to the deployment's default town. Each
 page fits that extent to its available map size; different sidebar/viewport
 proportions can add visible space around it; switching back without moving the

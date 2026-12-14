@@ -83,7 +83,7 @@
 /* figures from the code, as label: value pairs */
 .mth-chips { list-style: none; padding: 0; margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .mth-chips li { display: flex; gap: 6px; align-items: baseline; padding: 5px 11px; border-radius: var(--r-pill);
-  background: var(--card-2); border: 1px solid var(--card-line); font-size: 12.5px; cursor: help; }
+  background: var(--card-2); border: 1px solid var(--card-line); font-size: 12.5px; }
 .mth-chips span { color: var(--ink-2); }
 
 .mth-pager { display: flex; justify-content: space-between; gap: 10px; margin-top: 16px; }
