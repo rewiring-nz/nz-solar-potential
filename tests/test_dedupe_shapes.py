@@ -42,7 +42,7 @@ class DedupeShapesTest(unittest.TestCase):
                 self.assertGreater(dd.stat().st_mtime, 1)
                 import geopandas as gpd
                 got = gpd.read_file(dd).set_index("building_id").geometry
-                self.assertAlmostEqual(got[1644407].area, 600.0, delta=0.01)
+                self.assertAlmostEqual(got[1644407].area, (30 - 0.123456789) * 20, delta=0.01)
             finally:
                 rb.REGIONS_DIR = old
 
