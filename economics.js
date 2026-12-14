@@ -49,6 +49,9 @@ const ECON_DEFAULTS = {
   // companies pay peak export rebates from April 2026). Peak export is
   // never below daytime export (bill_tool.js btTariffFromEcon).
   home_peak_c: 50, home_offpeak_c: 25, home_peak_sell_c: 23, home_offpeak_sell_c: 12, home_daily: 2.5,
+  // the EA network region the reader's own home prices were typed in; 0 is
+  // the site's region (homePricesFor)
+  home_prices_region: 0,
   // A BUSINESS PAYS ENERGY PRICES: its network and connection charges come
   // on a separate bill that solar does not change, so they are left out
   // (daily 0) and the energy rate is far below a home's: 22c peak, 12c
@@ -178,18 +181,26 @@ if (typeof REGIONAL_PRICES !== "undefined" && typeof window !== "undefined" && w
 // EACH AREA ITS OWN NETWORK REGION. A building's map area (its `sr`) names
 // its EA region through SITE.priceRegionByArea (else SITE.priceRegion):
 // Wanaka and Cromwell are on Aurora's Central Otago network, Kingston on The
-// Power Company's. Returns that region's home prices, or null when the
-// reader has set home prices of their own (then theirs apply everywhere).
+// Power Company's. Returns that region's home prices, or null where the
+// reader's own home prices apply.
+//
+// A READER'S OWN HOME PRICES STAY IN THEIR NETWORK REGION. Prices typed on a
+// card are that home's plan, so they price the region the card is in
+// (econ.home_prices_region; 0 is the site's region, where the Assumptions &
+// pricing sliders edit). Every other region keeps the EA's prices: a 55c
+// peak typed in Queenstown priced an Auckland home at 55c peak and $2.02 a
+// day against Waitemata's 40c and $3.03.
 function homePricesFor(area, opts) {
   const o = opts || {};
   const prices = o.prices || (typeof REGIONAL_PRICES !== "undefined" ? REGIONAL_PRICES : null);
   const site = o.site || (typeof window !== "undefined" ? window.SITE : null);
   const e = o.econ || (typeof econ !== "undefined" ? econ : null);
   if (!prices || !site) return null;
-  if (e && (e.home_peak_c !== ECON_DEFAULTS.home_peak_c || e.home_offpeak_c !== ECON_DEFAULTS.home_offpeak_c
-            || e.home_daily !== ECON_DEFAULTS.home_daily || e.home_buy_c !== ECON_DEFAULTS.home_buy_c)) return null;
   const byArea = site.priceRegionByArea || {};
   const code = area != null && byArea[area] != null ? byArea[area] : site.priceRegion;
+  const own = e && (e.home_peak_c !== ECON_DEFAULTS.home_peak_c || e.home_offpeak_c !== ECON_DEFAULTS.home_offpeak_c
+                    || e.home_daily !== ECON_DEFAULTS.home_daily || e.home_buy_c !== ECON_DEFAULTS.home_buy_c);
+  if (own && +code === +(e.home_prices_region || site.priceRegion)) return null;
   const r = code != null ? prices.regions[code] : null;
   return r ? { code: +code, name: r.name, peak_c: r.peak_c, offpeak_c: r.offpeak_c, daily: r.daily,
                flat_c: Math.round(r.variable_c), source: priceSourceText(r) } : null;

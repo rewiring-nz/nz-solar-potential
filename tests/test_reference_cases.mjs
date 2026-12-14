@@ -89,9 +89,18 @@ c("peak is twice off-peak, to the cent", RP.peak_ratio, Math.round(q.peak_c / q.
     c(`${area} is priced for EA region ${code}`, `${code}: ${RP.regions[code].peak_c}c`, p ? `${p.code}: ${p.peak_c}c` : "none",
       `${RP.regions[code].name}`);
   }
-  const own = Object.assign({}, E.ECON_DEFAULTS, { home_peak_c: 45 });
-  c("a reader's own home prices apply everywhere", null,
-    E.homePricesFor("wanaka_town", { prices: RP, site, econ: own }), "home_peak_c changed in Assumptions & pricing");
+  // a reader's own home prices price their own network region only
+  const shown = p => p ? `${p.code}: ${p.peak_c}c, $${p.daily}` : "own";
+  const ea = k => `${k}: ${RP.regions[k].peak_c}c, $${RP.regions[k].daily}`;
+  const own = Object.assign({}, E.ECON_DEFAULTS, { home_peak_c: 55 });
+  const mine = area => shown(E.homePricesFor(area, { prices: RP, site, econ: own }));
+  c("own prices typed in the site's region apply there", "own", mine("town_south_lake"), "home_peak_c 55, home_prices_region 0");
+  c("and a Hillcrest home keeps Waitemata's prices", ea(3), mine("auckland/auckland/hillcrest"), "the EA's region 3, not the reader's 55c");
+  c("and a Wanaka home keeps Central Otago's", ea(35), mine("wanaka_town"), "the EA's region 35");
+  const ownAkl = Object.assign({}, own, { home_prices_region: 3 });
+  const akl = area => shown(E.homePricesFor(area, { prices: RP, site, econ: ownAkl }));
+  c("own prices typed on a Hillcrest card apply in Waitemata", "own", akl("auckland/auckland/hillcrest"), "home_prices_region 3");
+  c("and Queenstown then keeps the EA's prices", ea(34), akl("town_south_lake"), "the EA's region 34");
   c("every served area with its own region names a region that exists", true,
     Object.values(site.priceRegionByArea).every(k => RP.regions[k]), "site-config.js against regional_prices.js");
 }
