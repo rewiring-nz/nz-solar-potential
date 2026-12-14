@@ -432,6 +432,11 @@ figure for the same thing. Code enforces this:
   gate flags whose list has been rendered and judged; missing published regions
   or an unavailable gate block production even with an override. The gate
   checks nested region summaries against the combined build's region list.
+  It also fails when panels of two different buildings overlap: `emit_region`
+  records `panel_overlap` in each summary (`src/panel_overlap.py`, pairs
+  sharing over 0.2 m2), and a region with any pair, or emitted without the
+  measure, fails. `tools/panel_overlap.py` counts pairs from a region's
+  layouts without emitting.
   Updated legacy publishers hold a create-only cloud lock
   (`tools/publication_guard.py`) from before gating through the Git switch;
   failed or interrupted runs retain it. Recovery requires checking all local
@@ -914,7 +919,17 @@ figure for the same thing. Code enforces this:
   (`=0` turns either off). `SOLAR_OUTLINE_FIT`: `src/outline_fit.py` slides an outline that is
   clearly offset from the roof the LiDAR sees onto it (writes
   `data/regions/<r>/outline_fit.json`; layout, derive, horizons and heat map
-  read it through `fitted_outlines`). `SOLAR_REPEAT_ROOFS`:
+  read it through `fitted_outlines`). `fitted_outlines` also keeps
+  neighbours apart (`keep_apart`, `SOLAR_OUTLINES_APART`, on): an outline
+  that replaces the surveyed one (photo reading, point-roof edge, slide)
+  gives up ground inside another building's surveyed outline, ground still
+  shared goes to the nearer surveyed outline, a hand-drawn outline is cut
+  only by another hand-drawn one, and a building keeping under half the
+  ground of its own it had is `outline_covered` (drawn as surveyed, no
+  layout, reason `covered`). It needs the building's neighbours, so
+  callers pass a region's whole outline file. Build keys do not follow a
+  neighbour's reading: a changed reading next door does not mark this
+  building stale. `SOLAR_REPEAT_ROOFS`:
   `src/repeat_roofs.py` finds sets of identical roofs by their LiDAR surfaces
   and gives every member the reading that explains the whole set best
   (`data/repeat_faces/<id>.json`, read before `data/selected_faces`; an agreed

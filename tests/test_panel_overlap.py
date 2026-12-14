@@ -109,6 +109,31 @@ class OutlinesKeptApart(unittest.TestCase):
         self.assertLess(out[2].intersection(drawn).area, 0.05)
         self.assertAlmostEqual(out[2].area, 70, delta=0.5)
 
+    def test_two_hand_drawn_outlines_that_overlap_are_divided(self):
+        surveyed = {1: box(0, 0, 10, 10), 2: box(10, 0, 20, 10)}
+        drawn = {1: box(0, 0, 10.5, 10), 2: box(9.5, 0, 20, 10)}
+        out, covered = keep_apart([1, 2], surveyed, dict(drawn), dict(drawn), fixed={1, 2})
+        self.assertLess(out[1].intersection(out[2]).area, 0.05)
+        self.assertEqual(covered, set())
+        self.assertAlmostEqual(out[1].area, 100, delta=0.5)
+        self.assertAlmostEqual(out[2].area, 100, delta=0.5)
+
+    def test_a_reading_smaller_than_its_outline_is_not_covered(self):
+        # the reading holds a third of the surveyed outline and loses none of it
+        surveyed = {1: box(0, 0, 12, 12), 2: box(12, 0, 24, 12)}
+        used = {1: box(0, 0, 13, 4), 2: surveyed[2]}
+        out, covered = keep_apart([1, 2], surveyed, dict(surveyed), used)
+        self.assertEqual(covered, set())
+        self.assertAlmostEqual(out[1].area, 48, delta=0.5)
+
+    def test_a_shed_slid_onto_the_house_is_covered_and_drawn_as_surveyed(self):
+        surveyed = {1: box(0, 0, 12, 12), 2: box(12.5, 4, 15.5, 8)}
+        claims = {1: surveyed[1], 2: box(9, 4, 12, 8)}               # the shed slid 3.5 m west
+        out, covered = keep_apart([1, 2], surveyed, claims, dict(claims))
+        self.assertEqual(covered, {2})
+        self.assertTrue(out[2].equals(surveyed[2]))
+        self.assertTrue(out[1].equals(surveyed[1]))
+
     def test_an_outline_lying_over_a_row_of_houses_is_covered(self):
         # a photo-detected outline (id from 900,000,000) over three surveyed houses
         surveyed = {1: box(0, 0, 10, 10), 2: box(12, 0, 22, 10), 3: box(24, 0, 34, 10),

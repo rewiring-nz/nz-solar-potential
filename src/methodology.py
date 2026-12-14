@@ -345,7 +345,9 @@ STEPS: list[dict] = [
         {"title": "Lining the data up",
          "text": "The photo and the laser scan were taken in different years, and roofs lean in the photo. "
                  "Each roof's lean is measured (up to {lean_search_m} m) and its drawing moved onto the photo. An "
-                 "outline that sits off the scanned roof is slid onto it, up to {outline_slide_m} m, keeping its shape.",
+                 "outline that sits off the scanned roof is slid onto it, up to {outline_slide_m} m, keeping its shape. "
+                 "No outline may cover ground surveyed as the building next door: two units under one roof each "
+                 "keep their own side of the party wall.",
          "facts": [("Largest lean looked for", "lean_search_m", " m"), ("Largest outline slide", "outline_slide_m", " m")],
          "code": ["src/register_imagery.py", "src/outline_fit.py", "src/photo_lean.py"],
          "stages": ["register_imagery", "outline_fit"],
@@ -356,8 +358,9 @@ STEPS: list[dict] = [
          "fails": {"words": ["outline", "align", "off the roof", "off the image", "floating", "off the building",
                              "way off"],
                    "labels": ["geometry"]},
-         "change": {"switches": ["SOLAR_OUTLINE_FIT", "SOLAR_PHOTO_LEAN"],
-                    "tests": ["tests/test_register_imagery.py", "tests/test_hand_outline.py"], "judge": "markup"}},
+         "change": {"switches": ["SOLAR_OUTLINE_FIT", "SOLAR_OUTLINES_APART", "SOLAR_PHOTO_LEAN"],
+                    "tests": ["tests/test_register_imagery.py", "tests/test_hand_outline.py",
+                              "tests/test_panel_overlap.py"], "judge": "markup"}},
      ]},
     {"title": "Read each roof", "icon": "🏠",
      "summary": "Find the roof's faces, their slope and direction, and anything on them.",

@@ -48,7 +48,7 @@ jobs:
                    region_ids regional_staging repeat_roofs seam_fixes seam_steps \
                    surveys terrain_ground reports_to_issues \
                    predeploy_check publish_prune reading_shift_frame roof_benchmark score_review trim_keeps_holes \
-                   ci_coverage order_by_orientation schedule_watchdog photo_currency detect_outgrown dedupe_shapes; do
+                   ci_coverage order_by_orientation schedule_watchdog photo_currency detect_outgrown dedupe_shapes panel_overlap; do
             echo "::group::$t"
             python tests/test_$t.py || failed=1
             echo "::endgroup::"

@@ -41,6 +41,7 @@ _REASON_TEXT = {
     "demolished": "Demolished or replaced since the survey",
     "timed_out": "Too complex to finish modelling",
     "failed": "Modelling failed on this building",
+    "covered": "Its roof could not be told apart from the building beside it",
 }
 
 

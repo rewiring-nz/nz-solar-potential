@@ -202,7 +202,7 @@ def keep_apart(ids, surveyed, claims, used, fixed=()):
               outline moved by the slide it is built with, or its hand-drawn
               outline}
     used      {id: the outline the build would use}
-    fixed     ids whose outline is hand-drawn: never cut, and a neighbour
+    fixed     ids whose outline is hand-drawn: a neighbour that is not
               gives up all of the ground it covers (markup wins)
 
     1. A building gives up the part of its outline that lies in a
@@ -211,11 +211,14 @@ def keep_apart(ids, surveyed, claims, used, fixed=()):
        a terrace slid and the next did not, or two surveyed outlines that
        overlap) goes, piece by piece, to the building whose surveyed outline
        is nearer the piece; equal, to the lower id, which puts a LINZ outline
-       before one detected on the photo (ids from 900,000,000).
+       before one detected on the photo (ids from 900,000,000). Two
+       hand-drawn outlines that overlap are divided the same way.
     A cut outline keeps its largest part. A building that keeps less than
-    COVERED_SHARE of its own claim is covered: its roof is its neighbours',
-    it keeps its claim as its outline so it still draws, and it gets no
-    layout (build_layout_geojson, reason `covered`)."""
+    COVERED_SHARE of the ground of its own it had (or nothing) is covered:
+    its roof is its neighbours'. It is drawn as surveyed and gets no layout
+    (build_layout_geojson, reason `covered`). In v100's inputs these were
+    3 outlines detected on the photo over rows of surveyed houses and about
+    30 sheds of 10-30 m2 whose slide had put them on the house next door."""
     from shapely.geometry import Polygon
     from shapely.ops import unary_union
     from shapely.strtree import STRtree
@@ -253,30 +256,37 @@ def keep_apart(ids, surveyed, claims, used, fixed=()):
         shared = out[bi].intersection(out[bj])
         if shared.area <= APART_MIN_M2:
             continue
-        for part in getattr(shared, "geoms", [shared]):
+        if (bi in fixed) != (bj in fixed):
+            lose.setdefault(bj if bi in fixed else bi, []).append(shared)
+            continue
+        # inside one surveyed outline only: that building's. The rest (in
+        # both or in neither), piece by piece, to the nearer.
+        only_i = surveyed[bi].difference(surveyed[bj])
+        only_j = surveyed[bj].difference(surveyed[bi])
+        lose.setdefault(bj, []).append(shared.intersection(only_i))
+        lose.setdefault(bi, []).append(shared.intersection(only_j))
+        rest = shared.difference(only_i).difference(only_j)
+        for part in getattr(rest, "geoms", [rest]):
             if part.geom_type != "Polygon" or part.area <= 0:
                 continue
-            if (bi in fixed) != (bj in fixed):
-                loser = bj if bi in fixed else bi
-            elif bi in fixed:
-                continue                     # two hand-drawn outlines: both stand
-            else:
-                pt = part.representative_point()
-                di, dj = surveyed[bi].distance(pt), surveyed[bj].distance(pt)
-                loser = bj if di <= dj else bi   # bi is the lower id
-            lose.setdefault(loser, []).append(part)
+            pt = part.representative_point()
+            di, dj = surveyed[bi].distance(pt), surveyed[bj].distance(pt)
+            lose.setdefault(bj if di <= dj else bi, []).append(part)   # bi is the lower id
     for b, parts in lose.items():
-        out[b] = out[b].difference(unary_union(parts))
-        cut.add(b)
+        gone = unary_union([p for p in parts if not p.is_empty])
+        if gone.area > 0:
+            out[b] = out[b].difference(gone)
+            cut.add(b)
 
     covered = set()
     for b in cut:
         g = out[b].buffer(-APART_SLIVER_M, join_style=2).buffer(APART_SLIVER_M, join_style=2)
         parts = [p for p in getattr(g, "geoms", [g]) if p.geom_type == "Polygon" and p.area > 1]
         out[b] = max(parts, key=lambda p: p.area) if parts else Polygon()
-        if out[b].intersection(claims[b]).area < COVERED_SHARE * claims[b].area:
+        own = used[b].intersection(claims[b]).area
+        if out[b].is_empty or out[b].intersection(claims[b]).area < COVERED_SHARE * own:
             covered.add(b)
-            out[b] = claims[b]
+            out[b] = claims[b] if b in fixed else surveyed[b]
     return out, covered
 
 

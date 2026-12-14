@@ -293,7 +293,7 @@ NO_ESTIMATE_REASONS = {
     "demolished":    "Recorded as demolished or replaced since the survey",
     "timed_out":     "Too complex to finish modelling",
     "failed":        "Modelling failed on this building",
-    "covered":       "This outline lies over the buildings beside it, which carry the roof",
+    "covered":       "Its roof could not be told apart from the building beside it",
 }
 
 
