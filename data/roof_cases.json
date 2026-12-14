@@ -1611,6 +1611,17 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 1644407,
+   "region": null,
+   "first_flagged": "2026-12-14",
+   "defect": "Cromwell has a lot of problems with panels in strange places where new development has hap",
+   "quotes": [
+    "Cromwell has a lot of problems with panels in strange places where new development has happened"
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }
