@@ -44,18 +44,18 @@ layer) stayed painted on the 3D ground after it changed, wherever the map was
 zoomed past the buildings tiles' own zoom. MapLibre 5.24.0 matches reloaded
 source tiles to terrain textures by overscaled zoom and misses these;
 `MapLayers.keepDrapedFresh` (`map_layers.js`) matches by tile position.
-(2) Fixed in code, NOT YET IN THE PUBLISHED DATA: the ground was pressed flat
-under each surveyed outline only, while the solid stands where the map draws
-the building (slid outline, moved by the photo lean). At 3 Poole Lane (lean
-1.2 m east, bank and trees against the east wall) 14% of v99 ground-tile cells
-inside the drawn outline stand over 0.7 m above the pad, up to 8.0 m, through
-the solid. `tools/build_terrain_tiles.py` (`drawn_outlines`) now presses under
-the drawn outline as well. On this Mac's 14 Nov copy of `pilot`: drawn
-buildings with a ground cell over 2 m above their pad 98 -> 25 of 1,064 (the
-25 not yet looked at). To do: rebuild the ground tiles on the VM for every
-served region (`tools/build_terrain_tiles.py --ground --out <dir> <served
-regions>`, as for v87) once its current build has finished, publish, then
-render 3 Poole Lane and the 25.
+(2) Live in v100: the ground was pressed flat under each surveyed outline
+only, while the solid stands where the map draws the building (slid outline,
+moved by the photo lean). At 3 Poole Lane (lean 1.2 m east, bank and trees
+against the east wall) 14% of v99 ground-tile cells inside the drawn outline
+stood over 0.7 m above the pad, up to 8.0 m, through the solid.
+`tools/build_terrain_tiles.py` (`drawn_outlines`) now presses under the drawn
+outline as well; in v100 the highest cell inside that outline is 1.0 m above
+the pad. v100 is v99 copied as it was with `terrain_ground` rebuilt on the VM
+for the 39 served regions (48,348 of 48,356 outlines have a drawn position)
+and laid over v99's set. On this Mac's 14 Nov copy of `pilot`: drawn buildings
+with a ground cell over 2 m above their pad 98 -> 25 of 1,064. To do: render
+the 25.
 
 Staging inventory now compares recorded geometry/yield fingerprints and PV
 assumptions with this checkout, shows known differences on the map and leaves
