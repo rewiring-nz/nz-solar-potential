@@ -632,6 +632,8 @@
     background: rgba(255,176,0,.10); border: 1px solid rgba(255,176,0,.28); border-radius: 12px; color: #f2f2f7;
     font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
   .sba-resilience:hover, .sba-resilience:focus-visible { background: rgba(255,176,0,.16); outline: none; }
+  .sba-resilience:disabled { opacity: .55; cursor: default; background: none; border-style: dashed; }
+  .sba-resilience:disabled > span:last-child { visibility: hidden; }
   .sba-resilience > span:nth-child(2) { flex: 1; }
   .sba-resilience small { display: block; font-weight: 400; font-size: 10.5px; color: rgba(235,235,245,.6); margin-top: 1px;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -7516,6 +7518,16 @@ map.on("load", async () => {
         const p = selectedBuildingProps || {};
         const c = map.getCenter();
         const key = buildingId + "|" + GEN.curve.gen.map(r => r.reduce((a, b) => a + b, 0).toFixed(2)).join(",");
+        // NO SUNLIGHT RECORD NEAR THIS ROOF: the Resilience button says so and
+        // is switched off, so nobody opens the analysis to find it empty
+        const rsBtn = document.querySelector(".sba-resilience");
+        if (rsBtn) LowSolar.getCell(p._sy != null ? p._sy : c.lat, p._sx != null ? p._sx : c.lng).then(cell => {
+          if (!rsBtn.isConnected) return;
+          rsBtn.disabled = !cell;
+          rsBtn.querySelector("small").textContent = cell
+            ? "How many days in a row this building may go without solar, going back decades."
+            : "Not available here yet: there is no long-term daily sunlight record for this roof.";
+        });
         const ls = document.getElementById("low-solar");
         if (ls && ls.dataset.key !== key) {
           ls.dataset.key = key;
