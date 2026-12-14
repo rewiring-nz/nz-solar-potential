@@ -58,6 +58,9 @@
     const bid = buildingAt(point);
     const out = [];
     if (PE && bid != null) {
+      const editing = PE.isActive() && PE.buildingId() === bid;
+      if (!editing) out.push({ label: "Edit this roof’s panels", run: () => PE.editAt(bid, point) });
+      else if (PE.canUndo()) out.push({ label: "Reset this roof’s panels", hint: "the map’s layout", run: () => PE.resetAt(bid, point) });
       out.push({ label: "Remove panels from this face", run: () => PE.removeFaceAt(bid, point) });
       out.push({ label: "Remove panels in an area…", hint: "drag a box", run: () => PE.clearArea(bid, point) });
       const open = PE.isActive() && PE.buildingId() === bid;
