@@ -761,7 +761,7 @@ function btReturns(cost, save, exportD, opts) {
     chg("Off-peak export price changes, a year", "offSell"),
     btIn("Share of the power not bought that is at peak hours", sp.retailPeak, "share", { dp: 0, source: "The first year's hours, each at its price." }),
     btIn("Share of the export income earned at peak hours", sp.exportPeak, "share", { dp: 0, source: "The first year's hours, each at its price." }),
-    btIn("Panels lose output", E.degradation_pct / 100, "share", { dp: 1, source: "A typical panel warranty.", edit: pctEd("degradation_pct") }),
+    btIn("Solar panel degradation, yearly", E.degradation_pct / 100, "share", { dp: 1, source: "A typical panel warranty.", edit: pctEd("degradation_pct") }),
   ]).concat(real ? [btIn("General inflation (to today's dollars)", E.cpi_pct / 100, "share",
     { dp: 1, source: "Advanced pricing. The Reserve Bank targets 1–3%." })] : []);
   const note = `Each year: power you no longer buy (${words[0]}) plus export income ` +
@@ -897,7 +897,7 @@ function btEvaluate(ctx, prof, calib, tariff, sys) {
   let fade = null;
   if (prof.battery > 0) {
     const BDf = typeof BATTERY_DEFAULTS !== "undefined" ? BATTERY_DEFAULTS : {};
-    const fadeN = btIn("Battery loses capacity, a year", (BDf.fade_pct != null ? BDf.fade_pct : 2) / 100, "share",
+    const fadeN = btIn("Battery capacity degradation, yearly", (BDf.fade_pct != null ? BDf.fade_pct : 2) / 100, "share",
       { dp: 1, source: "A typical lithium home battery warranty keeps 70% or more after 10 years." });
     const age = y => (y >= bYear ? y - bYear : y);
     const cap = y => Math.pow(1 - fadeN.value, age(y));
@@ -1269,6 +1269,7 @@ function btYearSvg(year, view, W, H, withBatt) {
   const zero = pts.map(() => 0), use = pts.map(p => p.use), sol = pts.map(p => p.solar);
   svg += `<path d="${area(zero, use)}" fill="#8fb3ff" fill-opacity=".45"/>` +
          `<path d="${area(zero, sol)}" fill="${BT_SOLAR_COLOUR}" fill-opacity=".28"/>` +
+         `<path d="${area(zero, pts.map(p => p.direct))}" fill="${BT_DIRECT_COLOUR}" fill-opacity=".9"/>` +
          `<polyline points="${line(sol)}" fill="none" stroke="${BT_SOLAR_COLOUR}" stroke-width="1.6"/>`;
   if (withBatt && pts.some(p => p.toB > 1e-9 || p.fromB > 1e-9)) {
     const dir = pts.map(p => p.direct);
@@ -1354,6 +1355,8 @@ const BT_CSS = `
 .sx-field:focus-within { box-shadow: 0 0 0 2px var(--sx-tint); }
 .sx-field input:focus { outline: none; }
 .sx-field.est input { color: var(--sx-ink-2); font-weight: 500; }
+.sx-sysreset { margin-left: auto; font-size: 18px; line-height: 1; color: var(--sx-ink-2); }
+.sx-sysreset + .sx-field { margin-left: 4px; }
 .sx-info { background: none; border: 0; color: var(--sx-ink-3); font-size: 13px; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
 .sx-info:hover, .sx-info:focus-visible { color: var(--sx-tint); outline: none; }
 .sx-bills .sx-row { display: grid; grid-template-columns: 1fr 108px 108px; }
@@ -1683,7 +1686,19 @@ function btMoney(v, step) {
 // share one scale so they compare at a glance. Peak hours are shaded.
 const BT_SOLAR_COLOUR = "#ffd60a";
 const BT_TIP_IDLE = "Point at the chart to see each hour.";
+// THE HOVER MARKER IS A BAND, the width of the hour (or day) it reads out: a
+// figure on these charts is the energy over that whole period, and a thin line
+// read as one instant. Under 1.5 units wide (a month of hours) it stays a line.
+function btHoverBand(line, slotW) {
+  const wide = slotW >= 1.5;
+  line.style.strokeWidth = wide ? slotW.toFixed(2) : "";
+  line.style.opacity = wide ? ".4" : "";
+}
 const BT_BATT_COLOUR = "#0d9488";
+// Where solar and use overlap (solar used as it is made) is drawn opaque in
+// its own green. Left as translucent yellow over blue it mixed to a grey-green
+// close to the peak-price shading.
+const BT_DIRECT_COLOUR = "#7ac943";
 function btSeasonChart(s, sd, ymax, withBatt, size, ymin) {
   // size {W, H} in viewBox units: the lightbox draws a wider, taller box
   // so the chart fills the screen while its labels stay their normal size.
@@ -1722,6 +1737,7 @@ function btSeasonChart(s, sd, ymax, withBatt, size, ymin) {
   }
   const sol = rows.map(r => r.solar);
   svg += `<path d="${pathFor(new Array(24).fill(0), sol)}" fill="${BT_SOLAR_COLOUR}" fill-opacity=".28"/>` +
+         `<path d="${pathFor(new Array(24).fill(0), rows.map(r => Math.min(r.use, r.solar)))}" fill="${BT_DIRECT_COLOUR}" fill-opacity=".9"/>` +
          `<polyline points="${sol.map((v, h) => `${x(h).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}" fill="none" stroke="${BT_SOLAR_COLOUR}" stroke-width="1.8"/>`;
   // THE BATTERY'S FLOWS. Charging: the part of the spare yellow above the
   // use that goes into the battery (light teal, between the use and the
@@ -1940,6 +1956,10 @@ function renderBillTool(box, ctx) {
         pc(`${pfx}_peak_sell_c`, "Peak export", tariff.peakSell, "", "c", 0.5, "peakSell") +
         `</div>`;
     };
+    // BACK TO THE DEFAULT PRICE: shown beside a system price only while the
+    // visitor's own figure is in force, so there is a way back to the typical one
+    const sysReset = (k, what) => state.sys[k] > 0
+      ? `<button type="button" class="sx-info sx-sysreset" data-sysreset="${k}" title="Back to the default ${what} price" aria-label="Back to the default ${what} price">↺</button>` : "";
     const row = (label, right, opts) => {
       const o = opts || {};
       return `<div class="sx-row${o.go ? " go" : ""}${o.cls ? " " + o.cls : ""}"${o.go ? ` data-wk="${o.go}" tabindex="0" role="button"` : ""}>` +
@@ -1999,14 +2019,15 @@ function renderBillTool(box, ctx) {
           fig(`s-imp-${s}`, "From the grid", withBatt ? S[s].impB : S[s].imp) + fig(`s-exp-${s}`, "Exported", withBatt ? S[s].expB : S[s].exp) +
           (withBatt ? fig(`s-tob-${s}`, "Into battery", S[s].toB) + fig(`s-fromb-${s}`, "From battery", S[s].fromB) : "") +
         `</div>` +
-        `<div class="sx-sbill"><span>A month</span>` +
-          `<span data-wk="s-now-${s}" tabindex="0" role="button">${btMoney(nowM.value)}</span><span class="sx-arrow">→</span>` +
-          `<span class="after" data-wk="s-after-${s}" tabindex="0" role="button">${aft.value < -0.5 ? btMoney(-aft.value) + " <small>credit</small>" : btMoney(aft.value)}</span>` +
-          `<span class="sx-hours" data-wk="s-hours-${s}" tabindex="0" role="button">the hours ›</span>` +
+        `<div class="sx-sbill"><span>Monthly bill</span>` +
+          `<span data-wk="s-now-${s}" tabindex="0" role="button" title="A month's power bill in ${s} today. Click for the workings.">${btMoney(nowM.value)} <small>today</small></span><span class="sx-arrow">→</span>` +
+          `<span class="after" data-wk="s-after-${s}" tabindex="0" role="button" title="A month's power bill in ${s} after the install. Click for the workings.">${aft.value < -0.5 ? btMoney(-aft.value) + " <small>credit after install</small>" : btMoney(aft.value) + " <small>after install</small>"}</span>` +
+          `<span class="sx-hours" data-wk="s-hours-${s}" tabindex="0" role="button" title="The table of figures behind this chart, hour by hour">See each hour ›</span>` +
         `</div></div>`;
     };
     const keyHtml = `<div class="sx-key">` + usedParts.map(k => `<span><i style="background:${BT_PART_STYLE[k].colour}"></i>${BT_PART_STYLE[k].label}</span>`).join("") +
       `<span><i style="background:${BT_SOLAR_COLOUR}"></i>Solar</span>` +
+      `<span><i style="background:${BT_DIRECT_COLOUR}"></i>Solar used as it is made</span>` +
       (withBatt ? `<span><i style="background:${BT_BATT_COLOUR}"></i>Battery: charging (light), in use (solid)</span>` : "") +
       `<span><i class="nl"></i>Net from the grid (below zero: exporting)</span>` +
       `<span><i class="pk"></i>Peak price</span><span class="u">kWh each hour</span></div>`;
@@ -2022,10 +2043,10 @@ function renderBillTool(box, ctx) {
       `<details class="sx-dis sx-costdrop" id="bt-costs"><summary><span class="t">Costs about</span>` +
         `<span class="sum"><b>${money(withBatt ? N.allCost : N.solarCost)}</b> <small>${N.kwp.value.toFixed(1)} kW${withBatt ? ` + ${+prof.battery} kWh` : ""}</small></span></summary>` +
         `<div class="sx-group">` +
-          row("Solar price", field("solarrate", Math.round(N.solarRate.value), `min="0" step="50" data-sys="solarPerKw"`, "$", "/kW", !(state.sys.solarPerKw > 0)),
+          row("Solar price", sysReset("solarPerKw", "solar") + field("solarrate", Math.round(N.solarRate.value), `min="0" step="50" data-sys="solarPerKw"`, "$", "/kW", !(state.sys.solarPerKw > 0)),
             { small: state.sys.solarPerKw > 0 ? "yours" : "typical for this size" }) +
           row("Solar", val(money(N.solarCost)), { go: "solarcost", small: N.kwp.value.toFixed(1) + " kW" }) +
-          row("Battery price", field("battrate", Math.round(N.battRate.value), `min="0" step="50" data-sys="battPerKwh"`, "$", "/kWh", !(state.sys.battPerKwh > 0)),
+          row("Battery price", sysReset("battPerKwh", "battery") + field("battrate", Math.round(N.battRate.value), `min="0" step="50" data-sys="battPerKwh"`, "$", "/kWh", !(state.sys.battPerKwh > 0)),
             { small: state.sys.battPerKwh > 0 ? "yours" : "typical" }) +
           (withBatt ? row("Battery", val(money(N.battCost)), { go: "battcost", small: `${+prof.battery} kWh` }) : "") +
           row("Total", val(money(withBatt ? N.allCost : N.solarCost)), { go: "allcost", cls: "total" }) +
@@ -2104,7 +2125,7 @@ function renderBillTool(box, ctx) {
         `<div class="sx-group">` +
           row("General inflation", field("cpi", E.cpi_pct, `step="0.5" data-econ="cpi_pct"`, "", "%/yr")) +
           row("Panel life", field("life", E.life_years, `min="5" max="40" step="1" data-econ="life_years"`, "", "years")) +
-          row("Panels lose output", field("deg", E.degradation_pct, `step="0.1" data-econ="degradation_pct"`, "", "%/yr")) +
+          row("Solar panel degradation, yearly", field("deg", E.degradation_pct, `step="0.1" data-econ="degradation_pct"`, "", "%/yr")) +
           row("Show money in", seg("real", [["1", "Today's $"], ["0", "Nominal"]], E.real_prices ? "1" : "0", "Money in")) +
         `</div>` +
         `<details class="sx-why sx-foot"><summary>Today's dollars or nominal?</summary>Today's dollars take inflation out, so a dollar in year 20 buys what a dollar buys now. Nominal shows each year's actual dollars.</details>` +
@@ -2302,6 +2323,10 @@ function renderBillTool(box, ctx) {
     }));
     // the workings sheet changes the system prices through the same state
     window.__billToolSys = (k, v) => { state.sys[k] = v > 0 ? v : null; save(); redraw(); };
+    qa("[data-sysreset]").forEach(b => b.addEventListener("click", () => {
+      state.sys[b.dataset.sysreset] = null;
+      save(); redraw();
+    }));
     qa("input[data-sys]").forEach(inp => inp.addEventListener("change", () => {
       const v = parseFloat(inp.value);
       state.sys[inp.dataset.sys] = v > 0 ? v : null;
@@ -2366,6 +2391,7 @@ function renderBillTool(box, ctx) {
         const row = rows[h];
         const cx = 26 + (h + 0.5) * (VW - 30) / 24;
         cur.setAttribute("x1", cx); cur.setAttribute("x2", cx); cur.style.display = "";
+        btHoverBand(cur, (VW - 30) / 24);
         const k = v => Wk.fmt(v, "kWh", 2);
         // every part the season uses, so the readout keeps one height as the
         // pointer moves from hour to hour
@@ -2403,6 +2429,7 @@ function renderBillTool(box, ctx) {
           `<button type="button" data-cs="1" aria-label="Next season">&rsaquo;</button></div>` +
           `<div class="sx-chartbox">${btSeasonChart(s, SD[s], ymax, withBatt, { W: 420, H: 150 }, ymin)}<div class="sx-tip idle">${BT_TIP_IDLE}</div></div>` +
           `<div class="sx-key sx-cs-key"><span><i style="background:${BT_SOLAR_COLOUR}"></i>Solar</span>` +
+          `<span><i style="background:${BT_DIRECT_COLOUR}"></i>Solar used as it is made</span>` +
           usedParts.map(k => `<span><i style="background:${BT_PART_STYLE[k].colour}"></i>${BT_PART_STYLE[k].label}</span>`).join("") +
           `<span><i class="nl"></i>Net from the grid</span><span><i class="pk"></i>Peak price</span><span class="u">kWh each hour</span></div></div>`;
         seasonBox.querySelectorAll("[data-cs]").forEach(b => b.addEventListener("click", e => {
@@ -2535,8 +2562,10 @@ function renderBillTool(box, ctx) {
               `<span class="sx-ynav"><button type="button" class="sx-btn" data-ymove="-1" aria-label="Earlier">‹</button><b class="sx-ylab"></b>` +
               `<button type="button" class="sx-btn" data-ymove="1" aria-label="Later">›</button></span></div>` +
             `<div class="sx-key"><span><i style="background:#8fb3ff"></i>Use</span><span><i style="background:${BT_SOLAR_COLOUR}"></i>Solar</span>` +
+              `<span><i style="background:${BT_DIRECT_COLOUR}"></i>Solar used as it is made</span>` +
               (withBatt ? `<span><i style="background:${BT_BATT_COLOUR}"></i>Battery: charging (light), in use (solid)</span>` : "") +
-              `<span><i class="nl"></i>Net from the grid (below zero: exporting)</span><span class="u sx-yunit"></span></div>` +
+              `<span><i class="nl"></i>Net from the grid (below zero: exporting)</span>` +
+              `<span class="sx-ypk" hidden><i class="pk"></i>Peak price</span><span class="u sx-yunit"></span></div>` +
             `<div class="sx-chartbox sx-ybox"><div class="sx-yplot"></div><div class="sx-tip idle">${BT_TIP_IDLE}</div></div>` +
             `<div class="sx-foot sx-ysum"></div>` +
             `<div class="sx-foot sx-yhow"></div>` +
@@ -2617,6 +2646,8 @@ function renderBillTool(box, ctx) {
             lb.querySelector(".sx-ylab").textContent = z === "year" ? "The year" : z === "month" ? ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"][btMonthOf(cur.a)]
               : z === "week" ? `${dayName(cur.a)} – ${dayName(cur.b - 1)}` : dayName(cur.a);
             lb.querySelector(".sx-yunit").textContent = cur.daily ? "kWh each day" : "kWh each hour";
+            // the key names the peak shading only in the views that draw it (Week and Day)
+            lb.querySelector(".sx-ypk").hidden = !plot.querySelector("rect.pk");
             lb.querySelectorAll("[data-ymove]").forEach(bt => { bt.disabled = z === "year" || (+bt.dataset.ymove < 0 ? cur.a <= 0 : cur.b >= 365); });
             lb.querySelectorAll('.sx-seg[data-key="yzoom"] button').forEach(x => { x.classList.toggle("on", x.dataset.v === z); x.setAttribute("aria-pressed", String(x.dataset.v === z)); });
             const svg = plot.querySelector("svg"), line = svg.querySelector(".cur");
@@ -2628,6 +2659,7 @@ function renderBillTool(box, ctx) {
               const i = at(ev), p = cur.pts[i];
               const xu = cur.L + (i + 0.5) * (cur.W - cur.L - cur.R) / cur.pts.length;
               line.setAttribute("x1", xu); line.setAttribute("x2", xu); line.style.display = "";
+              btHoverBand(line, (cur.W - cur.L - cur.R) / cur.pts.length);
               const when = cur.daily ? dayName(p.doy) : `${dayName(p.doy)}, ${String(p.h).padStart(2, "0")}:00`;
               const net = p.imp - p.exp;
               tip.innerHTML = `<b>${when}</b> (${btMonthOf(p.doy) >= 0 ? BT_MONTH_SEASON[btMonthOf(p.doy)] : ""})` +

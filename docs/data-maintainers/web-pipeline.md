@@ -57,8 +57,8 @@ environment and LINZ API key. The Developer and Published targets also need
 
 The wrapper uses the project's `.venv`; `.venv/bin/python tools/pipeline_web.py`
 accepts the same options. The local server prints links to both pages and opens
-the rooftop map by default. Follow its **Map Builder** link in the same tab to
-open Build data with the server's token. Opening either printed link saves the
+the rooftop map by default. Follow **Advanced > Tools & docs > Build data
+(local server)** in the same tab to open Build data with the server's token. Opening either printed link saves the
 token in browser local storage and removes it from the address bar. Other tabs
 in the same browser profile and exact origin (host and port) can then open
 Build data without the link. A different profile, private session, host or
