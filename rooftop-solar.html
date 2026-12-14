@@ -401,7 +401,8 @@
     font: 700 17px/1 system-ui, sans-serif; cursor: pointer; padding: 0; }
   .roof-saving .rs-bk button:hover:not(:disabled), .roof-saving .rs-bk button:focus-visible { background: rgba(255,255,255,.3); outline: none; }
   .roof-saving .rs-bk button:disabled { opacity: .35; cursor: default; }
-  .roof-saving .rs-bk label { display: inline-flex; align-items: baseline; gap: 3px; padding: 0 6px; cursor: text; }
+  /* the label takes the spare width, so + sits at the box's right edge whatever the box is stretched to */
+  .roof-saving .rs-bk label { display: inline-flex; flex: 1; justify-content: center; align-items: baseline; gap: 3px; padding: 0 6px; cursor: text; }
   .roof-saving .rs-bk input { width: 4ch; background: transparent; border: 0; color: #fff; font: inherit; font-weight: 700; text-align: right; padding: 0; }
   .roof-saving .rs-bk input:focus { outline: 1px solid rgba(255,255,255,.6); border-radius: 3px; }
   .roof-saving .rs-bk i { font-style: normal; opacity: .85; }
@@ -743,6 +744,22 @@
     .addr-search, #corner-actions { transition: left .3s cubic-bezier(.2,.8,.2,1); }
     body.panel-open .addr-search, body.panel-open #corner-actions { left: calc(var(--panel-w, 0px) / var(--ui-zoom) + 24px); }
   }
+  /* the night sky shown before dark mode (the theme button) */
+  #night-sky { position: fixed; inset: 0; z-index: 9000; background: #000; opacity: 0; transition: opacity .45s ease;
+    display: flex; align-items: center; justify-content: center; text-align: center; }
+  #night-sky.on { opacity: 1; }
+  #night-sky .ns-stars { position: absolute; inset: 0; overflow: hidden; }
+  #night-sky .ns-stars i { position: absolute; border-radius: 50%; background: #fff; animation: ns-twinkle 3s ease-in-out infinite; }
+  @keyframes ns-twinkle { 0%, 100% { opacity: .15; transform: scale(.7); } 50% { opacity: 1; transform: scale(1.2); } }
+  #night-sky .ns-box { position: relative; padding: 24px; }
+  #night-sky p { margin: 0 0 26px; color: #fff; font-size: clamp(24px, 4.4vw, 44px); font-weight: 700; letter-spacing: -.3px; }
+  #night-sky .ns-box div { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; }
+  #night-sky button { appearance: none; font: inherit; font-size: 16px; font-weight: 700; min-height: 46px; padding: 0 22px;
+    border-radius: 99px; cursor: pointer; border: 1px solid rgba(255,255,255,.55); background: transparent; color: #fff; }
+  #night-sky button[data-ns="light"] { background: var(--brand-grad); color: var(--on-brand); border-color: transparent; }
+  #night-sky button:hover { filter: brightness(1.15); }
+  #night-sky button:focus-visible { outline: 3px solid #fff; outline-offset: 3px; }
+  @media (prefers-reduced-motion: reduce) { #night-sky { transition: none; } #night-sky .ns-stars i { animation: none; opacity: .7; } }
   @keyframes card-in { from { transform: translateX(calc(-100% - 30px)); opacity: 0; } }
   @keyframes card-out { to { transform: translateX(calc(-100% - 30px)); opacity: 0; } }
   @media (prefers-reduced-motion: reduce) {
@@ -1343,7 +1360,6 @@
       <button class="corner-btn" id="toggle-sun" title="Show shadows for any date and time"><span class="dot"></span>Sun simulation</button>
       <button class="corner-btn" id="export-video" title="Record a video of panels being added across the area in view">&#127909; Export video</button>
       <button class="corner-btn" id="open-settings">&#9881;&#65039; Assumptions &amp; pricing</button>
-      <button class="corner-btn" id="theme-toggle" title="Switch between light and dark"></button>
       <div id="ui-size-row" role="group" aria-label="UI size">
         <button class="corner-btn" data-ui-size="small" title="Smaller buttons and text">Small UI</button>
         <button class="corner-btn" data-ui-size="medium" title="The standard size">Medium UI</button>
@@ -1355,6 +1371,7 @@
     </div>
   </details>
   <button class="corner-btn" id="open-methodology" title="Where the data comes from and how each step works">&#128506;&#65039; How this map is made</button>
+  <button class="corner-btn" id="theme-toggle" title="Switch between light and dark"></button>
 </div>
 <div class="dashboard-stack">
   <div class="dashboard dashboard-inview" id="dashboard-inview">
@@ -2012,10 +2029,48 @@ map.addControl(new ThreeDControl());
   if (!b) return;
   const label = () => { b.textContent = document.documentElement.classList.contains("light") ? "\u25D0 Dark mode" : "\u25D1 Light mode"; };
   label();
-  b.addEventListener("click", () => {
-    const light = document.documentElement.classList.toggle("light");
+  const setTheme = light => {
+    document.documentElement.classList.toggle("light", light);
     try { localStorage.setItem("rsp-theme", light ? "light" : "dark"); } catch (e) {}
     label();
+  };
+  // GOING DARK asks first: the screen fades to a night sky that says the sun
+  // doesn't shine at night, with a way back to the light and a way on into
+  // dark mode. Going back to light switches at once.
+  function nightSky() {
+    const o = document.createElement("div");
+    o.id = "night-sky";
+    o.setAttribute("role", "dialog");
+    o.setAttribute("aria-modal", "true");
+    o.setAttribute("aria-label", "The sun doesn't shine at night");
+    let stars = "";
+    for (let i = 0; i < 110; i++) {
+      const s = (Math.random() * 2 + 1).toFixed(1);
+      stars += `<i style="left:${(Math.random() * 100).toFixed(2)}%;top:${(Math.random() * 100).toFixed(2)}%;width:${s}px;height:${s}px;` +
+        `animation-delay:${(-Math.random() * 4).toFixed(2)}s;animation-duration:${(2 + Math.random() * 3).toFixed(2)}s"></i>`;
+    }
+    o.innerHTML = `<div class="ns-stars" aria-hidden="true">${stars}</div>` +
+      `<div class="ns-box"><p>The sun doesn&rsquo;t shine at night</p>` +
+      `<div><button type="button" data-ns="light">&#9728;&#65039; Back to the light</button>` +
+      `<button type="button" data-ns="dark">&#127769; Hello darkness</button></div></div>`;
+    document.body.appendChild(o);
+    requestAnimationFrame(() => o.classList.add("on"));
+    const done = dark => {
+      document.removeEventListener("keydown", onKey);
+      if (dark) setTheme(false);
+      o.classList.remove("on");
+      setTimeout(() => o.remove(), 450);
+      b.focus();
+    };
+    const onKey = e => { if (e.key === "Escape") done(false); };
+    document.addEventListener("keydown", onKey);
+    o.querySelector('[data-ns="light"]').addEventListener("click", () => done(false));
+    o.querySelector('[data-ns="dark"]').addEventListener("click", () => done(true));
+    o.querySelector('[data-ns="light"]').focus();
+  }
+  b.addEventListener("click", () => {
+    if (document.documentElement.classList.contains("light")) nightSky();
+    else setTheme(true);
   });
 })();
 // UI size (Advanced > UI size; the sizes and what they scale are in the CSS)
