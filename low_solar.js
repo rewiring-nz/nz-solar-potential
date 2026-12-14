@@ -390,8 +390,8 @@ const LowSolar = (() => {
     let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${o.label || ""}">`;
     const step = max <= 6 ? 1 : max <= 15 ? 3 : max <= 40 ? 10 : max <= 100 ? 25 : 50;
     for (let v = 0; v <= max; v += step) {
-      svg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="rgba(255,255,255,.08)"/>` +
-             `<text x="${pad.l - 6}" y="${y(v) + 3.5}" text-anchor="end" font-size="10" fill="rgba(235,235,245,.5)">${v}${o.unit || ""}</text>`;
+      svg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" class="rs-gl"/>` +
+             `<text x="${pad.l - 6}" y="${y(v) + 3.5}" text-anchor="end" font-size="10" class="rs-ax">${v}${o.unit || ""}</text>`;
     }
     values.forEach((v, i) => {
       const hi = o.highlight && o.highlight(i);
@@ -400,7 +400,7 @@ const LowSolar = (() => {
     if (o.line) svg += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(o.line)}" y2="${y(o.line)}" stroke="${HI}" stroke-width="1.5" stroke-dasharray="5 4"/>` +
       `<text x="${W - pad.r}" y="${y(o.line) - 4}" text-anchor="end" font-size="11" fill="${HI}">${o.lineLabel || ""}</text>`;
     (o.ticks || []).forEach(([i, t]) => {
-      svg += `<text x="${pad.l + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="10" fill="rgba(235,235,245,.5)">${t}</text>`;
+      svg += `<text x="${pad.l + i * bw + bw / 2}" y="${H - 6}" text-anchor="middle" font-size="10" class="rs-ax">${t}</text>`;
     });
     return svg + `</svg>`;
   }
