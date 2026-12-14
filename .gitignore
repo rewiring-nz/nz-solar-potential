@@ -87,3 +87,6 @@ data/pipeline_web/
 docs/**/*.html
 site-build/
 roof-sample.html
+# the photo each region was built from (tools/photo_currency.py): tracked so
+# the weekly check can read it without the build machine
+!data/photo_sources.json

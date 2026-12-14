@@ -129,6 +129,33 @@ shading. `--regional-only` updates that region's emitted outputs without
 replacing the combined map or publishing. Check the new run log for missing
 DEM/open-horizon fallbacks before assembling or staging those outputs.
 
+### Keeping a region's photo current
+
+LINZ publishes new aerial photos a few times a year. A region keeps the photo
+it was first built from until someone swaps it, so new houses get no roof and
+rebuilt ones keep their old one. The weekly **Photo currency** workflow runs
+`tools/photo_currency.py` and keeps one issue labelled `photo-currency` open
+while any served region is behind; run it by hand for the table:
+
+```bash
+python tools/photo_currency.py
+```
+
+To bring a region up to date, on the build VM:
+
+1. Replace the region's `imagery_mosaic.tif` with the newer survey (keep the
+   old file).
+2. `python tools/detect_new_buildings.py <region> --apply` adds outlines for
+   buildings LINZ has not traced and reshapes outlines their building has
+   outgrown. It writes candidates first; look at
+   `building_outlines_detected.geojson` over the photo before `--apply`.
+3. Rebuild and publish the region as usual.
+4. `python tools/photo_currency.py --record <region> <collection>` (for
+   example `otago/otago_2025-2026_0.15m`) and commit `data/photo_sources.json`.
+
+Buildings demolished since the outlines were traced are only withheld where
+the region has a survey-year photo ([Demolition screening](#demolition-screening)).
+
 ## 3. Prepare
 
 After fetching every region you will combine, give each building one owning

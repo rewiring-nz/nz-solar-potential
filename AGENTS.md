@@ -648,6 +648,22 @@ figure for the same thing. Code enforces this:
   the covering DSM and disable cached point-cloud tiles for that run.
 - Missing aerial imagery does not stop a build: the fetcher warns and the
   build skips photo-based obstruction detection.
+- **Photo currency** (`tools/photo_currency.py`, workflow
+  `photo-currency.yml`, weekly): a served `config.REGIONS` region is behind
+  when LINZ's open store holds a colour photo of 0.2 m or finer that covers
+  90% of its box and was finished 180 days or more after the region's own
+  photo. Each region's photo is recorded in tracked `data/photo_sources.json`
+  (`--record <region> <collection>` after a region's photo is swapped); an
+  unrecorded region is reported as unknown. A finding keeps one issue
+  labelled `photo-currency` open. Locality regions outside `config.REGIONS`
+  are not checked.
+- `tools/detect_new_buildings.py <region> [--photo FILE] [--apply]` adds
+  outlines for buildings in the photo that LINZ lacks (`photo_detected`, ids
+  from 900,000,000) and gives an outline its building has outgrown the
+  photo's shape under its LINZ id (`photo_reshaped`: one outline held, 1.4
+  times its area, 40 m2 beyond it). LINZ's file is kept as
+  `building_outlines.linz.geojson`. Not a build stage: run it by hand before
+  a region's build. The outgrown rule is judged by eye only.
 - `src/s3_rasters.py` probes LERC decoding with system GDAL and Rasterio;
   preflight runs the probe before fetching and falls back from `GTiff` to
   `LIBERTIFF`. `SOLAR_TIFF_READER` overrides it. Native GDAL tools are in

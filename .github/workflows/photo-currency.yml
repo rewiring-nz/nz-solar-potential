@@ -1,0 +1,60 @@
+name: Photo currency
+
+# Runs tools/photo_currency.py: every served region's photo against the
+# newest one LINZ publishes for it. Cromwell was built on 29 Sep 2026 from a
+# 2023-24 photo while LINZ already had a 2025-26 one, and nothing said so
+# until new streets showed old roofs on 14 Dec 2026. A region behind (or with
+# no recorded photo) opens, or comments on, one issue labelled photo-currency;
+# a clean run closes it. Weekly: LINZ adds surveys a few times a year.
+
+on:
+  schedule:
+    - cron: "23 18 * * 0"
+  workflow_dispatch:
+  # a change to the check runs it before it merges (no issue is filed)
+  pull_request:
+    paths:
+      - tools/photo_currency.py
+      - data/photo_sources.json
+      - .github/workflows/photo-currency.yml
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: photo-currency
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install shapely
+      - name: Compare each region's photo with LINZ's newest
+        id: check
+        run: |
+          set +e
+          python tools/photo_currency.py --report report.md
+          code=$?
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$code" != 0 ] && [ "$code" != 1 ]; then
+            printf 'The check could not read LINZ'"'"'s photo catalogue; see the run log.\n' > report.md
+          fi
+          exit 0
+      - name: Result of a pull request's run
+        if: github.event_name == 'pull_request'
+        run: cat report.md; [ "${{ steps.check.outputs.code }}" = 0 ] || [ "${{ steps.check.outputs.code }}" = 1 ]
+      - name: Report
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          state=pass; [ "${{ steps.check.outputs.code }}" != 0 ] && state=fail
+          bash tools/ci_issue.sh photo-currency "Regions built from an older photo than LINZ publishes" report.md "$state" "$RUN_URL"
