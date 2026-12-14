@@ -167,6 +167,62 @@ def test_a_building_owned_by_another_region_is_pressed_on_this_surface():
     assert abs(float(np.median(g[52:68, 52:68])) - 100.0) < 0.5
 
 
+def test_the_pad_reaches_where_a_leaning_building_is_drawn():
+    """3 Poole Lane, Queenstown: the map draws the house 1.2 m east of its
+    surveyed outline (photo lean), against a bank. The ground under the drawn
+    outline must be pressed flat too, or the bank comes up through the solid."""
+    import json
+    import geopandas as gpd
+    import rasterio
+    import tempfile
+    from pyproj import Transformer
+    from rasterio.features import rasterize
+    from shapely.geometry import box as sbox, mapping
+    from shapely.ops import transform
+    tmp_path = Path(tempfile.mkdtemp())
+    x0, y0 = 1263000.0, 5006000.0
+    z = _ground()
+    z[50:70, 50:70] += 7.0                    # the house roof, where the survey saw it
+    z[:, 70:] += 8.0                          # the bank against its east wall
+    trf = from_origin(x0, y0 + N, 1.0, 1.0)
+    house = sbox(x0 + 50, y0 + N - 70, x0 + 70, y0 + N - 50)
+    lean = 1.5
+    shown = sbox(x0 + 50 + lean, y0 + N - 70, x0 + 70 + lean, y0 + N - 50)
+    d = tmp_path / "regions" / "a"
+    d.mkdir(parents=True)
+    with rasterio.open(d / "dsm_mosaic.tif", "w", driver="GTiff", width=N, height=N,
+                       count=1, dtype="float32", crs="EPSG:2193", transform=trf,
+                       tiled=True, blockxsize=64, blockysize=64) as dst:
+        dst.write(z, 1)
+    gpd.GeoDataFrame({"building_id": [7]}, geometry=[house], crs=2193) \
+        .to_file(d / "building_outlines.geojson", driver="GeoJSON")
+    out_root = tmp_path / "out"
+    (out_root / "a").mkdir(parents=True)
+    to_wgs = Transformer.from_crs(2193, 4326, always_xy=True).transform
+    (out_root / "a" / "solar_potential.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"building_id": 7, "img_dx": lean, "img_dy": 0.0},
+         "geometry": mapping(transform(to_wgs, shown))}]}))
+
+    def paths(r):
+        return {"dir": d, "dsm": d / "dsm_mosaic.tif", "outlines": d / "building_outlines.geojson",
+                "imagery": d / "none.tif"}
+
+    every, ids = btt.all_outlines(["a"], paths, with_ids=True)
+    assert ids == ["7"], ids
+    where = btt.drawn_outlines(["a"], out_root)
+    assert abs(where["7"].bounds[2] - (x0 + 70 + lean)) < 0.05, where["7"].bounds   # the drawn east wall
+    assert abs(where["7"].bounds[0] - (x0 + 50)) < 0.05                             # and the surveyed west one
+    inside = rasterize([(shown, 1)], out_shape=z.shape, transform=trf, fill=0, dtype="uint8").astype(bool)
+
+    def high(drawn):
+        with rasterio.open(btt.flatten_buildings("a", paths, tmp_path, every, drawn)) as s:
+            g = s.read(1)
+        return float((g[inside] > 100.7).mean())
+    # the fault: pressed under the surveyed outline only, the bank stands inside the drawn one
+    assert high(None) > 0.02, high(None)
+    assert high([where.get(i) for i in ids]) == 0.0
+
+
 if __name__ == "__main__":
     fails = 0
     for name, fn in list(globals().items()):

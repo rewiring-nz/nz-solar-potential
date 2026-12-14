@@ -383,7 +383,7 @@ def unoutlined_structures(z, tr, covered, inside, green=None):
     return out
 
 
-def all_outlines(regions, area_paths):
+def all_outlines(regions, area_paths, with_ids=False):
     """Every building outline of every region, once each, in EPSG:2193.
 
     WHY EVERY REGION'S. A region's dsm_mosaic.tif runs past the buildings
@@ -397,9 +397,10 @@ def all_outlines(regions, area_paths):
     region's surface is therefore pressed with every outline on it,
     whichever region owns the building. The full building_outlines.geojson
     is read where it exists, since the dedup list is the one that drops
-    them."""
+    them. With `with_ids`, also the building id of each (None where the
+    file has none), for drawn_outlines."""
     import geopandas as gpd
-    seen, out = set(), []
+    seen, out, ids = set(), [], []
     for r in regions:
         try:
             d = Path(area_paths(r)["dir"])
@@ -420,10 +421,66 @@ def all_outlines(regions, area_paths):
                 continue
             seen.add(k)
             out.append(geom)
+            ids.append(str(g[key].iloc[i]) if key else None)
+    if with_ids:
+        return out, ids
     return out
 
 
-def flatten_buildings(region, area_paths, tmp_dir, outlines=None):
+EMITTED = ROOT / "data" / "out"
+
+
+def drawn_outlines(regions, out_root=EMITTED):
+    """{building_id: where the map draws the building}, in EPSG:2193, from
+    each region's emitted data/out/<region>/solar_potential.geojson.
+
+    WHY THE PAD FOLLOWS THE DRAWING. The 3D solid stands where the map draws
+    the building: the outline the build settled on (slid onto the roof, or
+    hand-drawn), moved onto the photo by its measured lean (img_dx / img_dy,
+    src/emit_region.py; town centre median 0.57 m, p90 1.28 m). The pad was
+    pressed under the surveyed LINZ outline plus FLAT_PAD_M only, so on the
+    side a building leans toward, the solid stood on ground that was never
+    pressed. 3 Poole Lane, Queenstown (#4750993, lean 1.2 m east, a bank and
+    trees 6 to 10 m higher against its east wall): 14% of the ground-tile
+    cells inside the drawn outline stood more than 0.7 m over the building's
+    ground, up to 8.0 m, and the bank came up through the east side of the
+    solid, its panels and its selection outline. Each entry is the drawn
+    outline joined to the same outline with the lean taken off (the roof's
+    place in the survey), so both are pressed."""
+    from shapely.affinity import translate
+    from shapely.geometry import shape
+    from shapely.ops import transform, unary_union
+    from pyproj import Transformer
+    to_nztm = Transformer.from_crs(4326, 2193, always_xy=True).transform
+    out = {}
+    for r in regions:
+        f = Path(out_root) / r / "solar_potential.geojson"
+        if not f.exists():
+            continue
+        try:
+            feats = json.loads(f.read_text()).get("features") or []
+        except (OSError, ValueError):
+            continue
+        for ft in feats:
+            p = ft.get("properties") or {}
+            bid = p.get("building_id")
+            if bid is None or str(bid) in out or not ft.get("geometry"):
+                continue
+            try:
+                g = transform(to_nztm, shape(ft["geometry"]))
+                if not g.is_valid:
+                    g = g.buffer(0)
+                dx, dy = float(p.get("img_dx") or 0), float(p.get("img_dy") or 0)
+                if dx or dy:
+                    g = unary_union([g, translate(g, -dx, -dy)])
+            except Exception:
+                continue
+            if not g.is_empty:
+                out[str(bid)] = g
+    return out
+
+
+def flatten_buildings(region, area_paths, tmp_dir, outlines=None, drawn=None):
     """The DSM with every building pressed flat to the ground beside it, for
     the 3D view's terrain UNDER its solid buildings. Returns the raster's
     path, or None.
@@ -437,7 +494,9 @@ def flatten_buildings(region, area_paths, tmp_dir, outlines=None):
     spills over the outline) are set to the ground beside them: the
     GROUND_Q percentile of the DSM GROUND_RING_M outside the outline, other
     buildings excluded -- the same rule buildings3d.js stands each solid on,
-    so a building and the ground under it agree.
+    so a building and the ground under it agree. `drawn`, one entry per
+    outline or None, is where the map draws each building (drawn_outlines):
+    the pad covers that as well, the ground height does not change.
     """
     p = area_paths(region)
     if not Path(p["dsm"]).exists():
@@ -463,16 +522,20 @@ def flatten_buildings(region, area_paths, tmp_dir, outlines=None):
     # the outlines on this surface (plus the ground ring's reach, so a
     # neighbour just off the edge is still kept out of a ring)
     reach = dsm_box.buffer(GROUND_RING_WIDE_M)
-    fp = [g for g in outlines if g.intersects(reach)]
+    drawn = drawn if drawn is not None and len(drawn) == len(outlines) else [None] * len(outlines)
+    keep = [i for i, g in enumerate(outlines) if g.intersects(reach)]
+    fp = [outlines[i] for i in keep]
     if not fp:
         return None
+    # what is pressed for each building: its outline and where it is drawn
+    pads = [(unary_union([outlines[i], drawn[i]]) if drawn[i] is not None else outlines[i]).buffer(FLAT_PAD_M)
+            for i in keep]
     if nd is not None:
         z[z == nd] = np.nan
     orig = z.copy()
     tree = STRtree(fp)
     done = 0
-    for foot in fp:
-        pad = foot.buffer(FLAT_PAD_M)
+    for foot, pad in zip(fp, pads):
         ring = foot.buffer(GROUND_RING_M[1]).difference(foot.buffer(GROUND_RING_M[0]))
         near = [fp[i] for i in tree.query(ring)]
         near = [o for o in near if not o.equals(foot)]
@@ -513,11 +576,20 @@ def flatten_buildings(region, area_paths, tmp_dir, outlines=None):
             if vals.size < 4:
                 continue
         g = float(np.percentile(vals, GROUND_Q))
-        fm = rasterize([(pad, 1)], out_shape=shp, transform=wtr, fill=0, dtype="uint8").astype(bool)
+        # the pad's own window: where it is drawn can reach past the ring's
+        minx, miny, maxx, maxy = pad.bounds
+        c0, r0 = ~tr * (minx, maxy)
+        c1, r1 = ~tr * (maxx, miny)
+        c0, r0 = max(0, int(c0)), max(0, int(r0))
+        c1, r1 = min(z.shape[1], int(c1) + 1), min(z.shape[0], int(r1) + 1)
+        if c1 <= c0 or r1 <= r0:
+            continue
+        fm = rasterize([(pad, 1)], out_shape=(r1 - r0, c1 - c0), transform=tr * tr.translation(c0, r0),
+                       fill=0, dtype="uint8").astype(bool)
         sub = z[r0:r1, c0:c1]
         sub[fm] = g
         done += 1
-    covered = rasterize([(f.buffer(FLAT_PAD_M), 1) for f in fp], out_shape=z.shape,
+    covered = rasterize([(p, 1) for p in pads], out_shape=z.shape,
                         transform=tr, fill=0, dtype="uint8").astype(bool)
     hull = unary_union(fp).convex_hull.buffer(-UNOUT_HULL_IN_M)
     inside = (rasterize([(hull, 1)], out_shape=z.shape, transform=tr, fill=0,
@@ -579,7 +651,7 @@ def encode(h):
     return rgb
 
 
-def build_all(regions, min_z, max_z, area_paths, out_dir=OUT, clean=True, ground=False):
+def build_all(regions, min_z, max_z, area_paths, out_dir=OUT, clean=True, ground=False, emitted=EMITTED):
     """Tile by TILE, not region by region.
 
     Writing one region at a time meant a tile covered by two regions got
@@ -592,7 +664,12 @@ def build_all(regions, min_z, max_z, area_paths, out_dir=OUT, clean=True, ground
     srcs = []
     import tempfile
     tmp_dir = tempfile.mkdtemp(prefix="terrain_roofs_")
-    every = all_outlines(regions, area_paths) if ground else None
+    every = drawn = None
+    if ground:
+        every, ids = all_outlines(regions, area_paths, with_ids=True)
+        where = drawn_outlines(regions, emitted)
+        drawn = [where.get(i) for i in ids]
+        print(f"  {sum(d is not None for d in drawn):,} of {len(every):,} outlines have a drawn position", flush=True)
     for r in regions:
         try:
             p = area_paths(r)
@@ -600,7 +677,7 @@ def build_all(regions, min_z, max_z, area_paths, out_dir=OUT, clean=True, ground
             continue
         if not Path(p["dsm"]).exists():
             continue
-        cleaned = (flatten_buildings(r, area_paths, tmp_dir, every) if ground
+        cleaned = (flatten_buildings(r, area_paths, tmp_dir, every, drawn) if ground
                    else clean_roofs(r, area_paths, tmp_dir) if clean else None)
         src = rasterio.open(cleaned or p["dsm"])
         vrt = WarpedVRT(src, crs="EPSG:3857", resampling=Resampling.bilinear,

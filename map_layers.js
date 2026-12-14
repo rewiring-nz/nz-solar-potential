@@ -653,7 +653,45 @@
       },
     }));
   }
+  // LAYERS DRAPED ON 3D TERRAIN, REDRAWN WHEN THEIR TILES CHANGE. With terrain
+  // on, MapLibre paints every draped layer into a texture per terrain tile and
+  // reuses it until a source tile under it reloads (a filter or data change).
+  // Its own test for "under it" (5.24.0 freeRtt) compares overscaled zooms, so
+  // a source tile shown past its maxzoom (overscaled z19, real z15) never
+  // matches a terrain tile at the same overscaled zoom (real z19): the old
+  // paint stays. Measured at 3 Poole Lane, Queenstown, z19.7 in 3D: selecting
+  // the house next door left the first house's selection outline on the
+  // ground until the view moved to another zoom; 23 of 23 terrain tiles kept
+  // their texture. Here the test is on the tiles' real positions: one covers
+  // the other. Returns how many terrain tiles were marked for repainting.
+  function tilesOverlap(a, b) {
+    const d = b.z - a.z;
+    return d >= 0 ? (b.x >> d) === a.x && (b.y >> d) === a.y
+      : (a.x >> -d) === b.x && (a.y >> -d) === b.y;
+  }
+  function refreshDraped(terrain, tileID) {
+    const manager = terrain && (terrain.tileManager || terrain.sourceCache);
+    const tiles = manager && manager._tiles;
+    const source = tileID && tileID.canonical;
+    if (!tiles || !source) return 0;
+    let n = 0;
+    for (const key in tiles) {
+      const tile = tiles[key], own = tile && tile.tileID && tile.tileID.canonical;
+      if (!own || !tile.rtt || !tile.rtt.length || !tilesOverlap(source, own)) continue;
+      tile.rtt = [];
+      n++;
+    }
+    return n;
+  }
+  // every source tile that (re)loads repaints the draped ground over it
+  function keepDrapedFresh(map) {
+    map.on("data", e => {
+      if (e.dataType !== "source" || !e.tile || !map.terrain) return;
+      if (refreshDraped(map.terrain, e.tile.tileID)) map.triggerRepaint();
+    });
+  }
   const api = { Interaction, Legend, basemaps, aerialStyle, sorted, safeURL, validCatalogue, uniqueFeatures,
+    tilesOverlap, refreshDraped, keepDrapedFresh,
     attributeContent, facetColorExpression, facetOutlineExpression, facetValidExpression,
     facetLegendElement, facetFillOpacity: FACET_FILL_OPACITY };
   root.MapLayers = api;
