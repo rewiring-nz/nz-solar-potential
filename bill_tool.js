@@ -761,7 +761,7 @@ function btReturns(cost, save, exportD, opts) {
     chg("Off-peak export price changes, a year", "offSell"),
     btIn("Share of the power not bought that is at peak hours", sp.retailPeak, "share", { dp: 0, source: "The first year's hours, each at its price." }),
     btIn("Share of the export income earned at peak hours", sp.exportPeak, "share", { dp: 0, source: "The first year's hours, each at its price." }),
-    btIn("Panels lose output", E.degradation_pct / 100, "share", { dp: 1, source: "A typical panel warranty.", edit: pctEd("degradation_pct") }),
+    btIn("Solar panel degradation, yearly", E.degradation_pct / 100, "share", { dp: 1, source: "A typical panel warranty.", edit: pctEd("degradation_pct") }),
   ]).concat(real ? [btIn("General inflation (to today's dollars)", E.cpi_pct / 100, "share",
     { dp: 1, source: "Advanced pricing. The Reserve Bank targets 1–3%." })] : []);
   const note = `Each year: power you no longer buy (${words[0]}) plus export income ` +
@@ -2125,7 +2125,7 @@ function renderBillTool(box, ctx) {
         `<div class="sx-group">` +
           row("General inflation", field("cpi", E.cpi_pct, `step="0.5" data-econ="cpi_pct"`, "", "%/yr")) +
           row("Panel life", field("life", E.life_years, `min="5" max="40" step="1" data-econ="life_years"`, "", "years")) +
-          row("Panels lose output", field("deg", E.degradation_pct, `step="0.1" data-econ="degradation_pct"`, "", "%/yr")) +
+          row("Solar panel degradation, yearly", field("deg", E.degradation_pct, `step="0.1" data-econ="degradation_pct"`, "", "%/yr")) +
           row("Show money in", seg("real", [["1", "Today's $"], ["0", "Nominal"]], E.real_prices ? "1" : "0", "Money in")) +
         `</div>` +
         `<details class="sx-why sx-foot"><summary>Today's dollars or nominal?</summary>Today's dollars take inflation out, so a dollar in year 20 buys what a dollar buys now. Nominal shows each year's actual dollars.</details>` +
