@@ -454,6 +454,43 @@
       assert(!control.queryId && !control.interaction.active, "clicking active query did not restore selection");
     });
   }
+  await test("a reloaded source tile repaints the draped terrain tiles it covers", () => {
+    // 3 Poole Lane, Queenstown at z19.7: the buildings tile is real z15 shown
+    // at overscaled z19; the terrain tiles over it are real z16 to z20.
+    const id = (oz, z, x, y) => ({ overscaledZ: oz, canonical: { z, x, y } });
+    const source = id(19, 15, 31736, 20984);
+    const under = (z, dx = 0) => id(z, z, (31736 << (z - 15)) + dx, 20984 << (z - 15));
+    const tiles = {
+      same19: { tileID: under(19), rtt: [1] },        // MapLibre 5.24.0 keeps this one
+      deeper20: { tileID: under(20), rtt: [1] },
+      shallower16: { tileID: under(16), rtt: [1] },
+      parent14: { tileID: id(14, 14, 31736 >> 1, 20984 >> 1), rtt: [1] },
+      neighbour19: { tileID: under(19, 16), rtt: [1] },
+      unpainted19: { tileID: under(19, 1), rtt: [] },
+    };
+    // MapLibre's own rule on this case: the fault this function exists for
+    const libreMatches = t => t.tileID.overscaledZ > source.overscaledZ || source.overscaledZ > t.tileID.overscaledZ;
+    assert(!libreMatches(tiles.same19), "fixture no longer shows the overscaled-zoom miss");
+    const n = M.refreshDraped({ tileManager: { _tiles: tiles } }, source);
+    assert(n === 4, "expected 4 terrain tiles repainted, got " + n);
+    for (const k of ["same19", "deeper20", "shallower16", "parent14"])
+      assert(tiles[k].rtt.length === 0, k + " kept its stale texture");
+    assert(tiles.neighbour19.rtt.length === 1, "a tile beside the source tile was repainted");
+    assert(M.refreshDraped(null, source) === 0 && M.refreshDraped({}, source) === 0 &&
+      M.refreshDraped({ tileManager: { _tiles: tiles } }, null) === 0, "missing terrain or tile not tolerated");
+    let handler, repaints = 0;
+    const map = { terrain: { tileManager: { _tiles: { t: { tileID: under(19), rtt: [1] } } } },
+      on: (ev, fn) => { assert(ev === "data", "wrong event"); handler = fn; }, triggerRepaint: () => repaints++ };
+    M.keepDrapedFresh(map);
+    handler({ dataType: "style" });
+    handler({ dataType: "source", tile: { tileID: id(19, 15, 1, 1) } });
+    assert(repaints === 0, "repainted for a tile elsewhere");
+    handler({ dataType: "source", tile: { tileID: source } });
+    assert(repaints === 1 && map.terrain.tileManager._tiles.t.rtt.length === 0, "source tile reload did not repaint the ground");
+    map.terrain = null;
+    handler({ dataType: "source", tile: { tileID: source } });
+    assert(repaints === 1, "repainted with terrain off");
+  });
   globalThis.mapLayersTestResult = { passed, failures };
   if (typeof process !== "undefined") process.exitCode = failures.length ? 1 : 0;
   if (typeof document !== "undefined") {

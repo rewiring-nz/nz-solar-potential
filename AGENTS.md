@@ -885,6 +885,15 @@ figure for the same thing. Code enforces this:
   or the panel's economics band. `flat` keeps one navy colour per panel, as
   on the 2D map. Measured on a Mac at zoom 18.6: both looks hold
   the 60 fps cap (median 16.7 ms a frame).
+- The 3D ground (`data/terrain_ground`, `tools/build_terrain_tiles.py
+  --ground`) is the DSM with each building pressed flat to its ground under
+  its surveyed outline and under where the map draws it (`drawn_outlines`:
+  the emitted outline in `data/out/<region>/solar_potential.geojson`, with
+  and without its photo lean), plus `FLAT_PAD_M`. Build it after emit.
+  `MapLayers.keepDrapedFresh` (`map_layers.js`) repaints layers draped on
+  terrain when a source tile under them reloads; MapLibre 5.24.0 misses
+  tiles shown past their source's maxzoom. Re-check it when MapLibre is
+  upgraded (it reads the terrain tile manager's private `_tiles` / `rtt`).
 - Two prepare steps in `src/build_plan.py` (every engine), both on by default
   (`=0` turns either off). `SOLAR_OUTLINE_FIT`: `src/outline_fit.py` slides an outline that is
   clearly offset from the roof the LiDAR sees onto it (writes

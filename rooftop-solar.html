@@ -3152,6 +3152,7 @@ function lruTouch(cache, key, max) {
 }
 
 map.on("load", async () => {
+  MapLayers.keepDrapedFresh(map);   // 3D ground: no stale selection outline (map_layers.js)
   if (!window.SITE || window.SITE.terrainAvailable !== false) {
     if (window.SunShadows) SunShadows.init(map, { dataBase: DATA_BASE, dataVersion: DATA_VERSION });
     if (window.Buildings3D) Buildings3D.init(map, { dataBase: DATA_BASE, dataVersion: DATA_VERSION });
