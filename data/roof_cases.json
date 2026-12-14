@@ -1622,6 +1622,17 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 5370945,
+   "region": null,
+   "first_flagged": "2026-12-15",
+   "defect": "This is clear major failure: panels overlap each other and run off the roof (2/14 Vancouve",
+   "quotes": [
+    "This is clear major failure: panels overlap each other and run off the roof (2/14 Vancouver Drive). Cause found 15 Dec: this roof is two adjoining LINZ outlines (5370945 and 5373415, touching, no overlap), but in the published build each unit's outline and panels cover most of the whole roof, so two layouts are drawn on one roof."
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }

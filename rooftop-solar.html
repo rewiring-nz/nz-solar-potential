@@ -744,6 +744,36 @@
     .addr-search, #corner-actions { transition: left .3s cubic-bezier(.2,.8,.2,1); }
     body.panel-open .addr-search, body.panel-open #corner-actions { left: calc(var(--panel-w, 0px) / var(--ui-zoom) + 24px); }
   }
+  /* FIND YOUR ROOF, the opening screen: the search box (.addr-search.hero) is
+     the page's own, moved mid-screen above a dimmed map, so one set of search
+     code serves both places and it can slide to the corner afterwards. */
+  #find-roof { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.6); opacity: 1; transition: opacity .35s ease; }
+  #find-roof.leaving { opacity: 0; pointer-events: none; }
+  #find-roof .fr-head { position: absolute; left: 50%; bottom: calc(50% + 38px); transform: translateX(-50%);
+    width: min(560px, calc(100vw - 40px)); text-align: center; color: #fff; }
+  #find-roof h1 { margin: 0 0 8px; font-size: clamp(28px, 4.5vw, 46px); font-weight: 750; letter-spacing: -.5px; }
+  #find-roof p { margin: 0; font-size: clamp(14px, 1.6vw, 17px); line-height: 1.45; color: rgba(255,255,255,.86); }
+  #find-roof .fr-x { position: absolute; top: 14px; right: 14px; width: 42px; height: 42px; border-radius: 50%;
+    border: 1px solid rgba(255,255,255,.45); background: rgba(0,0,0,.35); color: #fff; font-size: 24px; line-height: 1; cursor: pointer; }
+  #find-roof .fr-browse { position: absolute; top: 50%; left: calc(50% + 110px); transform: translateY(-50%); height: 46px;
+    padding: 0 20px; border-radius: 10px; border: 1px solid rgba(255,255,255,.6); background: rgba(0,0,0,.35); color: #fff;
+    font: inherit; font-size: 15px; font-weight: 700; white-space: nowrap; cursor: pointer; }
+  #find-roof .fr-x:hover, #find-roof .fr-browse:hover { background: rgba(255,255,255,.18); }
+  #find-roof button:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+  .addr-search { transition: left .45s cubic-bezier(.2,.8,.2,1), top .45s cubic-bezier(.2,.8,.2,1), transform .45s cubic-bezier(.2,.8,.2,1); }
+  .addr-search.hero { top: 50%; left: 50%; transform: translate(calc(-50% - 78px), -50%); z-index: 31; }
+  .addr-search.hero #addr-toggle { width: 46px; height: 46px; font-size: 18px; }
+  .addr-search.hero input { width: 300px; height: 46px; opacity: 1; pointer-events: auto; padding: 7px 14px; font-size: 16px;
+    border: 1px solid #666; }
+  .addr-search.hero .addr-results { top: 52px; left: 52px; width: 300px; }
+  @media (max-width: 700px) {
+    /* a phone's search already runs across the top: the heading sits under it */
+    .addr-search.hero { top: var(--m-top, 12px); left: 0; transform: none; }
+    #find-roof .fr-head { bottom: auto; top: 150px; }
+    #find-roof .fr-browse { top: auto; bottom: 22%; left: 50%; transform: translateX(-50%); }
+    #find-roof .fr-x { top: calc(var(--m-top, 12px) + 62px); }
+  }
+  @media (prefers-reduced-motion: reduce) { #find-roof, .addr-search { transition: none; } }
   /* the night sky shown before dark mode (the theme button) */
   #night-sky { position: fixed; inset: 0; z-index: 9000; background: #000; opacity: 0; transition: opacity .45s ease;
     display: flex; align-items: center; justify-content: center; text-align: center; }
@@ -1325,6 +1355,16 @@
 </script>
 <!-- Search sits beside the dashboard rather than above it, so the dashboard
      can start at the top of the page. Collapsed to an icon until used. -->
+<!-- FIND YOUR ROOF: the opening screen. The map is dimmed and the search box
+     sits mid-screen under this heading; the first search (or Browse the map,
+     the cross, Escape, a click on the dimmed map) clears it and the search
+     box slides to its usual place. Not shown on a link to a place or a roof. -->
+<div id="find-roof" hidden>
+  <button type="button" class="fr-x" id="find-roof-x" aria-label="Close and browse the map">&times;</button>
+  <div class="fr-head"><h1>Find your roof</h1>
+    <p>Enter a suburb, street, or address and see how solar would work for that building.</p></div>
+  <button type="button" class="fr-browse" id="find-roof-browse">Browse the map</button>
+</div>
 <div class="addr-search" id="addr-search">
   <button id="addr-toggle" title="Search address">&#128269;</button>
   <input type="text" id="addr-input" aria-label="Search address or town" placeholder="Search address or town&hellip;" autocomplete="off">
@@ -2024,6 +2064,36 @@ class ThreeDControl {
   onRemove() { this._c.remove(); }
 }
 map.addControl(new ThreeDControl());
+// FIND YOUR ROOF: the opening screen (markup and rules above #addr-search).
+// Shown on a plain visit only: a link that names a place, a roof or a dialog
+// (?lat, ?b, ?mapbbox, a #hash) goes straight to the map, as does ?find=0.
+(function () {
+  const sky = document.getElementById("find-roof"), box = document.getElementById("addr-search");
+  const q = new URLSearchParams(location.search);
+  if (!sky || !box || location.hash || ["lat", "b", "mapbbox", "find"].some(k => q.has(k))) return;
+  const input = document.getElementById("addr-input");
+  sky.hidden = false;
+  box.classList.add("hero");
+  setTimeout(() => input.focus(), 50);
+  let done = false;
+  const finish = searched => {
+    if (done) return;
+    done = true;
+    window.__findRoofDone = null;
+    document.removeEventListener("keydown", onKey);
+    sky.classList.add("leaving");
+    box.classList.remove("hero");
+    // after a search the box keeps what was typed, open in the corner;
+    // otherwise it folds back to its icon
+    box.classList.toggle("open", !!searched);
+    if (!searched) { input.value = ""; input.blur(); document.getElementById("addr-results").style.display = "none"; }
+    setTimeout(() => { sky.hidden = true; }, 400);
+  };
+  const onKey = e => { if (e.key === "Escape") finish(false); };
+  document.addEventListener("keydown", onKey);
+  sky.addEventListener("click", e => { if (e.target === sky || e.target.closest("#find-roof-x, #find-roof-browse")) finish(false); });
+  window.__findRoofDone = finish;
+})();
 // Light / dark switch (default light, see the <head>)
 (function () {
   const b = document.getElementById("theme-toggle");
@@ -4780,6 +4850,7 @@ map.on("load", async () => {
       map.flyTo(o);
     };
     const openResult = (item) => {
+      if (window.__findRoofDone) window.__findRoofDone(true);   // the opening screen ends at the first search
       if (item.coords) { openCoords(item.coords); return; }
       if (item.town) {
         results.style.display = "none";

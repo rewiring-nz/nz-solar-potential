@@ -1194,6 +1194,11 @@ figure for the same thing. Code enforces this:
   (`built-heat-*` on the cells' `cellpts`), fading out by zoom 12; a view
   holding nothing of the build says the area is not mapped yet (`#zoom-hint`).
   Advanced > Street names adds LINZ Basemaps' label style (text layers only).
+- A plain visit opens on **Find your roof** (`#find-roof` in
+  `rooftop-solar.html`): the map dimmed, the page's own search box mid-screen
+  (`.addr-search.hero`), Browse the map and a close button. The first search
+  ends it and the box slides to its corner. A link naming a place, roof or
+  dialog (`?lat`, `?b`, `?mapbbox`, a hash) skips it, as does `?find=0`.
 - The selection spotlight (the dimming around a selected building) fades
   out while every selected building is off screen and returns when one is
   back in view (`focusBox` in `rooftop-solar.html`).
