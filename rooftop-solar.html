@@ -1356,6 +1356,7 @@
       </details>
       <!-- one switch for outlines and obstructions; roof markup is on the M key -->
       <button class="corner-btn" id="toggle-outlines" title="Show building outlines and roof obstructions"><span class="dot"></span>Outlines &amp; obstructions</button>
+      <button class="corner-btn" id="toggle-streets" title="Show street, place and house-number labels over the photo" aria-pressed="false"><span class="dot"></span>Street names</button>
       <button class="corner-btn" id="toggle-edit-panels" title="Add, remove and move panels on a roof by hand" aria-pressed="false"><span class="dot"></span>Edit panels</button>
       <button class="corner-btn" id="toggle-sun" title="Show shadows for any date and time"><span class="dot"></span>Sun simulation</button>
       <button class="corner-btn" id="export-video" title="Record a video of panels being added across the area in view">&#127909; Export video</button>
@@ -3460,6 +3461,27 @@ map.on("load", async () => {
       }
     });
   });
+  // WHERE THE MAP HAS BEEN BUILT, as a yellow glow, while only part of the
+  // country is: zoomed out, every cell that holds built roofs adds one soft
+  // blob (its centre point, layer "cellpts"), so built towns merge into a
+  // glow that can be found from the whole-country view. Every cell counts the
+  // same: it shows where, not how much. It fades out by the zooms where roofs
+  // are drawn.
+  CELL_BANDS.forEach(([lod, from, to]) => {
+    map.addLayer({
+      id: `built-heat-${lod}`, type: "heatmap", source: "cells", "source-layer": "cellpts",
+      filter: ["==", ["get", "lod"], lod], minzoom: from, maxzoom: to,
+      paint: {
+        "heatmap-weight": 1,
+        "heatmap-intensity": 1.2,
+        // a cell is 8x smaller on screen at the band's first zoom than its last
+        "heatmap-radius": ["interpolate", ["exponential", 2], ["zoom"], from, 9, to, 60],
+        "heatmap-color": ["interpolate", ["linear"], ["heatmap-density"],
+          0, "rgba(255,214,10,0)", 0.25, "rgba(255,214,10,0.45)", 0.7, "rgba(255,214,10,0.8)", 1, "rgba(255,238,120,0.92)"],
+        "heatmap-opacity": ["interpolate", ["linear"], ["zoom"], 9, 0.85, 12, 0],
+      },
+    });
+  });
   // THE ZOOMED-OUT PICTURE: a kernel heat map of generation density. Each
   // cell ships a centre point carrying kWh per km2 at every coverage step
   // (combine_regions, layer "cellpts"); MapLibre blends them into a smooth
@@ -4955,8 +4977,21 @@ map.on("load", async () => {
   const updateZoomHint = () => {
     // Panel areas are drawn from z13 (single panels from PANEL_MIN_ZOOM). Say
     // so instead of showing an empty map further out.
-    zoomHint.classList.toggle("show", mode === "layout" && map.getZoom() < 13);
+    // NOT BUILT HERE YET: nothing of the build is in view once the tiles for
+    // this view have loaded (the cells below z13, the buildings from there).
+    const z = map.getZoom();
+    let unbuilt = false;
+    if (map.loaded() && map.isSourceLoaded("cells") && map.isSourceLoaded("buildings")) {
+      const band = CELL_BANDS.find(([, from, to]) => z >= from && z < to);
+      const layer = band ? `cells-fill-${band[0]}` : "buildings-fill";
+      unbuilt = !!map.getLayer(layer) && map.queryRenderedFeatures({ layers: [layer] }).length === 0;
+    }
+    zoomHint.textContent = unbuilt
+      ? "This area hasn't been mapped yet. Zoom out: the areas we have are shown in yellow."
+      : "Zoom in to see panel layouts";
+    zoomHint.classList.toggle("show", unbuilt || (mode === "layout" && z < 13));
   };
+  map.on("idle", updateZoomHint);
   window.__updateZoomHint = updateZoomHint;
   map.on("zoomend", updateZoomHint);
   // big homes come from the building tiles as they load, not only on a move
@@ -8279,6 +8314,41 @@ map.on("load", async () => {
 
   // ONE switch for both: the outlines and the obstructions the layout
   // avoids are read together (Josh, 18 Oct).
+  // STREET NAMES: LINZ Basemaps' label style for aerial photos, loaded the
+  // first time it is switched on. Only its text layers are taken (roads,
+  // places, house numbers), without their icons, so no sprite sheet is
+  // needed; the letter shapes come from LINZ's glyph server.
+  (function () {
+    const btn = document.getElementById("toggle-streets");
+    const KEY = "c01m0keqqjx0anrxjrt7grvtqxh";      // the page's LINZ Basemaps key (see the linz-aerial source)
+    let ids = null, on = false, loading = null;
+    const show = () => { (ids || []).forEach(id => map.getLayer(id) && map.setLayoutProperty(id, "visibility", on ? "visible" : "none")); };
+    const load = () => loading || (loading = fetch(`https://basemaps.linz.govt.nz/v1/styles/labels.json?api=${KEY}`)
+      .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(st => {
+        if (!map.getStyle().glyphs) map.setGlyphs(st.glyphs);
+        ids = [];
+        for (const l of st.layers) {
+          if (l.type !== "symbol" || !l.layout || !l.layout["text-field"]) continue;
+          if (!/Road-Labels|Highway-Labels|Place-Names|Housenumber/.test(l.id)) continue;
+          const src = "linz-labels-" + l.source.replace(/\W+/g, "-");
+          if (!map.getSource(src)) map.addSource(src, Object.assign({ attribution: "LINZ Basemaps" }, st.sources[l.source]));
+          const layout = Object.fromEntries(Object.entries(l.layout).filter(([k]) => !k.startsWith("icon-")));
+          const paint = Object.fromEntries(Object.entries(l.paint || {}).filter(([k]) => !k.startsWith("icon-")));
+          map.addLayer(Object.assign({}, l, { id: "streets-" + l.id, source: src, layout, paint }));
+          ids.push("streets-" + l.id);
+        }
+      }).catch(e => { loading = null; throw e; }));
+    btn.addEventListener("click", () => {
+      on = !on;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-pressed", String(on));
+      load().then(show, e => {
+        console.warn("street names unavailable", e);
+        on = false; btn.classList.remove("active"); btn.setAttribute("aria-pressed", "false");
+      });
+    });
+  })();
   document.getElementById("toggle-outlines").addEventListener("click", () => {
     const on = !(outlinesOn || obstructionsOn);
     outlinesOn = on; obstructionsOn = on;
