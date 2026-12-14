@@ -15,8 +15,20 @@ and is unrecorded). First run: 9 of 35 regions behind (kingston 64 months,
 pilot 60, hawea and the three Wanaka regions 41, Cromwell east and west and
 Bannockburn 28). (2) `tools/detect_new_buildings.py` takes `--photo` and
 gives an outgrown outline the photo's shape (4 of the block's 23; judged by
-eye only, not by the owner or markup). NOT DONE: (a) Cromwell, Bannockburn
-and the other behind regions are not yet rebuilt on the newer photo;
+eye only, not by the owner or markup). Run on the newest photo over the whole
+of the three regions (VM scratch `~/pc/regions/`, 14 Dec): cromwell_east 550
+new buildings and 34 reshaped outlines (LINZ has 2,468), cromwell_west 485
+and 27 (2,432), bannockburn 112 and 12 (489). The screen's keep score went
+from 0.75 to 0.87 and dark green canopy is rejected: at 0.75 about 40 of 64
+kept candidates under 0.87 were conifers, vineyard rows, ponds and car parks;
+at 0.87 and over about 3 of 64 (by eye). About a third of what the tighter
+screen drops are real sheds and containers. Of the 80 reshaped outlines about
+70 read right by eye; the misses take in a car park or yard between two
+buildings. The newest photo is fetched onto each region's 0.1 m grid as
+`~/pc/regions/<r>/imagery_mosaic_2025.tif`. NOT DONE: (a) Cromwell,
+Bannockburn and the other behind regions are not yet rebuilt on the newer
+photo (the VM checkout was in use for the v100 publish); untested: how the
+photo roof reader does on a 0.15 m photo;
 (b) demolished buildings in no-LiDAR towns: the demolished stage does nothing
 without a survey-year photo. Against the photo the outlines were traced from
 (0.3 m, 2019-21) its screen took 22 of 510 outlines and 2 of 5 buildings seen
