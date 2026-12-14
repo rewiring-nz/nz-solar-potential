@@ -1124,7 +1124,9 @@ figure for the same thing. Code enforces this:
   panels in an area (a dragged box), and add/remove one panel. Each opens the
   roof in the editor without zooming and acts through its delete/add paths
   (`PanelEditor.removeFaceAt` / `clearArea` / `removeAt` / `addAt`), so it is
-  one Cmd/Ctrl-Z step and the card and pills reprice through `GEN`. Its 3D,
+  one Cmd/Ctrl-Z step and the card and pills reprice through `GEN`. Edit this
+  roof's panels opens the editor (`PanelEditor.editAt`) and, once edited,
+  Reset this roof's panels puts the map's layout back (`resetAt`). Its 3D,
   Individual panel economics and Savings ($) items click the existing
   buttons. MapLibre already suppresses the browser's menu over the map only.
 - The search box matches with `address_search.js` (rules in its header;
@@ -1148,7 +1150,12 @@ figure for the same thing. Code enforces this:
   In 2D the shade is drawn above roofs and panels. In 3D the same sweep hands
   `buildings3d.js` the incoming shadow height per pixel, and every roof,
   wall and panel fragment below it is shaded, as is any face turned from the
-  sun. `tests/test_sun_shadows.js` checks shadow lengths, building-on-building
+  sun. Shadow tiles go one zoom past the height tiles (`finerDSM`: the
+  parent tile's quarter, interpolated), so edges are computed on a grid twice
+  as fine as the 1 m survey. The roof card's horizon chart draws the
+  simulation's sun; dragging it, its time slider or a season button sets the
+  simulation (`SunShadows.set`, `onChange`) and switches it on.
+  `tests/test_sun_shadows.js` checks shadow lengths, building-on-building
   shade, hill shade through the level edge and the solstice sun altitude.
 - Phone layout (under 700 px wide, `rooftop-solar.html`): search across the
   top, the Heat Map / Panel Layout switch, panel density and More along the
@@ -1178,6 +1185,15 @@ figure for the same thing. Code enforces this:
   exclusion treat them as the panel. Measured at z20 in Wānaka: 152 of 152
   panels on screen gridded, 44 of 44 at 20% density, a 16 ms rebuild on
   `moveend`.
+- On wide screens the roof card takes the all-buildings dashboard's place:
+  opening a roof slides the dashboard out to the left and the card in where
+  it was, and the search box and corner buttons move to the card's right edge
+  (`body.panel-open`, `.side-panel.leaving` in `rooftop-solar.html`).
+- The map zooms out no further than the view that fits New Zealand
+  (`limitToNZ`). Zoomed out, cells holding built roofs glow yellow
+  (`built-heat-*` on the cells' `cellpts`), fading out by zoom 12; a view
+  holding nothing of the build says the area is not mapped yet (`#zoom-hint`).
+  Advanced > Street names adds LINZ Basemaps' label style (text layers only).
 - The selection spotlight (the dimming around a selected building) fades
   out while every selected building is off screen and returns when one is
   back in view (`focusBox` in `rooftop-solar.html`).
