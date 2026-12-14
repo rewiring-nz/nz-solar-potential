@@ -1,0 +1,76 @@
+"""Outgrown outlines (tools/detect_new_buildings.py): the rule and the swap."""
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from shapely.geometry import box, shape
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "tools"))
+import detect_new_buildings as D  # noqa: E402
+
+
+class OutgrownTest(unittest.TestCase):
+    def test_a_building_twice_its_outline_is_outgrown(self):
+        """94 Barry Ave's shape: a 300 m2 outline inside a 640 m2 building."""
+        outline = box(0, 0, 20, 15)
+        building = box(-2, 0, 30, 20)
+        self.assertEqual(D.outgrown(building, [box(100, 100, 110, 110), outline]), 1)
+
+    def test_a_loose_fit_is_not(self):
+        outline = box(0, 0, 20, 10)
+        self.assertIsNone(D.outgrown(box(-1, -1, 21, 11), [outline]))          # 1.3 times
+        self.assertIsNone(D.outgrown(box(0, 0, 20, 11.9), [outline]))          # under 40 m2 more
+
+    def test_neighbours_run_together_are_not(self):
+        a, b = box(0, 0, 10, 10), box(12, 0, 22, 10)
+        self.assertIsNone(D.outgrown(box(0, 0, 22, 14), [a, b]))
+
+    def test_an_outline_slid_off_its_roof_is_not(self):
+        outline = box(0, 0, 10, 10)
+        self.assertIsNone(D.outgrown(box(5, 0, 25, 10), [outline]))            # half the outline held
+
+    def test_a_new_building_is_not(self):
+        self.assertIsNone(D.outgrown(box(0, 0, 10, 10), [box(9.9, 0, 20, 10)]))
+
+    def test_new_shape_holds_both(self):
+        outline, building = box(0, 0, 20, 15), box(5, 0, 30, 20)
+        g = D.reshaped(building, outline)
+        self.assertEqual(g.geom_type, "Polygon")
+        self.assertAlmostEqual(g.area, outline.union(building).area, delta=1.0)
+
+
+class ApplyTest(unittest.TestCase):
+    def test_reshaped_outline_replaces_linz_geometry_and_keeps_its_id(self):
+        feat = lambda bid, g, **p: {"type": "Feature", "geometry": g.__geo_interface__,   # noqa: E731
+                                    "properties": {"building_id": bid, **p}}
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "nowhere_region"
+            d.mkdir()
+            linz = {"type": "FeatureCollection", "features": [
+                feat(1644407, box(0, 0, 20, 15), use="Unknown"), feat(7, box(50, 0, 60, 10))]}
+            (d / "building_outlines.geojson").write_text(json.dumps(linz))
+            det = {"type": "FeatureCollection", "features": [
+                feat(1644407, box(0, 0, 30, 20), source="photo_reshaped", use="Unknown"),
+                feat(900000001, box(100, 0, 110, 10), source="photo_detected")]}
+            (d / "building_outlines_detected.geojson").write_text(json.dumps(det))
+            old, D.REGIONS_DIR = D.REGIONS_DIR, Path(tmp)
+            neighbours, D._neighbour_outlines = D._neighbour_outlines, lambda region: []
+            try:
+                D.apply("nowhere_region")
+                D.apply("nowhere_region")          # a second run starts from LINZ's file again
+            finally:
+                D.REGIONS_DIR, D._neighbour_outlines = old, neighbours
+            got = json.loads((d / "building_outlines.geojson").read_text())["features"]
+            self.assertEqual([f["properties"]["building_id"] for f in got], [1644407, 7, 900000001])
+            self.assertAlmostEqual(shape(got[0]["geometry"]).area, 600.0)
+            self.assertEqual(got[0]["properties"]["source"], "photo_reshaped")
+            kept = json.loads((d / "building_outlines.linz.geojson").read_text())["features"]
+            self.assertAlmostEqual(shape(kept[0]["geometry"]).area, 300.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

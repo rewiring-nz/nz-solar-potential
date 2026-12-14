@@ -1,5 +1,31 @@
 # Backlog
 
+Cromwell's roofs are behind the photo (94 Barry Ave, #1644407, 14 Dec).
+Cromwell has no LiDAR; what is old is the LINZ outlines (traced from 2019-21
+photos) and the photo the roofs were read from (Oct 2023 - Feb 2024), under a
+map background from Oct 2025 - Jun 2026. In an 800 m block around Barry Ave
+(520 outlines) the newest photo holds 153 buildings with no outline and 23
+larger than their outline. In code: (1) `tools/photo_currency.py` and the
+weekly Photo currency workflow list every region built from an older photo
+than LINZ publishes (`data/photo_sources.json` holds each region's photo,
+matched to LINZ's surveys by pixel correlation on the VM, 0.92 or better
+except kelvin_heights 0.37 and frankton_arm 0.52, whose only candidate above
+zero was the same 2026 photo as their neighbours; dalefield matched nothing
+and is unrecorded). First run: 9 of 35 regions behind (kingston 64 months,
+pilot 60, hawea and the three Wanaka regions 41, Cromwell east and west and
+Bannockburn 28). (2) `tools/detect_new_buildings.py` takes `--photo` and
+gives an outgrown outline the photo's shape (4 of the block's 23; judged by
+eye only, not by the owner or markup). NOT DONE: (a) Cromwell, Bannockburn
+and the other behind regions are not yet rebuilt on the newer photo;
+(b) demolished buildings in no-LiDAR towns: the demolished stage does nothing
+without a survey-year photo. Against the photo the outlines were traced from
+(0.3 m, 2019-21) its screen took 22 of 510 outlines and 2 of 5 buildings seen
+gone by eye; the finder alone called 19 outlines empty, about 10 of them
+standing roofs (green, white and dark). A union of both screens with the
+referee is the candidate, untested: the VM's Anthropic key is rejected (401,
+14 Dec), so the paid referee cannot run in any build until the owner renews
+the `Claude-API` secret.
+
 3D at 3 Poole Lane, Queenstown (#4750993): two faults, both general.
 (1) Fixed in code, live with the site: a selection outline (or any draped
 layer) stayed painted on the 3D ground after it changed, wherever the map was
