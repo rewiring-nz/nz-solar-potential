@@ -730,8 +730,24 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
   .sba-more { margin-top: 18px; }
   .sba-gone { display: none !important; }
+  /* ONE DASHBOARD AT A TIME (wide screens). Opening a roof slides the
+     all-buildings dashboard out to the left and the roof's card in where it
+     was; closing the card reverses it. The search box and the corner buttons
+     move to the card's right edge, so nothing sits under it. */
   @media (min-width: 701px) {
-    body.panel-open .maplibregl-ctrl-top-right { right: calc(var(--panel-w, 0px) / var(--ui-zoom) + 18px); transition: right .2s ease; }
+    .dashboard-inview { transition: transform .3s cubic-bezier(.2,.8,.2,1), opacity .3s ease; }
+    body.panel-open .dashboard-inview { transform: translateX(calc(-100% - 30px)); opacity: 0; pointer-events: none; }
+    .side-panel { right: auto; left: 12px; }
+    .side-panel.visible { animation: card-in .3s cubic-bezier(.2,.8,.2,1) both; }
+    .side-panel.visible.leaving { animation: card-out .26s ease-in both; pointer-events: none; }
+    .addr-search, #corner-actions { transition: left .3s cubic-bezier(.2,.8,.2,1); }
+    body.panel-open .addr-search, body.panel-open #corner-actions { left: calc(var(--panel-w, 0px) / var(--ui-zoom) + 24px); }
+  }
+  @keyframes card-in { from { transform: translateX(calc(-100% - 30px)); opacity: 0; } }
+  @keyframes card-out { to { transform: translateX(calc(-100% - 30px)); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .dashboard-inview, .addr-search, #corner-actions { transition: none; }
+    .side-panel.visible, .side-panel.visible.leaving { animation: none; }
   }
   .sba-more > summary { cursor: pointer; font-size: 14.5px; font-weight: 600; padding: 11px 14px; border-radius: 12px;
     background: rgba(255,255,255,.055); list-style: none; }
@@ -3045,7 +3061,15 @@ function clearSelection() {
   if (window.__refreshDerived) window.__refreshDerived();
   clearLiveTuning();
   applyToggles();
-  document.getElementById("side-panel").classList.remove("visible", "expanded");
+  // The card slides out before it is hidden (wide screens; a phone's sheet
+  // and reduced motion close at once). A roof opened meanwhile cancels it.
+  const sp = document.getElementById("side-panel");
+  clearTimeout(sp.__leaveTimer);
+  const slide = sp.classList.contains("visible") && matchMedia("(min-width: 701px)").matches
+    && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!slide) { sp.classList.remove("visible", "expanded", "leaving"); return; }
+  sp.classList.add("leaving");
+  sp.__leaveTimer = setTimeout(() => sp.classList.remove("visible", "expanded", "leaving"), 260);
 }
 
 // --- Live parameter tuning (talks to src/live_server.py's /api/refit) ---
@@ -6061,7 +6085,7 @@ map.on("load", async () => {
     const panel = document.getElementById("side-panel");
     if (!panel || typeof ResizeObserver === "undefined") return;
     const set = () => {
-      const open = panel.classList.contains("visible");
+      const open = panel.classList.contains("visible") && !panel.classList.contains("leaving");
       document.body.classList.toggle("panel-open", open);
       document.documentElement.style.setProperty("--panel-w", open ? panel.getBoundingClientRect().width + "px" : "0px");
     };
@@ -7868,7 +7892,9 @@ map.on("load", async () => {
     // A fresh selection opens COMPACT in the corner (Josh, 18 Oct): the
     // headline figures only, until the reader asks for the detail. Once
     // expanded it stays expanded until the panel is closed.
-    if (!panel.classList.contains("visible")) setPanelCompact(true);
+    clearTimeout(panel.__leaveTimer);
+    if (!panel.classList.contains("visible") || panel.classList.contains("leaving")) setPanelCompact(true);
+    panel.classList.remove("leaving");
     panel.classList.add("visible");
     wireCoverageSelect(panel.querySelector("#coverage-select-bldg"));
     selectedPanelBuildingId = p.building_id;
