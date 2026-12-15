@@ -1,15 +1,43 @@
 # Backlog
 
-**Wellington City build under way (14 Dec 2026, tag `wcc1`).** 50 of the
-city's 56 suburbs (69,595 buildings; Island Bay is already served) were
-pinned, fetched and launched on six spot clones, reader-led recipe with
-`SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1`, commit `b7c9373e`. All 50
-pin to the 2019-2020 city LiDAR (point cloud `NZ19_Wellington`), the 2025
-0.075 m photos and the 2025 surface for the merge. Each clone holds about
-11,600 buildings, more than 12 hours of work, so a second launch under the
-same tag finishes what the first leaves. Brooklyn (2,858) reads and builds on
-the build VM. Not published: collect, `check_region`, terrain tiles, the
-address check and the gate are still to run.
+**Wellington City built and checked (15 Dec 2026, tag `wcc1`).** 51 suburbs
+(Island Bay was already served) were pinned, fetched and built on spot
+clones, reader-led recipe with `SOLAR_READ_FACE_GRID=1
+SOLAR_NEAR_SHADE_FINE=1`, commit `b7c9373e`; Brooklyn read and built on the
+build VM. All pin to the 2019-2020 city LiDAR (point cloud
+`NZ19_Wellington`), the 2025 0.075 m photos and the 2025 surface for the
+merge. `tools/check_region.py` passes on all 52 localities bar the
+`site-config.js` entries, which go in with the publish. It publishes as v102,
+after the Cromwell rebuild (v101); the shared-roof overlap fix follows.
+- *What the build took:* about 30 hours from first launch, against a first
+  estimate of 12. The read ran at about 1 hour per 1,000 buildings and the
+  whole build at about 2 clone-hours per 1,000.
+- *Sydney spot clones were preempted 7 times, Melbourne's never*
+  (`CLONE_MACHINE=n2-standard-16 CLONE_ZONE=australia-southeast2-a`). A
+  preempted or timed-out clone's regions are launched again by hand, and the
+  laptop that launches them must be awake: 4 of 5 relaunches went out 4 hours
+  late overnight.
+- *The launch guard reserves 12 hours per live clone,* so the month's cap
+  (305) refuses new clones long before the hours are spent.
+- *The address index stopped at 10,000 points* in Kelburn and Te Aro: one WFS
+  reply is capped there. A reply at the cap is now fetched in quarters and
+  joined by id (`fetch_data.fetch_building_outlines`,
+  `tests/test_wfs_split.py`).
+- *Buildings gone since the 2019 LiDAR:* `merge_surfaces.py --gone-only`
+  found 161 of 59,918 compared (786 changed), in 34 suburbs. It runs by hand
+  after collect, then the stages from `demolished` on and a re-emit.
+  **Open:** make it a step of `split_reader.sh collect`.
+- **Open: stages run on several regions at once share one temporary file**
+  (`data/solar_potential.geojson.tmp`, `bake_building_horizons`): Johnsonville
+  failed in a 4-way run and passed alone.
+- **Open: a relaunched clone's region tar leaves out the readings it
+  restored.** Karori, Kelburn, Mornington, Mount Victoria and Northland
+  arrived with no files in `data/student_faces`; their layouts were built from
+  the readings (build keys match), which were put back from
+  `split_wcc1/faces/`. `collect` should unpack those too.
+- *A coastal suburb's box centre can be sea,* where the wide DEM has no
+  height (Breaker Bay, Lyall Bay): `check_region.py` now passes "distant
+  terrain" on height under the buildings.
 - *One footprint with no photo tile cost Karori all its photos.* 4 of its 82
   building groups lie past the edge of the 0.075 m urban photos. A footprint
   the collection has no tile over is now left out and reported
