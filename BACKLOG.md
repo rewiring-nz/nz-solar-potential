@@ -20,7 +20,12 @@ outlines, about 30 sheds slid onto the house beside them) and get no
 layout. Against 174 hand-drawn outlines built blind, 17 move: 14 nearer the
 drawn outline, 3 further (0.014 IoU at most). The three shared roofs built
 off and on: `docs/review/shared_roof_15dec.jpg` (overlap 38.9, 83.2 and
-36.7 m2 before, none after; judged by the agent's eye only). (2)
+36.7 m2 before, none after; judged by the agent's eye only). All 1,242
+buildings the rule touches, built off and on with the build's own code
+(`tools/layout_ab.py`, 35 regions, no errors): 226 pairs off, 2 on, both in
+Cromwell where a modelled roof's faces (no LiDAR) ran past the cut outline;
+`roof_segmentation._synthetic_facets` now cuts them to the outline and both
+pairs are clear. (2)
 `emit_region` records `panel_overlap` in each summary and
 `tools/predeploy_check.py` fails a release with any pair or an unmeasured
 region (`tests/test_panel_overlap.py`, on the real pair's v100 panels). NOT
