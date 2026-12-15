@@ -32,10 +32,17 @@ if [ "${1:-}" = "--push-reviewed" ]; then
 fi
 
 echo "=== pull the served set ==="
-for f in panel_layouts.pmtiles buildings.pmtiles building_cells.pmtiles addresses.json \
+for f in panel_layouts.pmtiles buildings.pmtiles building_cells.pmtiles \
          assumptions.json seasonal_curves.json build_summary.json markup_lines.geojson; do
   gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone "$ZONE" --quiet "$VM:~/solar-map/data/$f" "data/$f" || { echo "FATAL: could not pull $f"; exit 1; }
 done
+# The address index is one file up to combine_regions.ADDR_SHARD_AT addresses
+# and a folder of shards above it (first sharded in v102, 161,802 addresses):
+# pull whichever the combine wrote, and drop the other kind left here by an
+# earlier pull so it cannot be published beside it.
+rm -f data/addresses.json
+gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone "$ZONE" --quiet "$VM:~/solar-map/data/addresses.json" data/addresses.json 2>/dev/null \
+  || { rm -f data/addresses.json; echo "(no addresses.json in the served set: the index is sharded)"; }
 # map_layers.json is optional for builds that predate the layer catalogue; a
 # stale local copy would describe another build's served set.
 rm -f data/map_layers.json
