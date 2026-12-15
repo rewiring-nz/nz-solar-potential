@@ -34,6 +34,24 @@ function genFor(kwp) {
     h >= 7 && h <= 19 ? kwp * peak[s] * Math.sin(Math.PI * (h - 7) / 12) : 0));
 }
 
+check("a battery's cost and gain are shared across the panels", () => {
+  const ctx = { lat: -45, roofM2: 150, kwp: 8, gen: genFor(8), seasonDays: null };
+  const count = 18;
+  const r0 = B.btEvaluate(ctx, home({ battery: 0 }), null, prices, null);
+  const r1 = B.btEvaluate(ctx, home({ battery: 10 }), null, prices, null);
+  const p0 = B.btPanelEcon(r0, count), p1 = B.btPanelEcon(r1, count);
+  if (p0.battery || !p1.battery) throw new Error("battery flag");
+  near(p0.costPerPanel, r0.solarCost / count, 1e-9, "solar only: the solar's cost");
+  near(p1.costPerPanel, (r1.solarCost + r1.battCost) / count, 1e-9, "with a battery: both costs");
+  if (!(p1.cutoff > p0.cutoff)) throw new Error(`a battery uses more panels on site: ${p0.cutoff} -> ${p1.cutoff}`);
+  const Y = r1.run.year;
+  near(p1.cutoff, (Y.gen - Y.battExport) / (Y.gen / count), 1e-9, "cutoff from the battery run");
+  // the panels' values add up to the system's lifetime savings with the battery
+  const self = Y.gen - Y.battExport;
+  const life = self * p1.costPerPanel / p1.retailBE + Y.battExport * p1.costPerPanel / p1.exportBE;
+  near(life, r1.battRet.lifeRetail + r1.battRet.lifeExport, 1e-6, "retail and export values add up");
+});
+
 check("shapes are fractions of a day", () => {
   for (const [k, s] of Object.entries(B.BT_SHAPES)) near(sum(s), 1, 1e-9, k);
 });

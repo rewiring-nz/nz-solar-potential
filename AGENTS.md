@@ -357,7 +357,9 @@ figure for the same thing. Code enforces this:
   read the page's `GEN`. The curve is scaled so its year equals the annual
   figure.
 - **One pricing model.** `bill_tool.js` prices every roof: the open one's
-  card and every roof's panel colours (`btPanelEcon`). `economicsFor` in
+  card and every roof's panel colours (`btPanelEcon`; with a battery added
+  its price is shared across the panels and the split comes from the
+  battery run). `economicsFor` in
   `economics.js` is not used for map figures.
 - **Four locks:** (1) `emit_region` re-derives every panel's kWh from the
   shipped inputs and refuses to emit on a mismatch; (2) `predeploy_check`
