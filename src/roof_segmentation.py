@@ -2346,14 +2346,23 @@ def _synthetic_facets(building_geom, building_id):
             continue
         if not poly.is_valid:
             poly = poly.buffer(0)
-        if poly.is_empty or poly.geom_type != "Polygon" or poly.area < 1.0:
-            continue
-        slope, aspect = _slope_aspect(plane)
-        out.append({"building_id": building_id, "geometry": poly,
-                    "plane_a": float(plane[0]), "plane_b": float(plane[1]),
-                    "plane_c": float(plane[2]), "slope_deg": slope, "aspect_deg": aspect,
-                    "area_m2": float(poly.area), "point_count": int(poly.area),
-                    "constructed": True, "synthetic": True})
+        # THE FACES STOP AT THE OUTLINE THE BUILD USES. They were modelled on
+        # the surveyed outline; where that outline has since given ground to
+        # a neighbour (outline_fit.keep_apart) the face file still covers it.
+        # Cromwell, 15 Dec: #952240505 and #923600391, detected outlines
+        # lying partly over surveyed houses, kept 23 and 31 m2 of face
+        # outside their cut outlines and drew panels over the neighbours'.
+        if building_geom is not None and not building_geom.is_empty:
+            poly = poly.intersection(building_geom)
+        for part in getattr(poly, "geoms", [poly]):
+            if part.is_empty or part.geom_type != "Polygon" or part.area < 1.0:
+                continue
+            slope, aspect = _slope_aspect(plane)
+            out.append({"building_id": building_id, "geometry": part,
+                        "plane_a": float(plane[0]), "plane_b": float(plane[1]),
+                        "plane_c": float(plane[2]), "slope_deg": slope, "aspect_deg": aspect,
+                        "area_m2": float(part.area), "point_count": int(part.area),
+                        "constructed": True, "synthetic": True})
     return out
 
 
