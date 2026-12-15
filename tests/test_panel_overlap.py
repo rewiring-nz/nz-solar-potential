@@ -144,6 +144,33 @@ class OutlinesKeptApart(unittest.TestCase):
             self.assertTrue(out[b].equals(surveyed[b]))
 
 
+class ModelledFacesStopAtTheOutline(unittest.TestCase):
+    """Where there is no LiDAR the faces come from a file modelled on the
+    surveyed outline; the build's outline may since have been cut."""
+
+    def faces(self, outline):
+        from src import roof_segmentation as RS
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp) / "data" / "selected_faces"
+            d.mkdir(parents=True)
+            (d / "7.json").write_text(json.dumps({
+                "source": "synthetic", "score": 1.0,
+                "faces": [[[0, 0], [10, 0], [10, 5], [0, 5]], [[0, 5], [10, 5], [10, 10], [0, 10]]],
+                "planes": [[0.0, 0.3, 3.0], [0.0, -0.3, 6.0]]}))
+            with patch.object(RS, "__file__", str(Path(tmp) / "src" / "roof_segmentation.py")):
+                return RS._synthetic_facets(outline, 7)
+
+    def test_faces_are_cut_to_a_cut_outline(self):
+        got = self.faces(box(0, 0, 6, 10))          # the east 4 m went to a neighbour
+        self.assertEqual(len(got), 2)
+        self.assertAlmostEqual(sum(f["geometry"].area for f in got), 60, delta=0.1)
+        self.assertTrue(all(f["geometry"].difference(box(0, 0, 6, 10)).area < 0.01 for f in got))
+
+    def test_faces_on_a_whole_outline_are_unchanged(self):
+        got = self.faces(box(0, 0, 10, 10))
+        self.assertAlmostEqual(sum(f["geometry"].area for f in got), 100, delta=0.1)
+
+
 class GateFailsOnOverlap(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
