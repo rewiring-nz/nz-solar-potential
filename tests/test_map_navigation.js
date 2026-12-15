@@ -81,5 +81,24 @@ zoom = 15;
 update();
 assert(new URL(unchanged.href).searchParams.get("mapbbox") === "172.68,-43.52,172.71,-43.5",
   "moved map retained stale incoming bounds");
+// Drawing resolution: capped on tablets and phones, untouched on laptops.
+const page = "https://example.org/rooftop-solar.html";
+for (const [device, want, what] of [
+  [{ dpr: 2, coarse: true, shortSide: 924 }, 1.5, "13-inch tablet"],
+  [{ dpr: 2, coarse: true, shortSide: 820 }, 1.5, "11-inch tablet"],
+  [{ dpr: 3, coarse: true, shortSide: 390 }, 2, "phone"],
+  [{ dpr: 2.625, coarse: true, shortSide: 412 }, 2, "Android phone"],
+  [{ dpr: 2, coarse: false, shortSide: 900 }, 2, "retina laptop"],
+  [{ dpr: 1, coarse: false, shortSide: 1080 }, 1, "desktop monitor"],
+  [{ dpr: 1.25, coarse: true, shortSide: 800 }, 1.25, "low-density touch screen"],
+  [{ dpr: 3, coarse: false, shortSide: 1200 }, 2, "dense desktop screen"],
+  [{ dpr: undefined, coarse: false, shortSide: 800 }, 1, "no reported ratio"],
+]) {
+  assert(N.pixelRatio(device, page) === want, `wrong drawing resolution for a ${what}`);
+}
+assert(N.pixelRatio({ dpr: 3, coarse: true, shortSide: 900 }, page + "?quality=full") === 3,
+  "?quality=full did not draw every device pixel");
+assert(N.pixelRatio({ dpr: 3, coarse: true, shortSide: 900 }, page + "?quality=fast") === 1.5,
+  "an unknown quality value lifted the cap");
 console.log("map navigation tests passed");
 globalThis.mapNavigationTestPassed = true;
