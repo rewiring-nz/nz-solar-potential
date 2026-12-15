@@ -1,14 +1,37 @@
 # Backlog
 
-**Wellington City built and checked (15 Dec 2026, tag `wcc1`).** 51 suburbs
+**Wellington City is live in v102 (15 Dec 2026, tag `wcc1`).** 51 suburbs
 (Island Bay was already served) were pinned, fetched and built on spot
 clones, reader-led recipe with `SOLAR_READ_FACE_GRID=1
 SOLAR_NEAR_SHADE_FINE=1`, commit `b7c9373e`; Brooklyn read and built on the
 build VM. All pin to the 2019-2020 city LiDAR (point cloud
 `NZ19_Wellington`), the 2025 0.075 m photos and the 2025 surface for the
-merge. `tools/check_region.py` passes on all 52 localities bar the
-`site-config.js` entries, which go in with the publish. It publishes as v102,
-after the Cromwell rebuild (v101); the shared-roof overlap fix follows.
+merge. v102 is v101's 39 regions unchanged (gate: 49,346 buildings compared,
+nothing zeroed, dropped or vanished) plus Wellington: 90 regions, 121,799
+buildings, 4,313,816 panels, 161,802 addresses. The served set was combined
+with `--frozen-inputs` through a folder of links (`~/wcc/out_v102` on the
+VM) into a side folder, and gated and published from this branch.
+- **Open: 437 pairs of buildings share panels** among the 73,572 Wellington
+  buildings with panels (`tools/panel_overlap.py` on `main`; Karori 40). The
+  shared-roof fix is the next version. This branch's gate has no OVERLAP
+  check, and `main`'s gate fails every region emitted before it had one.
+- **Open: the address index is sharded for the first time** (over 150,000
+  addresses: `data/addresses/`, no `addresses.json`). The pull in
+  `tools/deploy_from_vm.sh` stopped on the missing file and now takes either
+  kind. Search was checked live on a suburb, Wellington and Queenstown
+  addresses.
+- *A frozen-input combine refused Brooklyn:* a cell whose only buildings have
+  no usable roof area had no `kwp_`/`kwh_` fields. `emit_region` now writes
+  zeros; Brooklyn, Karori and Owhiro Bay's `cells.json` were filled the same
+  way on the VM.
+- *A rehearsal combine and gate in a side folder* (`--out-root`, `--dest`)
+  found both faults above while another session's publish held `data/`.
+- *Pulling the served set through the IAP tunnel stalled;* copying it from
+  the VM to the private bucket and down from there took minutes.
+  **Open:** make that the pull in `deploy_from_vm.sh`.
+- **Open: `main` cannot publish `roof_fit.json`** (its combine does not write
+  it, its served-file list does not name it); v101 went out without it and
+  the file was copied in by hand.
 - *What the build took:* about 30 hours from first launch, against a first
   estimate of 12. The read ran at about 1 hour per 1,000 buildings and the
   whole build at about 2 clone-hours per 1,000.
