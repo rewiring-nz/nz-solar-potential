@@ -30,22 +30,22 @@
   "to": "2026-03-02"
  },
  "bannockburn": {
-  "collection": "otago/otago_2023-2024_0.1m",
-  "title": "Otago 0.1m Urban Aerial Photos (2023-2024)",
-  "from": "2023-10-24",
-  "to": "2024-02-17"
+  "collection": "otago/otago_2025-2026_0.15m",
+  "title": "Otago 0.15m Ancillary Aerial Photos (2025-2026) - Draft",
+  "from": "2025-10-31",
+  "to": "2026-06-27"
  },
  "cromwell_east": {
-  "collection": "otago/otago_2023-2024_0.1m",
-  "title": "Otago 0.1m Urban Aerial Photos (2023-2024)",
-  "from": "2023-10-24",
-  "to": "2024-02-17"
+  "collection": "otago/otago_2025-2026_0.15m",
+  "title": "Otago 0.15m Ancillary Aerial Photos (2025-2026) - Draft",
+  "from": "2025-10-31",
+  "to": "2026-06-27"
  },
  "cromwell_west": {
-  "collection": "otago/otago_2023-2024_0.1m",
-  "title": "Otago 0.1m Urban Aerial Photos (2023-2024)",
-  "from": "2023-10-24",
-  "to": "2024-02-17"
+  "collection": "otago/otago_2025-2026_0.15m",
+  "title": "Otago 0.15m Ancillary Aerial Photos (2025-2026) - Draft",
+  "from": "2025-10-31",
+  "to": "2026-06-27"
  },
  "frankton_arm": {
   "collection": "otago/queenstown_2026_0.1m",

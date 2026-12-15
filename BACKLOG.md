@@ -61,10 +61,18 @@ at 0.87 and over about 3 of 64 (by eye). About a third of what the tighter
 screen drops are real sheds and containers. Of the 80 reshaped outlines about
 70 read right by eye; the misses take in a car park or yard between two
 buildings. The newest photo is fetched onto each region's 0.1 m grid as
-`~/pc/regions/<r>/imagery_mosaic_2025.tif`. NOT DONE: (a) Cromwell,
-Bannockburn and the other behind regions are not yet rebuilt on the newer
-photo (the VM checkout was in use for the v100 publish); untested: how the
-photo roof reader does on a 0.15 m photo;
+`~/pc/regions/<r>/imagery_mosaic_2025.tif`. LIVE in v101 (15 Dec): Cromwell
+east, west and Bannockburn rebuilt on the 2025-26 photo with 998 detected and
+69 reshaped outlines. The first rebuild put 37 detected buildings on top of
+LINZ buildings (panels of two buildings overlapping; the worst a 794 m2 shape
+over six terraced units), because overlap was measured against one LINZ
+outline at a time; a detected outline is now measured against all of them
+together and cut clear (0 pairs among 6,048 buildings, `tools/panel_overlap.py`).
+The gate listed 7 zeroed and 46 big-drop roofs, all rendered and judged by eye
+only. 94 Barry Ave has 243 panels on its reshaped outline, as one face across
+the real ridge: faces on a modelled roof (no LiDAR) are still open. NOT DONE:
+(a) the other regions behind their photo are not rebuilt (issue #157);
+untested: how the photo roof reader does on a 0.15 m photo;
 (b) demolished buildings in no-LiDAR towns: the demolished stage does nothing
 without a survey-year photo. Against the photo the outlines were traced from
 (0.3 m, 2019-21) its screen took 22 of 510 outlines and 2 of 5 buildings seen
