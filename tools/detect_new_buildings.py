@@ -14,12 +14,16 @@ LINZ outline already covers becomes a candidate outline:
   * at least MIN_M2 and at most MAX_M2 (sheds and stray blobs below, car
     parks and fields above),
   * mean confidence of at least MIN_SCORE,
-  * not on an existing outline (less than OVERLAP_MAX of it on one),
+  * not on existing outlines (less than OVERLAP_MAX of it on all of them
+    together),
   * tidied: a near-rectangular blob becomes its minimum rotated rectangle,
-    anything else is simplified to straight edges.
+    anything else is simplified to straight edges,
+  * clear of every existing outline: what the tidied shape shares with LINZ
+    outlines is cut away, and the largest piece left must still reach MIN_M2.
 
 Candidates get ids from DETECTED_ID_BASE up (no LINZ id is that large) and
-"source": "photo_detected". --apply keeps LINZ's file as
+"source": "photo_detected". A building found again by a later run keeps its
+id (kept_ids). --apply keeps LINZ's file as
 building_outlines.linz.geojson the first time and writes the union, so the
 rest of the pipeline treats them as ordinary buildings;
 tools/predict_photo_shape.py then reads their roofs from the photo (the
@@ -46,6 +50,7 @@ import zlib
 from pathlib import Path
 
 import numpy as np
+from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -120,6 +125,61 @@ def outgrown(poly, hits):
             and h.intersection(poly).area >= OUTGROWN_HELD * h.area):
         return held[0]
     return None
+
+
+def kept_ids(polys, before, base):
+    """An id for each candidate. One that shares at least half of the smaller
+    shape with a building found by an earlier run keeps that building's id
+    (each earlier id once, largest share first); the rest take unused ids
+    above every earlier one. Numbering by position gave every building after
+    a dropped candidate a new id, which rebuilds it and breaks links to it."""
+    pairs = []
+    for i, p in enumerate(polys):
+        for bid, q in before:
+            if p.intersects(q):
+                share = p.intersection(q).area / max(min(p.area, q.area), 1e-9)
+                if share >= 0.5:
+                    pairs.append((share, i, bid))
+    ids, used = {}, set()
+    for share, i, bid in sorted(pairs, reverse=True):
+        if i not in ids and bid not in used:
+            ids[i] = bid
+            used.add(bid)
+    nxt = max([base - 1] + [bid for bid, _ in before]) + 1
+    for i in range(len(polys)):
+        if i not in ids:
+            ids[i] = nxt
+            nxt += 1
+    return [ids[i] for i in range(len(polys))]
+
+
+def on_existing(poly, hits):
+    """True when LINZ outlines together cover more than OVERLAP_MAX of the
+    finder's building. Measured against each outline on its own, one blob over
+    a row of six 123 m2 terraced units (794 m2, 15% on each) passed as new and
+    was built on top of all six: 37 pairs of buildings shared panels in
+    Cromwell east and west (15 Dec 2026)."""
+    if not hits:
+        return False
+    return unary_union(hits).intersection(poly).area > OVERLAP_MAX * poly.area
+
+
+def new_outline(poly, linz, tree):
+    """The tidied outline of a finder building LINZ has none for, cut clear
+    of every LINZ outline, or None when under MIN_M2 is left. The rectangle a
+    blob is tidied to can reach over a neighbour the blob itself missed, and
+    two buildings whose outlines share ground both get panels there."""
+    mrr = poly.minimum_rotated_rectangle
+    tidy = mrr if poly.area / max(mrr.area, 1e-9) >= RECT_FILL else poly.simplify(0.75, preserve_topology=True)
+    hits = [linz[int(i)] for i in tree.query(tidy)] if tree is not None else []
+    hits = [h for h in hits if h.intersects(tidy)]
+    if hits:
+        tidy = tidy.difference(unary_union(hits)).buffer(0)
+    if tidy.geom_type == "MultiPolygon":
+        tidy = max(tidy.geoms, key=lambda g: g.area)
+    if tidy.geom_type != "Polygon" or tidy.is_empty or tidy.area < MIN_M2:
+        return None
+    return tidy
 
 
 def reshaped(poly, outline):
@@ -270,7 +330,7 @@ def detect(region, model, thr=0.5, recut=False, photo=None):
         hits = [linz[i] for i in near]
         inside = geometry_mask([poly], out_shape=prob.shape, transform=tr, invert=True)
         score = float(prob[inside].mean()) if inside.any() else 0.0
-        if any(h.intersection(poly).area > OVERLAP_MAX * poly.area for h in hits):
+        if on_existing(poly, hits):
             k = outgrown(poly, hits)
             if k is not None and score >= KEEP_SCORE_MIN and linz_ids[near[k]] not in drawn:
                 g = reshaped(poly, hits[k])
@@ -279,15 +339,21 @@ def detect(region, model, thr=0.5, recut=False, photo=None):
             continue
         if score < MIN_SCORE:
             continue
-        mrr = poly.minimum_rotated_rectangle
-        tidy = mrr if poly.area / max(mrr.area, 1e-9) >= RECT_FILL else poly.simplify(0.75, preserve_topology=True)
-        if tidy.geom_type != "Polygon" or tidy.is_empty:
+        tidy = new_outline(poly, linz, tree)
+        if tidy is None:
             continue
         out.append((tidy, score))
     feats = []
-    for n, (poly, score) in enumerate(sorted(out, key=lambda p: (-p[0].centroid.y, p[0].centroid.x))):
+    out = sorted(out, key=lambda p: (-p[0].centroid.y, p[0].centroid.x))
+    raw_path = d / "building_outlines_detected_raw.geojson"
+    before = json.loads(raw_path.read_text())["features"] if raw_path.exists() else []
+    ids = kept_ids([p for p, _ in out],
+                   [(int(f["properties"]["building_id"]), shape(f["geometry"])) for f in before
+                    if f["properties"].get("source") == "photo_detected"],
+                   detected_id(region, 0))
+    for bid, (poly, score) in zip(ids, out):
         feats.append({"type": "Feature", "geometry": poly.__geo_interface__,
-                      "properties": {"building_id": detected_id(region, n), "source": "photo_detected",
+                      "properties": {"building_id": bid, "source": "photo_detected",
                                      "detect_score": round(score, 3), "area_m2": round(poly.area, 1),
                                      "capture_source_name": "detected in the region's photo (tools/detect_new_buildings.py)",
                                      "use": "Unknown", "name": ""}})

@@ -668,7 +668,8 @@ figure for the same thing. Code enforces this:
   outlines for buildings in the photo that LINZ lacks (`photo_detected`, ids
   from 900,000,000) and gives an outline its building has outgrown the
   photo's shape under its LINZ id (`photo_reshaped`: one outline held, 1.4
-  times its area, 40 m2 beyond it). LINZ's file is kept as
+  times its area, 40 m2 beyond it). A detected outline is cut clear of
+  every LINZ outline and keeps its id when a later run finds it again. LINZ's file is kept as
   `building_outlines.linz.geojson`. Not a build stage: run it by hand before
   a region's build. The outgrown rule is judged by eye only.
 - `src/s3_rasters.py` probes LERC decoding with system GDAL and Rasterio;
