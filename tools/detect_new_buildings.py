@@ -22,7 +22,8 @@ LINZ outline already covers becomes a candidate outline:
     outlines is cut away, and the largest piece left must still reach MIN_M2.
 
 Candidates get ids from DETECTED_ID_BASE up (no LINZ id is that large) and
-"source": "photo_detected". --apply keeps LINZ's file as
+"source": "photo_detected". A building found again by a later run keeps its
+id (kept_ids). --apply keeps LINZ's file as
 building_outlines.linz.geojson the first time and writes the union, so the
 rest of the pipeline treats them as ordinary buildings;
 tools/predict_photo_shape.py then reads their roofs from the photo (the
@@ -124,6 +125,32 @@ def outgrown(poly, hits):
             and h.intersection(poly).area >= OUTGROWN_HELD * h.area):
         return held[0]
     return None
+
+
+def kept_ids(polys, before, base):
+    """An id for each candidate. One that shares at least half of the smaller
+    shape with a building found by an earlier run keeps that building's id
+    (each earlier id once, largest share first); the rest take unused ids
+    above every earlier one. Numbering by position gave every building after
+    a dropped candidate a new id, which rebuilds it and breaks links to it."""
+    pairs = []
+    for i, p in enumerate(polys):
+        for bid, q in before:
+            if p.intersects(q):
+                share = p.intersection(q).area / max(min(p.area, q.area), 1e-9)
+                if share >= 0.5:
+                    pairs.append((share, i, bid))
+    ids, used = {}, set()
+    for share, i, bid in sorted(pairs, reverse=True):
+        if i not in ids and bid not in used:
+            ids[i] = bid
+            used.add(bid)
+    nxt = max([base - 1] + [bid for bid, _ in before]) + 1
+    for i in range(len(polys)):
+        if i not in ids:
+            ids[i] = nxt
+            nxt += 1
+    return [ids[i] for i in range(len(polys))]
 
 
 def on_existing(poly, hits):
@@ -317,9 +344,16 @@ def detect(region, model, thr=0.5, recut=False, photo=None):
             continue
         out.append((tidy, score))
     feats = []
-    for n, (poly, score) in enumerate(sorted(out, key=lambda p: (-p[0].centroid.y, p[0].centroid.x))):
+    out = sorted(out, key=lambda p: (-p[0].centroid.y, p[0].centroid.x))
+    raw_path = d / "building_outlines_detected_raw.geojson"
+    before = json.loads(raw_path.read_text())["features"] if raw_path.exists() else []
+    ids = kept_ids([p for p, _ in out],
+                   [(int(f["properties"]["building_id"]), shape(f["geometry"])) for f in before
+                    if f["properties"].get("source") == "photo_detected"],
+                   detected_id(region, 0))
+    for bid, (poly, score) in zip(ids, out):
         feats.append({"type": "Feature", "geometry": poly.__geo_interface__,
-                      "properties": {"building_id": detected_id(region, n), "source": "photo_detected",
+                      "properties": {"building_id": bid, "source": "photo_detected",
                                      "detect_score": round(score, 3), "area_m2": round(poly.area, 1),
                                      "capture_source_name": "detected in the region's photo (tools/detect_new_buildings.py)",
                                      "use": "Unknown", "name": ""}})

@@ -71,6 +71,16 @@ class NotOnExistingTest(unittest.TestCase):
         self.assertIsNone(D.new_outline(box(1, 1, 40, 14), self.units, self.tree))
 
 
+class KeptIdsTest(unittest.TestCase):
+    def test_a_building_found_again_keeps_its_id_when_an_earlier_one_is_dropped(self):
+        before = [(900000000, box(0, 0, 10, 10)), (900000001, box(20, 0, 30, 10)), (900000002, box(40, 0, 50, 10))]
+        now = [box(20.5, 0, 30, 10), box(40, 0, 50, 9), box(80, 0, 90, 10)]     # the first is gone, one is new
+        self.assertEqual(D.kept_ids(now, before, 900000000), [900000001, 900000002, 900000003])
+
+    def test_first_run_numbers_from_the_base(self):
+        self.assertEqual(D.kept_ids([box(0, 0, 5, 5), box(9, 9, 12, 12)], [], 900000000), [900000000, 900000001])
+
+
 class ApplyTest(unittest.TestCase):
     def test_reshaped_outline_replaces_linz_geometry_and_keeps_its_id(self):
         feat = lambda bid, g, **p: {"type": "Feature", "geometry": g.__geo_interface__,   # noqa: E731
