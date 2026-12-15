@@ -1,5 +1,36 @@
 # Backlog
 
+Panels of two buildings drawn over each other (2/14 Vancouver Drive,
+#5370945 and #5373415, 15 Dec). Measured on v100 (the VM's `data/regions`,
+same build as published): 226 pairs of buildings share more than 0.2 m2 of
+panel among 63,828 buildings with panels in 46 regions
+(`tools/panel_overlap.py`). Cause, by pair: 169 where an outline that
+replaced the surveyed one reaches over the neighbour's surveyed outline (150
+of them the roof-line reader's own roof edge: `line_reader.reader_edge` keeps
+the reader's edge when the surveyed outline covers too little of the roof it
+sees, and two units under one roof are one roof in the photo; the rest the
+point-roof edge or the paid reader), 56 where an outline detected on the photo
+(`tools/detect_new_buildings.py`, ids from 900,000,000) lies over a row of
+surveyed houses, 1 with outlines clear. In code: (1)
+`outline_fit.keep_apart` (in `fitted_outlines`, `SOLAR_OUTLINES_APART`):
+no outline covers ground surveyed as another building. On v100's inputs,
+pairs of overlapping outlines go from 861 to 0 among 66,265; 1,130 outlines
+change and 43 buildings are left without ground of their own (3 detected
+outlines, about 30 sheds slid onto the house beside them) and get no
+layout. Against 174 hand-drawn outlines built blind, 17 move: 14 nearer the
+drawn outline, 3 further (0.014 IoU at most). The three shared roofs built
+off and on: `docs/review/shared_roof_15dec.jpg` (overlap 38.9, 83.2 and
+36.7 m2 before, none after; judged by the agent's eye only). (2)
+`emit_region` records `panel_overlap` in each summary and
+`tools/predeploy_check.py` fails a release with any pair or an unmeasured
+region (`tests/test_panel_overlap.py`, on the real pair's v100 panels). NOT
+DONE: no region is rebuilt, so the live map still shows the overlaps; every
+region must be re-emitted before the gate can pass. Not judged by the owner.
+Open: the reader still writes a whole-roof edge for a shared roof (the build
+now cuts it at the party wall; the faces under it are the whole roof's);
+detected outlines over surveyed houses should be dropped where they are
+made; build keys do not follow a neighbour's reading.
+
 Cromwell's roofs are behind the photo (94 Barry Ave, #1644407, 14 Dec).
 Cromwell has no LiDAR; what is old is the LINZ outlines (traced from 2019-21
 photos) and the photo the roofs were read from (Oct 2023 - Feb 2024), under a

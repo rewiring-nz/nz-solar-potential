@@ -24,6 +24,8 @@ LINZ NZ Building Outlines for each region. An outline is the surveyed wall line,
 
 Where a labeller has moved or redrawn the outline in the markup tool, the drawn outline replaces the surveyed one (and any automatic slide onto the LiDAR) everywhere the build reads outlines.
 
+Where a reading of the roof replaces the surveyed outline (a roof edge traced on the photo or fitted to the LiDAR), it cannot take ground surveyed as another building. Two units under one roof look like one roof in a photo; each keeps its own side of the party wall, and ground two outlines still share goes to the building whose surveyed outline is nearer. An outline that lies mostly over other buildings' surveyed ground gets no panels of its own.
+
 **Source:** `src/fetch_data.py · src/outline_fit.py`
 
 ### Fetch the surface model and photos

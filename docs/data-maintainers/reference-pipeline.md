@@ -114,6 +114,7 @@ region and resumes interrupted work.
 | `SOLAR_DEMOLISHED_MAX_USD` | Referee spend at which it stops, per region; default USD $5 |
 | `SOLAR_DEMOLISHED=0` | Skip demolition screening |
 | `SOLAR_OUTLINE_FIT=0` | Skip fitting outlines to the roof |
+| `SOLAR_OUTLINES_APART=0` | Let a building's outline cover its neighbour's surveyed ground (A/B only; the deploy gate fails on overlapping panels) |
 | `SOLAR_REPEAT_ROOFS=0` | Skip agreeing identical roofs |
 | `SOLAR_SELECTED_FACES=0` | District build: use only the fallback roof geometry. The local pipeline always sets it to `1` |
 | `SOLAR_OUTLINE_SOURCE=wfs` | Fetch building outlines from LINZ WFS instead of the council GeoPackage |

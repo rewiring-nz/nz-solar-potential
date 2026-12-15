@@ -29,6 +29,9 @@ WHAT IS FLAGGED, worst first:
              Proportional alone flags every small shed; absolute alone flags
              every large roof.
   WITHHELD   newly carries a no_estimate_reason having been estimated before.
+  OVERLAP    panels of two different buildings share ground (each region's
+             summary `panel_overlap`, src/panel_overlap.py), or a region was
+             emitted without that measure.
 
 A drop is not automatically wrong -- better geometry legitimately removes
 panels that were overlapping a ridge: on some faces better geometry adds
@@ -173,7 +176,7 @@ def main():
     # Each carries a per-building [panel_count, kwh] ladder; that is what the
     # gate compares. The merged file is read only where a checkout still has
     # one and no summaries.
-    twice, unchecked = {}, []
+    twice, unchecked, overlapping = {}, [], []
     summary_files = sorted(summaries.rglob("*.json")) if summaries.is_dir() else []
     if a.candidate_dir and not summary_files:
         print("candidate has no regional summaries")
@@ -233,6 +236,19 @@ def main():
                 unchecked.append(f"{region}: workings do not reproduce kWh {w}")
             elif not (sun / f"{region}.json").exists():
                 unchecked.append(f"{region}: no sunlight file for the workings")
+        # NO TWO BUILDINGS' PANELS IN ONE PLACE. emit_region measures every
+        # region (src/panel_overlap.py); v100 shipped 226 pairs, the worst
+        # two units under one roof each drawn with the whole roof's panels
+        # (2/14 Vancouver Drive). A region emitted before the measure
+        # existed cannot ship either: it has not been looked at.
+        for sp in summary_files:
+            region = summary_name(sp)
+            po = json.loads(sp.read_text()).get("panel_overlap")
+            if not isinstance(po, dict) or not isinstance(po.get("pairs"), int):
+                overlapping.append(f"{region}: not measured (emitted before the check existed)")
+            elif po["pairs"]:
+                worst = ", ".join(f"#{w[0]} x #{w[1]} {w[2]} m2" for w in (po.get("worst") or [])[:3])
+                overlapping.append(f"{region}: {po['pairs']} pairs  {worst}")
     else:
         new = {int(f["properties"]["building_id"]): f["properties"]
                for f in json.loads(newp.read_text())["features"]
@@ -354,7 +370,12 @@ def main():
     for u in unchecked[:a.top]:
         print("    " + u)
 
-    bad = (len(zeroed) + len(withheld) + len(twice) + len(unchecked) + len(lost_regions) + len(regressed)
+    print(f"\n  PANELS OF DIFFERENT BUILDINGS OVERLAP: {len(overlapping)} regions")
+    for u in overlapping[:max(a.top, 60)]:
+        print("    " + u)
+
+    bad = (len(zeroed) + len(withheld) + len(twice) + len(unchecked) + len(overlapping)
+           + len(lost_regions) + len(regressed)
            + (len(gone) > GONE_MAX) + bool(total_drop))
     print(f"\n  {'LOOK AT THESE BEFORE DEPLOYING' if bad else 'nothing zeroed or newly withheld'}")
     print("  These lists name roofs to render, not verdicts: fewer panels can be a")

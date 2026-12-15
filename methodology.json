@@ -216,7 +216,7 @@
     },
     {
      "title": "Lining the data up",
-     "text": "The photo and the laser scan were taken in different years, and roofs lean in the photo. Each roof's lean is measured (up to 4 m) and its drawing moved onto the photo. An outline that sits off the scanned roof is slid onto it, up to 2 m, keeping its shape.",
+     "text": "The photo and the laser scan were taken in different years, and roofs lean in the photo. Each roof's lean is measured (up to 4 m) and its drawing moved onto the photo. An outline that sits off the scanned roof is slid onto it, up to 2 m, keeping its shape. No outline may cover ground surveyed as the building next door: two units under one roof each keep their own side of the party wall.",
      "facts": [
       {
        "label": "Largest lean looked for",
@@ -295,13 +295,18 @@
         "file": "src/outline_fit.py"
        },
        {
+        "name": "SOLAR_OUTLINES_APART",
+        "file": "src/outline_fit.py"
+       },
+       {
         "name": "SOLAR_PHOTO_LEAN",
         "file": "src/register_imagery.py"
        }
       ],
       "tests": [
        "tests/test_register_imagery.py",
-       "tests/test_hand_outline.py"
+       "tests/test_hand_outline.py",
+       "tests/test_panel_overlap.py"
       ],
       "judge": "markup"
      }
