@@ -432,20 +432,23 @@
   .legend-panels { display: flex; gap: 2px; }
   .legend-panels span { width: 11px; height: 18px; background: rgba(38,109,182,0.75);
     border: 1.5px solid #0e2c4e; border-radius: 2px; display: inline-block; }
+  /* Search suggestions: a card in the dashboard's own surface, one row per
+     result with the street on top and the suburb and town under it. */
   .addr-results {
-    background: #1c1f26; border: 1px solid #555; border-radius: 6px; overflow: hidden;
-    max-height: 240px; overflow-y: auto; display: none;
+    background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-md);
+    box-shadow: var(--shadow-1), 0 12px 32px rgba(0,0,0,.32); padding: 6px; box-sizing: border-box;
+    max-height: min(440px, calc(var(--ui-vh) - 80px)); overflow-y: auto; display: none;
   }
   /* Collapsed search: an icon beside the dashboard that opens into a field. */
   .addr-search { position: absolute; top: 12px; left: 336px; z-index: 4; display: flex;
     align-items: flex-start; }
   .addr-search input { width: 0; padding: 0; border: none; opacity: 0; pointer-events: none;
-    box-sizing: border-box; background: #2e3440; color: #fff; border-radius: 6px; font-size: 13px;
+    box-sizing: border-box; background: #2e3440; color: #fff; border-radius: var(--r-sm); font-size: 14px;
     transition: width .16s ease, opacity .16s ease, padding .16s ease; margin-left: 6px; height: 34px; }
-  .addr-search.open input { width: 260px; opacity: 1; pointer-events: auto; padding: 7px 10px;
+  .addr-search.open input { width: 320px; opacity: 1; pointer-events: auto; padding: 7px 10px;
     border: 1px solid #666; }
   .addr-search input::placeholder { color: var(--ink-3); }
-  .addr-results { position: absolute; top: 40px; left: 40px; width: 260px; z-index: 10; }
+  .addr-results { position: absolute; top: 40px; left: 40px; width: 320px; z-index: 10; }
   /* Secondary actions live out of the way, bottom-left. */
   #corner-actions { position: absolute; bottom: 24px; left: 12px; z-index: 4;
     display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
@@ -512,10 +515,21 @@
   /* Layer toggles read their state from a dot rather than the word "Off",
      so the row is the same length whichever way it is set. */
 
-  .addr-results div { padding: 7px 10px; font-size: 12.5px; cursor: pointer; color: #eee; }
-  .addr-results div:hover, .addr-results div.active { background: #266db6; color: #fff; }
-  .addr-results div.addr-note, .addr-results div.addr-note:hover { cursor: default;
-    background: none; color: var(--ink-3); font-size: 12px; line-height: 1.35; }
+  .addr-results div[data-i] { display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    border-radius: var(--r-sm); cursor: pointer; color: var(--ink); transition: background var(--ease); }
+  .addr-results .addr-ico { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid;
+    place-items: center; background: var(--surface-2); color: var(--ink-3); }
+  .addr-results .addr-ico svg { width: 16px; height: 16px; display: block; }
+  .addr-results .addr-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .addr-results .addr-main { font-size: 14.5px; font-weight: 600; line-height: 1.25;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .addr-results .addr-sub { font-size: 12px; line-height: 1.3; color: var(--ink-3);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* The active row is the one Enter opens; the pointer and the arrow keys
+     both move it, so only one row is ever lit. */
+  .addr-results div[data-i].active { background: var(--card-hover); }
+  .addr-results div[data-i].active .addr-ico { background: var(--brand-grad); color: var(--on-brand); }
+  .addr-results div.addr-note { padding: 8px 10px 6px; color: var(--ink-3); font-size: 12.5px; line-height: 1.4; }
   /* Horizontal, directly under the headline figure it controls, so the number
      and the control that moves it read as one thing. */
   .hslider-wrap { width: 100%; margin-top: var(--s3); }
@@ -1052,8 +1066,11 @@
     .addr-search:focus-within { border-color: var(--accent); }
     .addr-results { top: 52px; left: 0; right: 0; width: auto; max-height: min(50vh, 50dvh); border-radius: 12px;
       box-shadow: 0 8px 24px rgba(0,0,0,.4); }
-    .addr-results div { padding: 13px 14px; font-size: 15px; }
-    .addr-results div + div { border-top: 1px solid var(--line); }
+    .addr-results div[data-i] { padding: 10px; gap: 12px; }
+    .addr-results .addr-ico { width: 36px; height: 36px; }
+    .addr-results .addr-main { font-size: 16px; }
+    .addr-results .addr-sub { font-size: 13px; }
+    .addr-results div.addr-note { font-size: 14px; }
     #zoom-hint { top: calc(var(--m-top) + 58px); }
 
     /* Map buttons: under the search, thumb-sized. Pinch zooms, so the
@@ -1221,7 +1238,6 @@
   html.light .disclaimer-card a { color: #a3201f; }
   html.light .dashboard .slider-row label { color: var(--ink-2); }
   html.light .coverage-select { color: var(--ink); background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
-  html.light .addr-results { background: #f3f5f8; border-color: rgba(15,20,30,0.15); }
   html.light .addr-search input { color: var(--ink); background: #f3f5f8; }
   html.light .addr-search.open input { border-color: rgba(15,20,30,0.15); }
   html.light #page-navigation a { color: var(--ink-2); }
@@ -1230,7 +1246,6 @@
   html.light #panel-edit-bar .pe-delta, html.light #panel-edit-bar .pe-sent { color: #12703a; }
   html.light #panel-edit-bar .pe-hint { color: #4a5560; }
   html.light .flag-wrap { border-top-color: rgba(15,20,30,0.15); }
-  html.light .addr-results div { color: var(--ink); }
   html.light .sys-size { background: rgba(15,20,30,.05); }
   html.light .sys-head { color: var(--ink-2); }
   html.light .sys-head label { color: var(--ink); }
@@ -1302,7 +1317,6 @@
   html.light .cost-tier input, html.light #bug-note {
     background: #fff !important; color: var(--ink) !important; border: 1px solid rgba(15,20,30,0.25) !important; }
   html.light .addr-search input::placeholder { color: #8a929e; }
-  html.light .addr-results { background: #fff; border-color: rgba(15,20,30,0.18); color: var(--ink); }
   html.light .panel-econ-btn { background: #eef1f5; color: var(--ink); }
   html.light .panel-econ-btn:hover { background: #e2e7ee; }
   html.light .side-panel { box-shadow: 0 8px 28px rgba(0,0,0,0.18); }
@@ -4977,13 +4991,38 @@ map.on("load", async () => {
     };
     const SUGGEST_HEAD = `<div class="addr-note">No exact match. Did you mean:</div>`;
     let matches = [];
+    // One suggestion row: an icon, the street (or area) and, under it, the
+    // suburb and town -- the part of the label after its first comma.
+    const svg = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+    const ICON_PIN = svg(`<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>`);
+    const ICON_AREA = svg(`<path d="M9 4 3 6.5v13.5l6-2.5 6 2.5 6-2.5V4l-6 2.5L9 4z"/><path d="M9 4v13.5M15 6.5V20"/>`);
+    const ICON_STREET = svg(`<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/>`);
+    const rowHtml = (x, i) => {
+      let main = x.addr, sub = "", icon = ICON_PIN;
+      if (x.coords) sub = "Coordinates";
+      else if (x.town) { main = x.addr.replace(/ \(area\)$/, ""); sub = "Area"; icon = ICON_AREA; }
+      else {
+        const cut = x.addr.indexOf(", ");
+        if (cut > 0) { main = x.addr.slice(0, cut); sub = x.addr.slice(cut + 2); }
+        if (x.suggestText) icon = ICON_STREET;
+      }
+      return `<div data-i="${i}"${i ? "" : ' class="active"'}><span class="addr-ico">${icon}</span>` +
+        `<span class="addr-txt"><span class="addr-main">${escHtml(main)}</span>` +
+        (sub ? `<span class="addr-sub">${escHtml(sub)}</span>` : "") + `</span></div>`;
+    };
+    const setActive = (el) => {
+      const was = results.querySelector("div[data-i].active");
+      if (!el || el === was) return;
+      if (was) was.classList.remove("active");
+      el.classList.add("active");
+    };
     input.addEventListener("input", () => {
       const q = input.value.trim().toLowerCase();
       if (q.length < 2) { results.style.display = "none"; return; }
       const co = parseCoords(q);
       if (co) {
         matches = [{ addr: "Go to " + co.lat.toFixed(5) + ", " + co.lng.toFixed(5), coords: co }];
-        results.innerHTML = `<div data-i="0">${matches[0].addr}</div>`;
+        results.innerHTML = rowHtml(matches[0], 0);
         results.style.display = "block";
         return;
       }
@@ -5005,7 +5044,7 @@ map.on("load", async () => {
       const raw = input.value;
       matches = AddressSearch.search(pools, raw, { places: PLACES });
       if (matches.length) {
-        results.innerHTML = matches.map((x, i) => `<div data-i="${i}">${escHtml(x.addr)}</div>`).join("");
+        results.innerHTML = matches.map(rowHtml).join("");
         results.style.display = "block";
         return;
       }
@@ -5021,7 +5060,7 @@ map.on("load", async () => {
       }
       const note = sugg.some(x => x.streetOnly) && sugg[0].streetOnly
         ? `<div class="addr-note">That number isn't in the map's address list. Streets like it:</div>` : SUGGEST_HEAD;
-      results.innerHTML = note + matches.map((x, i) => `<div data-i="${i}">${escHtml(x.addr)}</div>`).join("");
+      results.innerHTML = note + matches.map(rowHtml).join("");
       results.style.display = "block";
     });
     const pick = (item) => {
@@ -5037,8 +5076,17 @@ map.on("load", async () => {
       const d = e.target.closest("div[data-i]");
       if (d) pick(matches[+d.dataset.i]);
     });
+    results.addEventListener("mouseover", e => setActive(e.target.closest("div[data-i]")));
     input.addEventListener("keydown", e => {
-      if (e.key === "Enter" && matches.length) pick(matches[0]);
+      const cur = results.querySelector("div[data-i].active");
+      if ((e.key === "ArrowDown" || e.key === "ArrowUp") && cur && results.style.display !== "none") {
+        e.preventDefault();
+        const rows = [...results.querySelectorAll("div[data-i]")];
+        const next = rows[(rows.indexOf(cur) + (e.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length];
+        setActive(next);
+        next.scrollIntoView({ block: "nearest" });
+      }
+      if (e.key === "Enter" && matches.length) pick(matches[cur ? +cur.dataset.i : 0]);
       if (e.key === "Escape") results.style.display = "none";
     });
     // The search is collapsed to an icon so the dashboard can sit at the top of
