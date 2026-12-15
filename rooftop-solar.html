@@ -1734,8 +1734,19 @@ function startView() {
   return DEFAULT_VIEW;
 }
 
+// The canvas resolution rule is MapNavigation.pixelRatio. Read again on every
+// window resize, because browser zoom and a move to another monitor change
+// the device's ratio.
+function mapPixelRatio() {
+  return MapNavigation.pixelRatio({
+    dpr: window.devicePixelRatio,
+    coarse: window.matchMedia("(pointer: coarse)").matches,
+    shortSide: Math.min(window.screen.width, window.screen.height),
+  }, location.href);
+}
+
 const map = new maplibregl.Map({
-  preserveDrawingBuffer: true,  // lets the bug-report button export the canvas
+  pixelRatio: mapPixelRatio(),
   container: "map",
   style: {
     version: 8,
@@ -1794,6 +1805,10 @@ function limitToNZ() {
 }
 limitToNZ();
 map.on("resize", limitToNZ);
+window.addEventListener("resize", () => {
+  const ratio = mapPixelRatio();
+  if (ratio !== map.getPixelRatio()) map.setPixelRatio(ratio);
+});
 const mapInteraction = new MapLayers.Interaction(map);
 window.mapInteraction = mapInteraction;
 MapNavigation.bindLinks(map, document.querySelectorAll("[data-map-page]"));

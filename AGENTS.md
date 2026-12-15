@@ -1203,6 +1203,15 @@ figure for the same thing. Code enforces this:
   exclusion treat them as the panel. Measured at z20 in Wānaka: 152 of 152
   panels on screen gridded, 44 of 44 at 20% density, a 16 ms rebuild on
   `moveend`.
+- The map canvas is drawn at no more than 1.5 device pixels per CSS pixel on
+  a tablet (touch screen, short side 600 CSS px or more) and 2 elsewhere
+  (`MapNavigation.pixelRatio` in `map_navigation.js`, read by
+  `mapPixelRatio` in `rooftop-solar.html` at load and on resize;
+  `tests/test_map_navigation.js`). On a 1480 x 924 view at a device ratio of
+  2 the canvas falls from 5.47 to 3.08 megapixels. Laptops and desktops at 2
+  or under are unchanged. `?quality=full` draws every device pixel. Frame
+  times on a tablet have not been measured: the Mac it was checked on is not
+  limited by pixels drawn.
 - On wide screens the roof card takes the all-buildings dashboard's place:
   opening a roof slides the dashboard out to the left and the card in where
   it was, and the search box and corner buttons move to the card's right edge

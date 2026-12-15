@@ -47,6 +47,10 @@ On a loopback server, the root `rooftop-solar.html` reads the latest combined
 local `data/` outputs, not the published bucket configured in `site-config.js`.
 Use `?data=published` to inspect that configured deployment instead. Public
 sites and immutable local-release URLs keep their deployment-pinned data.
+
+On tablets and phones the map is drawn slightly below the screen's full
+resolution so it stays smooth. Add `?quality=full` to the address to draw it at
+full resolution.
 On a local server, a note at the foot of **Tools & docs** says whether the map is showing this computer's build data or the published data. Its links open in a new tab.
 A successful local build does not publish it, and a single-area build replaces
 the current combined map with that area; earlier areas' regional outputs remain

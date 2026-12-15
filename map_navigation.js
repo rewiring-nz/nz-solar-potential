@@ -81,7 +81,24 @@
     };
   }
 
-  const api = { capturePipelineToken, viewFromURL, linkFor, bindLinks, dataSettings };
+  // DRAWING RESOLUTION: device pixels drawn per CSS pixel of the map canvas.
+  // Capped at 1.5 on a tablet (a touch screen whose short side is 600 CSS px
+  // or more) and at 2 everywhere else. Tablets report 2 and phones 2.6-3, so
+  // drawing every device pixel is 1.8 times the cap's pixels on a tablet and
+  // up to 2.25 times on a phone, and the cost of a frame on a mobile graphics
+  // chip rises with the pixels drawn. The aerial photo is served at 256 px
+  // per 256 CSS px, so it is already upsampled past a ratio of 1 and loses
+  // nothing; only the vector lines soften. Screens at 2 or under without
+  // touch (laptops, desktops) draw as before. ?quality=full draws every
+  // device pixel on any device.
+  function pixelRatio(device, href) {
+    const dpr = device.dpr > 0 ? device.dpr : 1;
+    if (new URL(href).searchParams.get("quality") === "full") return dpr;
+    const tablet = !!device.coarse && device.shortSide >= 600;
+    return Math.min(dpr, tablet ? 1.5 : 2);
+  }
+
+  const api = { capturePipelineToken, viewFromURL, linkFor, bindLinks, dataSettings, pixelRatio };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.MapNavigation = api;
 })(globalThis);
