@@ -255,6 +255,11 @@ def _build_one(building_id):
                                BUILDING_TIME_BUDGET_S + (_area - 1500) * 0.6)))
     _set_alarm(budget)
     try:
+        # an outline that lies over its neighbours' surveyed ground has no
+        # roof of its own (outline_fit.keep_apart): a layout here would be
+        # drawn over theirs
+        if bool(_CTX["gdf"].loc[building_id].get("outline_covered", False)):
+            return _no_estimate_only(building_id, "covered")
         return _build_one_inner(building_id)
     except _BuildingTimeout:
         print(f"  building {building_id} DROPPED: over {budget}s budget",
@@ -288,6 +293,7 @@ NO_ESTIMATE_REASONS = {
     "demolished":    "Recorded as demolished or replaced since the survey",
     "timed_out":     "Too complex to finish modelling",
     "failed":        "Modelling failed on this building",
+    "covered":       "Its roof could not be told apart from the building beside it",
 }
 
 
