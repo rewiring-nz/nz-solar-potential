@@ -192,8 +192,17 @@ def check(region, version=None, site_config=None):
     from src.fetch_dem_wide import mosaic_has_terrain
     wide = DATA / "dem_wide_mosaic.tif"
     has = mosaic_has_terrain(wide, [region]) if wide.exists() else False
+    # The centre of a coastal locality's box can be sea, where the DEM has no
+    # height (Breaker Bay, Lyall Bay, Dec 2026): then the buildings decide.
+    under = None
+    if not has and wide.exists() and pts:
+        with rasterio.open(wide) as r:
+            if r.crs and r.crs.to_epsg() == 2193:
+                under, _ = valid_share(wide)
     if has:
         R.ok("distant terrain")
+    elif under is not None and under >= 0.99:
+        R.ok("distant terrain", "box centre is sea; height under the buildings")
     else:
         R.fail("distant terrain", "the wide DEM has no height here: run src/fetch_regions.py for the region, then rebuild")
 

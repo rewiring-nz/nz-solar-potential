@@ -32,12 +32,19 @@ if [ "${1:-}" = "--push-reviewed" ]; then
 fi
 
 echo "=== pull the served set ==="
-for f in panel_layouts.pmtiles buildings.pmtiles building_cells.pmtiles addresses.json \
+for f in panel_layouts.pmtiles buildings.pmtiles building_cells.pmtiles \
          assumptions.json seasonal_curves.json build_summary.json markup_lines.geojson; do
   gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone "$ZONE" --quiet "$VM:~/solar-map/data/$f" "data/$f" || { echo "FATAL: could not pull $f"; exit 1; }
 done
 # roof_fit.json (the placement warning, tools/roof_fit.py): absent from a
 # combine that predates it, and a stale local copy would name another build's roofs.
+# The address index is one file up to combine_regions.ADDR_SHARD_AT addresses
+# and a folder of shards above it (first sharded with Wellington City, 161,802
+# addresses): pull whichever the combine wrote, and drop the other kind left
+# here by an earlier pull so it cannot be published beside it.
+rm -f data/addresses.json
+gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone "$ZONE" --quiet "$VM:~/solar-map/data/addresses.json" data/addresses.json 2>/dev/null \
+  || { rm -f data/addresses.json; echo "(no addresses.json in the served set: the index is sharded)"; }
 rm -f data/roof_fit.json
 gcloud compute scp --tunnel-through-iap --project="$PROJECT" --zone "$ZONE" --quiet "$VM:~/solar-map/data/roof_fit.json" data/roof_fit.json \
   || echo "WARNING: no roof_fit.json on the VM: this version shows no placement warnings"
@@ -64,6 +71,7 @@ for d in building_detail heatmap_tiles summaries seasonal_curves addresses sun; 
   rm -rf "data/$d.pull"
 done
 [ -f data/addresses.json ] && [ -d data/addresses ] && rm -rf data/addresses   # flat file wins when both exist
+[ -f data/addresses.json ] || [ -f data/addresses/index.json ] || { echo "FATAL: no address index pulled (neither addresses.json nor addresses/index.json)"; exit 1; }
 
 echo "=== what the VM built ==="
 $PY -c "import json; s=json.load(open('data/build_summary.json')); t=s['totals']; print(len(s['regions']), 'regions,', int(t['n']), 'buildings,', int(t['panel_count']), 'panels,', round(t['kwh']/1e6,1), 'GWh; by type:', {k:int(v['n']) for k,v in s['by_type'].items()})"
