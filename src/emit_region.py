@@ -470,6 +470,12 @@ def emit(region, out_root=OUT_ROOT):
             key = (z, *tile_of(cen[0], cen[1], z), p["btype"])
             cell = cells[key]
             cell["n"] += 1
+            # Every cell carries the whole coverage ladder: a cell whose only
+            # buildings have no usable area (Brooklyn, Dec 2026) otherwise has
+            # no kwp_/kwh_ fields and fails the output contract.
+            for pct in COVERAGE_STEPS:
+                cell.setdefault(f"kwp_{pct}", 0.0)
+                cell.setdefault(f"kwh_{pct}", 0.0)
             cell["area"] += area
             cell["panel_count"] += p.get("panel_count") or 0
             cell["fitted_kwp"] += p.get("kwp") or 0.0
