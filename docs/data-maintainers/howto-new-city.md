@@ -146,6 +146,13 @@ python3 -c "import json,sys; print(len(json.load(open('data/out/<region id>/addr
 
 ## 5. Merge a newer survey for changed buildings
 
+After `collect`, before this step, confirm `data/student_faces` holds each
+region's readings (`check_region.py` "roofs read"): a relaunched clone's tar
+left out the readings it had restored, and they were put back from
+`split_<tag>/faces/` in the bucket (five Wellington suburbs). Run the stages
+that follow this step one region at a time: run side by side they share
+`data/solar_potential.geojson.tmp` and one fails.
+
 Where step 2 named `newer_dsm_s3`:
 
 ```sh
@@ -182,6 +189,30 @@ Before the combine that is to be published, every region on disk must be in
 the state that is meant to ship. If a test build changed regions that are
 live, put them back first (`tools/keep_regions.sh restore <label>`; save them
 before any test build with `save`).
+
+**Other work shares the VM's `data/`.** Before the combine, compare the date
+of each live region's `data/out/<region>/summary.json` with the live version:
+a region emitted since then is another build's, and a plain combine would
+publish it (three Cromwell regions and a Cashmere candidate, 15 Dec 2026).
+Name the set instead. Make a folder of links, one per region to ship, each to
+the `data/out/<region>` (or saved copy) that is meant to go out, and combine
+from it into a side folder:
+
+```sh
+.venv/bin/python src/combine_regions.py --regions <ids> \
+    --out-root ~/wcc/out_v102 --dest ~/wcc/v102/data --frozen-inputs
+```
+
+`--frozen-inputs` re-emits nothing and checks every region against the
+output contract. Rehearse the combine and the gate this way while the build
+is still finishing: for Wellington City the rehearsal found a region the
+contract refused and a pull that stopped on the sharded address index (over
+150,000 addresses the index is `data/addresses/`, with no `addresses.json`).
+The pull through the tunnel stalls on a set this size; copy the side folder
+to the private bucket from the VM and down from there
+(`CLOUDSDK_STORAGE_SLICED_OBJECT_DOWNLOAD_THRESHOLD=0` on the Mac), then run
+`tools/predeploy_check.py` and `tools/publish_served.py <N> --keep 3
+--protect <live>`.
 
 Then the [deploy gate and publish](dataset-operations.md#7-publish) as for
 any build, and add the new places to `site-config.js`: `towns` for the search
