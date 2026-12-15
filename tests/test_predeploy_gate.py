@@ -20,7 +20,8 @@ WORKINGS = {"mismatched": 0, "missing_inputs": 0, "faces_mismatched": 0}
 
 
 def summary(ladder, face_m2=None, withheld=None):
-    doc = {"ladder": {str(b): v for b, v in ladder.items()}, "workings": WORKINGS}
+    doc = {"ladder": {str(b): v for b, v in ladder.items()}, "workings": WORKINGS,
+           "panel_overlap": {"min_m2": 0.2, "pairs": 0, "worst": []}}
     if face_m2 is not None:
         doc["face_m2"] = {str(b): v for b, v in face_m2.items()}
     if withheld is not None:
