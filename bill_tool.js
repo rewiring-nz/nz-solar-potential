@@ -822,16 +822,28 @@ function btReturns(cost, save, exportD, opts) {
 // panel colours for EVERY roof come from here, the open one included, so a
 // roof keeps its colours when clicked (audit, 28 Oct: the other roofs were
 // priced by economics.js's older flat-price, discounted model).
+//
+// WITH A BATTERY the panels are priced as the system that is bought: the
+// battery's price is shared across the panels with the solar's, and the
+// split and the values come from the run with the battery. The battery moves
+// solar from export to use on site, so more panels sit on the retail side of
+// the cutoff, and each carries a larger share of the cost. Priced on the
+// solar-only run, adding a battery changed the card's figures and left every
+// panel's colour where it was.
 function btPanelEcon(r, count) {
-  const Y = r.run.year, selfKwh = Y.gen - Y.solarExport;
+  const Y = r.run.year;
   if (!(count > 0) || !(Y.gen > 0)) return null;
-  const costPerPanel = r.solarCost / count;
+  const battery = r.battCost > 0 && !!r.battRet;
+  const ret = battery ? r.battRet : r.solarRet;
+  const exported = battery ? Y.battExport : Y.solarExport;
+  const selfKwh = Y.gen - exported;
+  const costPerPanel = (r.solarCost + (battery ? r.battCost : 0)) / count;
   return {
-    costPerPanel,
+    costPerPanel, battery,
     cutoff: Math.min(count, selfKwh / (Y.gen / count)),
-    retailBE: costPerPanel / Math.max(r.solarRet.lifeRetail / Math.max(selfKwh, 1e-9), 1e-9),
-    exportBE: costPerPanel / Math.max(r.solarRet.lifeExport / Math.max(Y.solarExport, 1e-9), 1e-9),
-    perKwh: r.solarRet.lifetime / Y.gen,
+    retailBE: costPerPanel / Math.max(ret.lifeRetail / Math.max(selfKwh, 1e-9), 1e-9),
+    exportBE: costPerPanel / Math.max(ret.lifeExport / Math.max(exported, 1e-9), 1e-9),
+    perKwh: ret.lifetime / Y.gen,
   };
 }
 

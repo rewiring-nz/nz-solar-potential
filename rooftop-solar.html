@@ -3176,6 +3176,7 @@ function clearSelection() {
   // it must not depend on the rest of this function completing.
   highlightSelectedBuilding(-1);
   window.__setPanelEcon = null;
+  window.__peSig = null;
   // The mode survives deselection now that it is global -- only the
   // building-specific hook goes. Closing a panel should not silently turn off a
   // district-wide view the user switched on.
@@ -3896,7 +3897,7 @@ map.on("load", async () => {
     econRoofs.forEach((e, id) => {
       const o = e.o;
       if (!o || e.stamp !== econStamp(e.pr, sig)) return;
-      merit.set(id, { cutoff: o.cutoff, costPerPanel: o.costPerPanel, retailBE: o.retailBE, exportBE: o.exportBE });
+      merit.set(id, { cutoff: o.cutoff, costPerPanel: o.costPerPanel, retailBE: o.retailBE, exportBE: o.exportBE, battery: o.battery });
       pairs.push(id, o.costPerPanel / Math.max(o.perKwh, 1e-9));
     });
     if (!fromPreload) econPreload();
@@ -3904,7 +3905,7 @@ map.on("load", async () => {
     // so its colours agree with the savings shown beside them.
     if (panelEconOpen && merit.has(panelEconOpen.buildingId)) {
       const o = panelEconOpen;
-      merit.set(o.buildingId, { cutoff: o.cutoff, costPerPanel: o.costPerPanel, retailBE: o.retailBE, exportBE: o.exportBE });
+      merit.set(o.buildingId, { cutoff: o.cutoff, costPerPanel: o.costPerPanel, retailBE: o.retailBE, exportBE: o.exportBE, battery: o.battery });
       const i = pairs.indexOf(o.buildingId);
       if (i >= 0 && i % 2 === 0) pairs[i + 1] = o.costPerPanel / Math.max(o.perKwh, 1e-9);
     }
@@ -7013,6 +7014,16 @@ map.on("load", async () => {
               econRoofs.delete(buildingId);
               const pe = isLayout && fullN > 0 && fullKwh > 0 ? billEconFor(props, fullN, fullKwh) : null;
               panelEconOpen = pe ? Object.assign({ buildingId }, pe) : null;
+              // A change on the card that moves this roof's panel pricing (a
+              // battery added or resized, the household, a price) repaints the
+              // panel colours and their note. They were only rebuilt when the
+              // colours were switched on, so adding a battery left them as
+              // they were. Only on a change: the rebuild must not loop.
+              const peSig = pe ? [pe.cutoff, pe.costPerPanel, pe.retailBE, pe.exportBE].join("|") : "";
+              if (panelEcon && window.__peSig != null && peSig !== window.__peSig) {
+                setTimeout(() => { if (panelEcon && window.__setPanelEcon) window.__setPanelEcon(true); }, 0);
+              }
+              window.__peSig = peSig;
               // the household the bills describe, for Resilience's battery
               window.__billLoad = { buildingId, cal: r.cal, load: r.load };
               // THE PILL MUST MATCH THE CARD. Priced again as a closed roof
@@ -7101,7 +7112,7 @@ map.on("load", async () => {
               const n = Math.floor(m.cutoff);
               el("panel-econ-note").innerHTML = fold(
                 `Each panel's return over ${econ.life_years} years, against its ` +
-                `\u2248${fmtMoneyFull(m.costPerPanel)} share of the install. ` +
+                `\u2248${fmtMoneyFull(m.costPerPanel)} share of the install${m.battery ? ", battery included" : ""}. ` +
                 (n > 0
                   ? `The first ${n} panel${n === 1 ? "" : "s"} cover power used on site and ` +
                     `break even at ${kwh(m.retailBE)} kWh/yr. The rest are exported ` +

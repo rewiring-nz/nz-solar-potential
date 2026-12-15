@@ -330,7 +330,7 @@ Power prices rise 4% a year; export falls 2% a year; panels lose 0.5% a year. Th
 
 ### Panel colours
 
-Every roof's panel colours come from the same bill model. Panels that cover power used on site, sunniest first, are valued at the retail price; the rest at the export price. A roof that is not open uses the daily shape of a sunny-side roof in its area, scaled to its own yearly kWh. The building card also offers the economic size: the panels that pay for themselves.
+Every roof's panel colours come from the same bill model. Panels that cover power used on site, sunniest first, are valued at the retail price; the rest at the export price. A roof that is not open uses the daily shape of a sunny-side roof in its area, scaled to its own yearly kWh. With a battery added, the battery's price is shared across the panels with the solar's, and the split and values come from the bill with the battery: more panels count as used on site, and each carries a larger share of the cost. The building card also offers the economic size: the panels that pay for themselves.
 
 **Source:** `bill_tool.js (btPanelEcon)`
 
