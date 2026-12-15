@@ -43,6 +43,34 @@ class OutgrownTest(unittest.TestCase):
         self.assertAlmostEqual(g.area, outline.union(building).area, delta=1.0)
 
 
+class NotOnExistingTest(unittest.TestCase):
+    """A finder building over a row of terraced units is not a new building."""
+
+    def setUp(self):
+        from shapely.strtree import STRtree
+        # six 123 m2 units side by side, as at Cromwell west (5171797-5171810)
+        self.units = [box(x, 0, x + 8.2, 15) for x in (0, 8.2, 16.4, 24.6, 32.8, 41.0)]
+        self.tree = STRtree(self.units)
+
+    def test_a_blob_over_a_row_of_units_is_on_existing_outlines(self):
+        blob = box(-1, -1, 50.2, 14.5)            # 794 m2; each unit holds 15% of it
+        self.assertTrue(all(u.intersection(blob).area < D.OVERLAP_MAX * blob.area for u in self.units))
+        self.assertTrue(D.on_existing(blob, self.units))
+
+    def test_a_building_beside_the_row_is_not(self):
+        self.assertFalse(D.on_existing(box(60, 0, 75, 12), self.units))
+        self.assertFalse(D.on_existing(box(60, 0, 75, 12), []))
+
+    def test_a_new_outline_is_cut_clear_of_its_neighbours(self):
+        g = D.new_outline(box(47, 0, 62, 12), self.units, self.tree)      # 2.2 m over the last unit
+        self.assertIsNotNone(g)
+        self.assertAlmostEqual(g.area, 12.8 * 12, delta=0.5)
+        self.assertTrue(all(u.intersection(g).area < 0.01 for u in self.units))
+
+    def test_nothing_is_left_of_a_shape_inside_existing_outlines(self):
+        self.assertIsNone(D.new_outline(box(1, 1, 40, 14), self.units, self.tree))
+
+
 class ApplyTest(unittest.TestCase):
     def test_reshaped_outline_replaces_linz_geometry_and_keeps_its_id(self):
         feat = lambda bid, g, **p: {"type": "Feature", "geometry": g.__geo_interface__,   # noqa: E731

@@ -14,9 +14,12 @@ LINZ outline already covers becomes a candidate outline:
   * at least MIN_M2 and at most MAX_M2 (sheds and stray blobs below, car
     parks and fields above),
   * mean confidence of at least MIN_SCORE,
-  * not on an existing outline (less than OVERLAP_MAX of it on one),
+  * not on existing outlines (less than OVERLAP_MAX of it on all of them
+    together),
   * tidied: a near-rectangular blob becomes its minimum rotated rectangle,
-    anything else is simplified to straight edges.
+    anything else is simplified to straight edges,
+  * clear of every existing outline: what the tidied shape shares with LINZ
+    outlines is cut away, and the largest piece left must still reach MIN_M2.
 
 Candidates get ids from DETECTED_ID_BASE up (no LINZ id is that large) and
 "source": "photo_detected". --apply keeps LINZ's file as
@@ -46,6 +49,7 @@ import zlib
 from pathlib import Path
 
 import numpy as np
+from shapely.ops import unary_union
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -120,6 +124,35 @@ def outgrown(poly, hits):
             and h.intersection(poly).area >= OUTGROWN_HELD * h.area):
         return held[0]
     return None
+
+
+def on_existing(poly, hits):
+    """True when LINZ outlines together cover more than OVERLAP_MAX of the
+    finder's building. Measured against each outline on its own, one blob over
+    a row of six 123 m2 terraced units (794 m2, 15% on each) passed as new and
+    was built on top of all six: 37 pairs of buildings shared panels in
+    Cromwell east and west (15 Dec 2026)."""
+    if not hits:
+        return False
+    return unary_union(hits).intersection(poly).area > OVERLAP_MAX * poly.area
+
+
+def new_outline(poly, linz, tree):
+    """The tidied outline of a finder building LINZ has none for, cut clear
+    of every LINZ outline, or None when under MIN_M2 is left. The rectangle a
+    blob is tidied to can reach over a neighbour the blob itself missed, and
+    two buildings whose outlines share ground both get panels there."""
+    mrr = poly.minimum_rotated_rectangle
+    tidy = mrr if poly.area / max(mrr.area, 1e-9) >= RECT_FILL else poly.simplify(0.75, preserve_topology=True)
+    hits = [linz[int(i)] for i in tree.query(tidy)] if tree is not None else []
+    hits = [h for h in hits if h.intersects(tidy)]
+    if hits:
+        tidy = tidy.difference(unary_union(hits)).buffer(0)
+    if tidy.geom_type == "MultiPolygon":
+        tidy = max(tidy.geoms, key=lambda g: g.area)
+    if tidy.geom_type != "Polygon" or tidy.is_empty or tidy.area < MIN_M2:
+        return None
+    return tidy
 
 
 def reshaped(poly, outline):
@@ -270,7 +303,7 @@ def detect(region, model, thr=0.5, recut=False, photo=None):
         hits = [linz[i] for i in near]
         inside = geometry_mask([poly], out_shape=prob.shape, transform=tr, invert=True)
         score = float(prob[inside].mean()) if inside.any() else 0.0
-        if any(h.intersection(poly).area > OVERLAP_MAX * poly.area for h in hits):
+        if on_existing(poly, hits):
             k = outgrown(poly, hits)
             if k is not None and score >= KEEP_SCORE_MIN and linz_ids[near[k]] not in drawn:
                 g = reshaped(poly, hits[k])
@@ -279,9 +312,8 @@ def detect(region, model, thr=0.5, recut=False, photo=None):
             continue
         if score < MIN_SCORE:
             continue
-        mrr = poly.minimum_rotated_rectangle
-        tidy = mrr if poly.area / max(mrr.area, 1e-9) >= RECT_FILL else poly.simplify(0.75, preserve_topology=True)
-        if tidy.geom_type != "Polygon" or tidy.is_empty:
+        tidy = new_outline(poly, linz, tree)
+        if tidy is None:
             continue
         out.append((tidy, score))
     feats = []
