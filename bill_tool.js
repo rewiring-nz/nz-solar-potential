@@ -1862,8 +1862,8 @@ function btSaveState(bid, st) {
 //
 // A HOME IS PRICED FOR ITS OWN AREA. `area` is the building's map region (its
 // `sr`); economics.js homePricesFor gives the Electricity Authority's prices
-// for that area's network region (SITE.priceRegionByArea). Home prices set
-// in Assumptions & pricing replace them in the site's own network region
+// for that area's network region (SITE.priceRegionByArea), with any home
+// price changed in Assumptions & pricing in its place, in every region
 // (homePricesFor). Businesses keep econ's prices. A price changed on the
 // building's card replaces that one price, for that building.
 function btTariffFromEcon(isBiz, area) {

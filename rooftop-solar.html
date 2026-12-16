@@ -1549,6 +1549,8 @@
         uses the rate for its size.</div>
       <div id="cost-tiers"></div>
       <div style="font-weight:700; margin:14px 0 6px;">Electricity prices &mdash; homes</div>
+      <div id="e-home-note" style="font-size:10.5px; color:var(--ink-3); margin-bottom:8px;">Each area starts on the
+        Electricity Authority's prices for its own network. A price you change here applies to every home on the map.</div>
       <div class="slider-row"><label><span>Peak</span><span id="e-hpeak-val"></span></label>
         <input aria-label="Peak" type="range" id="e-hpeak" min="10" max="60" step="0.5"></div>
       <div class="slider-row"><label><span>Off-peak</span><span id="e-hoff-val"></span></label>
@@ -5917,6 +5919,22 @@ map.on("load", async () => {
     // btTariffFromEcon), the one set every roof is priced with
     const WHO = [["h", "home"], ["b", "biz"]];
     const cents = v => v.toFixed(1) + "c/kWh";
+    // A SLIDER SHOWS THE FIGURE IN FORCE, even one outside its usual range:
+    // its range is widened to hold it. A system life of 40 years saved from
+    // an earlier visit read "40 years" beside a handle stopped at 35, and
+    // the first touch of the handle set 35.
+    const setSlider = (id, v) => {
+      const s = el(id);
+      if (!s || !Number.isFinite(+v)) return;
+      if (s.min !== "" && +v < +s.min) s.min = v;
+      if (s.max !== "" && +v > +s.max) s.max = v;
+      s.value = v;
+    };
+    // the home sliders start on the site's network region; say which
+    const siteRegion = typeof REGIONAL_PRICES !== "undefined" && window.SITE && REGIONAL_PRICES.regions[window.SITE.priceRegion];
+    if (siteRegion && el("e-home-note")) el("e-home-note").textContent =
+      `These start on the Electricity Authority's prices for ${siteRegion.name}; other areas start on their own network's. ` +
+      `A price you change here applies to every home on the map.`;
     function applyEcon(opts) {
       WHO.forEach(([k, p]) => {
         el(`e-${k}peak-val`).textContent = cents(econ[p + "_peak_c"]);
@@ -5926,8 +5944,8 @@ map.on("load", async () => {
           : `${cents(econ[p + "_offpeak_sell_c"])} (${econ[p + "_peak_sell_c"].toFixed(1)}c at peak)`;
         el(`e-${k}daily-val`).textContent = "$" + econ[p + "_daily"].toFixed(2) + "/day";
         // keep the inputs on the values too: the building card edits the same prices
-        el(`e-${k}peak`).value = econ[p + "_peak_c"]; el(`e-${k}off`).value = econ[p + "_offpeak_c"];
-        el(`e-${k}sell`).value = econ[p + "_offpeak_sell_c"]; el(`e-${k}daily`).value = econ[p + "_daily"];
+        setSlider(`e-${k}peak`, econ[p + "_peak_c"]); setSlider(`e-${k}off`, econ[p + "_offpeak_c"]);
+        setSlider(`e-${k}sell`, econ[p + "_offpeak_sell_c"]); setSlider(`e-${k}daily`, econ[p + "_daily"]);
       });
       el("e-life-val").textContent = econ.life_years + (econ.life_years === 1 ? " year" : " years");
       el("e-deg-val").textContent = econ.degradation_pct.toFixed(2) + "%/yr";
@@ -5946,7 +5964,7 @@ map.on("load", async () => {
       el("e-invc-val").textContent = econ.inverter_cost_pct + "% of install";
       el("e-loanr-val").textContent = econ.loan_rate_pct.toFixed(1) + "%/yr";
       el("e-loany-val").textContent = econ.loan_years + (econ.loan_years === 1 ? " year" : " years");
-      el("e-loanr").value = econ.loan_rate_pct; el("e-loany").value = econ.loan_years;
+      setSlider("e-loanr", econ.loan_rate_pct); setSlider("e-loany", econ.loan_years);
       if (opts && opts.silent) return;
       recomputeInViewSummary();
       if (selectedPanelBuildingId !== -1) updateFittedStats(selectedPanelBuildingId);
@@ -5996,13 +6014,13 @@ map.on("load", async () => {
     function loadEcon(src) {
       econ = JSON.parse(JSON.stringify(src));
       econ.cost_tiers[econ.cost_tiers.length - 1].max_kw = Infinity;
-      el("e-life").value = econ.life_years;
-      el("e-deg").value = econ.degradation_pct;
-      el("e-edec").value = econ.export_decline_pct;
-      el("e-infl").value = econ.elec_inflation_pct;
-      el("e-cpi").value = econ.cpi_pct;
-      el("e-invy").value = econ.inverter_replace_year;
-      el("e-invc").value = econ.inverter_cost_pct;
+      setSlider("e-life", econ.life_years);
+      setSlider("e-deg", econ.degradation_pct);
+      setSlider("e-edec", econ.export_decline_pct);
+      setSlider("e-infl", econ.elec_inflation_pct);
+      setSlider("e-cpi", econ.cpi_pct);
+      setSlider("e-invy", econ.inverter_replace_year);
+      setSlider("e-invc", econ.inverter_cost_pct);
       renderTiers(); applyEcon();
     }
     el("e-reset").addEventListener("click", () => { loadEcon(ECON_DEFAULTS); saveUser(); });
