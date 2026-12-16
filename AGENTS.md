@@ -366,7 +366,9 @@ figure for the same thing. Code enforces this:
   fails a release whose summaries lack that check or disagree; (3) CI runs
   `tests/test_workings.mjs`, `test_generation.mjs` (JavaScript vs Python on
   real panels, `tests/fixtures/workings_kinloch.json`), `test_economics.mjs`,
-  `test_bill_tool.mjs` and `test_low_solar_battery.mjs`; (4) the page runs
+  `test_bill_tool.mjs`, `test_bill_inputs.mjs` (300 random buildings: a
+  figure typed on a card is the one the sums use) and
+  `test_low_solar_battery.mjs`; (4) the page runs
   `Wk.verify` on every breakdown it opens and marks a mismatch in red.
 - **Changing the solar model or panel figures:** regenerate the fixture
   (`tools/export_workings_fixture.py kinloch`) and re-emit every region.
@@ -1013,8 +1015,11 @@ figure for the same thing. Code enforces this:
   `tools/money_check.js` (a roof's money pill equals its card's figure),
   `tools/card_check.js` (the open card at size 0, half and density 0: no
   clipped box, the yellow box's count equals the slider's, no "No layout"
-  on a roof with panels, no saving for 0 panels).
-  `tools/site_checks.mjs` runs all six on the live site at desktop and phone
+  on a roof with panels, no saving for 0 panels),
+  `tools/input_check.js` (a yearly use, bill, price or panel life typed on
+  the card is the one it shows and prices; a refused figure puts the field
+  back; a slider moved in Assumptions & pricing is saved).
+  `tools/site_checks.mjs` runs all seven on the live site at desktop and phone
   size, with the Resilience Analysis record, every request (a failed one
   included) and every script error, and the other public pages; it drives
   Chrome over the DevTools protocol, no npm packages. `--block PATTERN`

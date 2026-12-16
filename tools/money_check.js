@@ -17,13 +17,24 @@
   const priced = ids.filter(id => before[id] != null).slice(0, N);
   if (!priced.length) return "FAIL: no roof priced (zoom in, Panel Layout)";
   const bad = [];
+  let skipped = 0;   // roofs with no point on screen that a click reaches
   for (const id of priced) {
     const f = map.queryRenderedFeatures({ layers: ["buildings-fill"] }).find(x => x.properties.building_id === id);
     if (!f) continue;
     window.__moneyCheck = null;
-    // click the middle of the roof's outline, as a reader would
+    // click a point that is on this roof, as a reader would. The middle of
+    // the outline is off the roof for an L or U shape, and can be on a
+    // neighbour drawn over it: that click opened nothing, and the check
+    // reported "card did not open" for 1 to 3 roofs in 12 on every run. Try
+    // the middle first, then points between pairs of corners.
     const ring = f.geometry.type === "Polygon" ? f.geometry.coordinates[0] : f.geometry.coordinates[0][0];
-    const at = ring.reduce((a, [x, y]) => [a[0] + x / ring.length, a[1] + y / ring.length], [0, 0]);
+    const mid = ring.reduce((a, [x, y]) => [a[0] + x / ring.length, a[1] + y / ring.length], [0, 0]);
+    const tries = [mid];
+    for (let i = 0; i < ring.length; i++) for (let j = i + 2; j < ring.length; j++)
+      tries.push([(ring[i][0] + ring[j][0]) / 2, (ring[i][1] + ring[j][1]) / 2]);
+    const hits = p => { const q = map.queryRenderedFeatures(map.project(p), { layers: ["buildings-fill"] })[0]; return q && q.properties.building_id === id; };
+    const at = tries.find(hits);
+    if (!at) { skipped++; continue; }
     const lngLat = new maplibregl.LngLat(at[0], at[1]);
     map.fire("click", { point: map.project(lngLat), lngLat, originalEvent: {} });
     // up to 20 s: the check is about agreement, not speed, and a runner that
@@ -37,6 +48,8 @@
     if (Math.abs(c.card - before[id]) > 0.5) bad.push(`#${id}: map ${before[id]} before opening, card ${c.card}`);
     if (c.pill != null && Math.abs(c.card - c.pill) > 0.5) bad.push(`#${id}: map ${c.pill} while open, card ${c.card}`);
   }
-  return bad.length ? `FAIL: ${bad.length} of ${priced.length} roofs differ: ${bad.slice(0, 5).join("; ")}`
-                    : `ok: map and card agree on ${priced.length} roofs`;
+  const tested = priced.length - skipped;
+  if (tested < Math.min(3, priced.length)) return `FAIL: only ${tested} of ${priced.length} roofs could be clicked`;
+  return bad.length ? `FAIL: ${bad.length} of ${tested} roofs differ: ${bad.slice(0, 5).join("; ")}`
+                    : `ok: map and card agree on ${tested} roofs`;
 })();
