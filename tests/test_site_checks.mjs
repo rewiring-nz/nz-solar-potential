@@ -8,6 +8,9 @@ const ok = (name, out) => { assert.equal(verdict(name, out), true, `${name} shou
 const bad = (name, out) => { assert.equal(verdict(name, out), false, `${name} should fail on ${JSON.stringify(out)}`); n++; };
 
 ok("card_check", "card faults 0\n");
+ok("input_check", "input faults 0\n");
+bad("input_check", "input faults 1\nyearly use: typed 110000 (0.05x the estimate), the card uses 157000");
+bad("input_check", "open a building in Panel Layout first");
 bad("card_check", "card faults 1\nopened: yellow box says 3 panels, slider says 4");
 ok("text_check", "ok: no broken text");
 bad("text_check", "FAIL: 'undefined' in #bldg-energy");

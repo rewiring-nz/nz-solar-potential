@@ -41,6 +41,7 @@ const EXPECTED_MISSES = [/\/data\/addresses\/index\.json/, /\/api\/refit/];
 // ---- what counts as a pass for each check script ------------------------
 export const CHECKS = {
   card_check: out => /^card faults 0\b/m.test(out),
+  input_check: out => /^input faults 0\b/m.test(out),
   text_check: out => /^ok:/.test(out),
   overflow_check: out => /^overflow 0\b/m.test(out) && /^overlaps 0\b/m.test(out),
   contrast_check: out => /^LIGHT 0\b/m.test(out) && /^DARK 0\b/m.test(out),
@@ -205,6 +206,8 @@ async function main() {
     await tab.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await openRoof("desktop");
     for (const n of ["card_check", "text_check", "overflow_check", "contrast_check"]) await runCheck("desktop", n);
+    // what is typed on the card is what it prices, and Assumptions are kept
+    await runCheck("desktop", "input_check");
     // Resilience Analysis: its data loads and it shows a record, not the
     // "no record" message every roof showed while climate/ was unpublished
     try {

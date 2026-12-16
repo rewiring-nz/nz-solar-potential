@@ -1556,7 +1556,7 @@
       <div class="slider-row"><label><span>Export / buyback</span><span id="e-hsell-val"></span></label>
         <input aria-label="Export / buyback" type="range" id="e-hsell" min="0" max="30" step="0.5"></div>
       <div class="slider-row"><label><span>Daily charge</span><span id="e-hdaily-val"></span></label>
-        <input aria-label="Daily charge" type="range" id="e-hdaily" min="0" max="5" step="0.1"></div>
+        <input aria-label="Daily charge" type="range" id="e-hdaily" min="0" max="5" step="0.01"></div>
       <div style="font-weight:700; margin:14px 0 6px;">Electricity prices &mdash; businesses</div>
       <div class="slider-row"><label><span>Peak</span><span id="e-bpeak-val"></span></label>
         <input aria-label="Peak" type="range" id="e-bpeak" min="5" max="60" step="0.5"></div>
@@ -1565,7 +1565,7 @@
       <div class="slider-row"><label><span>Export / buyback</span><span id="e-bsell-val"></span></label>
         <input aria-label="Export / buyback" type="range" id="e-bsell" min="0" max="30" step="0.5"></div>
       <div class="slider-row"><label><span>Daily charge</span><span id="e-bdaily-val"></span></label>
-        <input aria-label="Daily charge" type="range" id="e-bdaily" min="0" max="15" step="0.1"></div>
+        <input aria-label="Daily charge" type="range" id="e-bdaily" min="0" max="15" step="0.01"></div>
       <div style="font-size:10.5px; color:var(--ink-3); margin:6px 0 0;">Prices include GST. Set peak hours,
         peak export and home or business on each building's card.</div>
       <div style="font-weight:700; margin:14px 0 6px;">Export rate over time</div>
@@ -5910,7 +5910,7 @@ map.on("load", async () => {
       tiersBox.querySelectorAll("input").forEach(inp =>
         inp.addEventListener("input", () => {
           const v = parseFloat(inp.value);
-          if (isFinite(v) && v >= 0) { econ.cost_tiers[+inp.dataset.i].rate = v; applyEcon(); }
+          if (isFinite(v) && v >= 0) { econ.cost_tiers[+inp.dataset.i].rate = v; changedEcon(); }
         }));
     }
     // [element suffix, econ prefix]: the bill tool's prices (bill_tool.js
@@ -5929,7 +5929,7 @@ map.on("load", async () => {
         el(`e-${k}peak`).value = econ[p + "_peak_c"]; el(`e-${k}off`).value = econ[p + "_offpeak_c"];
         el(`e-${k}sell`).value = econ[p + "_offpeak_sell_c"]; el(`e-${k}daily`).value = econ[p + "_daily"];
       });
-      el("e-life-val").textContent = econ.life_years + " years";
+      el("e-life-val").textContent = econ.life_years + (econ.life_years === 1 ? " year" : " years");
       el("e-deg-val").textContent = econ.degradation_pct.toFixed(2) + "%/yr";
       el("e-edec-val").textContent = econ.export_decline_pct.toFixed(1) + "%/yr";
       // Shown as prices, not just a rate: nobody can judge "-3.1%/yr" but
@@ -5945,20 +5945,25 @@ map.on("load", async () => {
         ? "never" : "year " + (econ.inverter_replace_year + 1);
       el("e-invc-val").textContent = econ.inverter_cost_pct + "% of install";
       el("e-loanr-val").textContent = econ.loan_rate_pct.toFixed(1) + "%/yr";
-      el("e-loany-val").textContent = econ.loan_years + " years";
+      el("e-loany-val").textContent = econ.loan_years + (econ.loan_years === 1 ? " year" : " years");
       el("e-loanr").value = econ.loan_rate_pct; el("e-loany").value = econ.loan_years;
       if (opts && opts.silent) return;
       recomputeInViewSummary();
       if (selectedPanelBuildingId !== -1) updateFittedStats(selectedPanelBuildingId);
     }
     window.__applyEcon = (...a) => { applyEcon(...a); if (window.__saveUserAssumptions) window.__saveUserAssumptions(); };
+    // A CHANGE MADE IN ASSUMPTIONS & PRICING IS KEPT for the next visit
+    // (saveUser). The sliders applied a change without saving it: a system
+    // life set to 22 years was 30 again after a reload, and Reset left the
+    // saved figures to come back.
+    const changedEcon = () => { applyEcon(); saveUser(); };
     const bindEcon = (id, keys, parse) => el(id).addEventListener("input", e => {
       const v = parse(e.target.value);
       // a cleared box reads NaN: keep the price it had (a NaN saved as null
       // came back as a price of 0)
       if (!Number.isFinite(v)) return;
       [].concat(keys).forEach(k => { econ[k] = v; });
-      applyEcon();
+      changedEcon();
     });
     WHO.forEach(([k, p]) => {
       bindEcon(`e-${k}peak`, p + "_peak_c", parseFloat);
@@ -5971,7 +5976,7 @@ map.on("load", async () => {
         const step = v - econ[p + "_offpeak_sell_c"];
         econ[p + "_offpeak_sell_c"] = v;
         econ[p + "_peak_sell_c"] = Math.max(v, econ[p + "_peak_sell_c"] + step);
-        applyEcon();
+        changedEcon();
       });
       bindEcon(`e-${k}daily`, p + "_daily", parseFloat);
     });
@@ -5981,8 +5986,8 @@ map.on("load", async () => {
     bindEcon("e-infl", "elec_inflation_pct", parseFloat);
     // moving a general setting takes every price of its kind with it: the
     // per-price changes set on a card (bill_tool.js btPriceChanges) are cleared
-    el("e-infl").addEventListener("input", () => { delete econ.peak_change_pct; delete econ.offpeak_change_pct; });
-    el("e-edec").addEventListener("input", () => { delete econ.peak_sell_change_pct; delete econ.offpeak_sell_change_pct; });
+    el("e-infl").addEventListener("input", () => { delete econ.peak_change_pct; delete econ.offpeak_change_pct; saveUser(); });
+    el("e-edec").addEventListener("input", () => { delete econ.peak_sell_change_pct; delete econ.offpeak_sell_change_pct; saveUser(); });
     bindEcon("e-cpi", "cpi_pct", parseFloat);
     bindEcon("e-invy", "inverter_replace_year", v => parseInt(v, 10));
     bindEcon("e-invc", "inverter_cost_pct", v => parseInt(v, 10));
@@ -6000,7 +6005,7 @@ map.on("load", async () => {
       el("e-invc").value = econ.inverter_cost_pct;
       renderTiers(); applyEcon();
     }
-    el("e-reset").addEventListener("click", () => loadEcon(ECON_DEFAULTS));
+    el("e-reset").addEventListener("click", () => { loadEcon(ECON_DEFAULTS); saveUser(); });
     // the defaults, with what this visitor changed last time on top
     loadEcon(Object.assign(JSON.parse(JSON.stringify(ECON_DEFAULTS)), window.__savedEcon || {}));
   }
