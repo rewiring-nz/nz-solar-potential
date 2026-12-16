@@ -184,12 +184,13 @@ if (typeof REGIONAL_PRICES !== "undefined" && typeof window !== "undefined" && w
 // Power Company's. Returns that region's home prices, or null where the
 // reader's own home prices apply.
 //
-// A READER'S OWN HOME PRICES STAY IN THEIR NETWORK REGION. Prices typed on a
-// card are that home's plan, so they price the region the card is in
-// (econ.home_prices_region; 0 is the site's region, where the Assumptions &
-// pricing sliders edit). Every other region keeps the EA's prices: a 55c
-// peak typed in Queenstown priced an Auckland home at 55c peak and $2.02 a
-// day against Waitemata's 40c and $3.03.
+// THE MAP'S OWN HOME PRICES STAY IN THE SITE'S NETWORK REGION. Home prices
+// set in Assumptions & pricing price the site's region
+// (econ.home_prices_region is 0, the site's region). Every other region
+// keeps the EA's prices: a 55c peak set for Queenstown priced an Auckland
+// home at 55c peak and $2.02 a day against Waitemata's 40c and $3.03. A
+// price typed on a building's card is that building's alone and never
+// reaches econ (bill_tool.js btOwn).
 function homePricesFor(area, opts) {
   const o = opts || {};
   const prices = o.prices || (typeof REGIONAL_PRICES !== "undefined" ? REGIONAL_PRICES : null);

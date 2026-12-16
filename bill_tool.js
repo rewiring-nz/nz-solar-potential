@@ -260,7 +260,9 @@ function btAnnuity(cost, rate, years) {
   return cost * rate / (1 - Math.pow(1 + rate, -years));
 }
 // An assumption the reader can change in the workings sheet (WkView): the
-// key says which of the map's settings it is (the page applies it).
+// key says which setting it is (the page applies it). `bld:` is a price or
+// money assumption of the building whose card is open, kept for that
+// building only (btOwn).
 // EACH PRICE HAS ITS OWN YEARLY CHANGE (% a year, negative falls): peak and
 // off-peak power, peak and off-peak export. One left unset follows the
 // general setting: power prices rise elec_inflation_pct, export rates fall
@@ -282,7 +284,7 @@ function btChangeWords(C) {
   return [C.peak === C.off ? `power prices ${w(C.peak)}` : `peak power prices ${w(C.peak)} and off-peak ${w(C.off)}`,
           C.peakSell === C.offSell ? `export rates ${w(C.offSell)}` : `peak export rates ${w(C.peakSell)} and off-peak ${w(C.offSell)}`];
 }
-const pctEd = k => ({ key: `econ:${k}`, scale: 100, unit: "%", step: 0.5, dp: 2 });
+const pctEd = k => ({ key: `bld:${k}`, scale: 100, unit: "%", step: 0.5, dp: 2 });
 const btZero = (label, why) => Wk.input(label, 0, "kWh/day", { note: why });
 
 // Daily kWh of each part, per season, and the hourly shapes they follow.
@@ -425,8 +427,31 @@ function btModelledDay(load, s) {
     Object.keys(load.nodes).map(k => load.nodes[k][s]));
 }
 
+// ONE BUILDING'S OWN PRICES AND MONEY ASSUMPTIONS. A price, peak window, plan
+// or money assumption changed on a building's card is that building's alone:
+// it is kept with the building's saved household (its `econ` object, only the
+// keys changed) and read over the map's set (economics.js `econ`). The map's
+// set changes only in Assumptions & pricing. A 55c peak typed on one home
+// had priced every home on its network at 55c.
+//   BT_SCOPE: the building being worked out now (btWithOwn; {} for a building
+//             with nothing of its own).
+//   BT_CARD:  the open card's, for what it draws later -- its charts, its
+//             big views and its workings sheets.
+let BT_SCOPE = null, BT_CARD = null;
+function btOwn() { return (BT_SCOPE !== null ? BT_SCOPE : BT_CARD) || {}; }
+function btWithOwn(own, fn) {
+  const keep = BT_SCOPE;
+  BT_SCOPE = own || {};
+  try { return fn(); } finally { BT_SCOPE = keep; }
+}
+// the map's assumptions with this building's own over them
+function btEcon(fallback) {
+  const base = typeof econ !== "undefined" ? econ : (fallback || {});
+  const own = btOwn();
+  return Object.keys(own).length ? Object.assign({}, base, own) : base;
+}
 function btPeakHours() {
-  return (typeof econ !== "undefined" && econ.peak_hours) || [[7, 10], [18, 21]];
+  return btEcon().peak_hours || [[7, 10], [18, 21]];
 }
 function btIsPeak(h) { return btPeakHours().some(([a, b]) => h >= a && h < b); }
 function btPeakText() { return btPeakHours().map(([a, b]) => `${a}:00–${b}:00`).join(" and "); }
@@ -441,7 +466,7 @@ function btTariff(t) {
 }
 
 function btPriceNodes(tariff) {
-  const ed = k => (t && t.pfx ? { key: `econ:${t.pfx}_${k}`, scale: 100, unit: "c/kWh", step: 0.5, dp: 2 } : null);
+  const ed = k => (t && t.pfx ? { key: `bld:${t.pfx}_${k}`, scale: 100, unit: "c/kWh", step: 0.5, dp: 2 } : null);
   const t = btTariff(tariff);
   // where the home prices start from (economics.js applyRegionalPrices), and
   // whether they are still that or the reader's own
@@ -455,7 +480,7 @@ function btPriceNodes(tariff) {
     peakSell: btIn("Peak export price", t.peakSell / 100, "$/kWh", { dp: 3, source: src, edit: ed("peak_sell_c") }),
     offSell: btIn("Off-peak export price", t.offpeakSell / 100, "$/kWh", { dp: 3, source: src, edit: ed("offpeak_sell_c") }),
     daily: btIn("Daily charge", t.daily, "$/day", { source: "Your plan (Prices), including GST.",
-      edit: t.pfx ? { key: `econ:${t.pfx}_daily`, scale: 1, unit: "$/day", step: 0.1, dp: 2 } : null }),
+      edit: t.pfx ? { key: `bld:${t.pfx}_daily`, scale: 1, unit: "$/day", step: 0.1, dp: 2 } : null }),
     month: btIn("Days in a typical month", BT_MONTH_DAYS, "days", { dp: 1, note: "365 ÷ 12." }),
   };
   // a flat plan is one price: one node, used for every hour
@@ -728,7 +753,7 @@ function btReturns(cost, save, exportD, opts) {
   const o = opts || {};
   const E = Object.assign({ elec_inflation_pct: 4, export_decline_pct: 2, degradation_pct: 0.5,
                             life_years: 30, real_prices: true, cpi_pct: 2 },
-                          typeof econ !== "undefined" ? econ : {});
+                          btEcon());
   const asNode = (v, label, unit) => (v && typeof v === "object") ? v : btIn(label, v || 0, unit);
   const costN = asNode(cost, "Cost", "$"), saveN = asNode(save, "Bill savings in the first year", "$/yr");
   const expN = asNode(exportD, "Export income in the first year", "$/yr");
@@ -874,7 +899,7 @@ function btEvaluate(ctx, prof, calib, tariff, sys) {
   const run = btRun(ctx.gen, load, cal, tariff, prof.battery || 0, ctx.seasonDays);
   const N = run.nodes, Y = run.year;
   const sy = sys || {};
-  const E = typeof econ !== "undefined" ? econ : { life_years: 30, inverter_replace_year: 15, inverter_cost_pct: 18 };
+  const E = btEcon({ life_years: 30, inverter_replace_year: 15, inverter_cost_pct: 18 });
   const kwpN = ctx.kwpNode || btIn("System size", ctx.kwp || 0, "kW", { source: "The panels on the map." });
   const rate = sy.solarPerKw > 0
     ? btIn("Solar cost per kW", sy.solarPerKw, "$/kW", { source: "You entered it (System pricing).",
@@ -952,13 +977,13 @@ function btEvaluate(ctx, prof, calib, tariff, sys) {
   // for years on a part not yet bought. One falling after the term is paid
   // in its year, outside the loan's average. Paid upfront (btReturns: net,
   // irr) replacements are paid in cash in their year.
-  const EL = typeof econ !== "undefined" ? econ : {};
+  const EL = btEcon();
   const loanRate = btIn("Loan interest rate", (EL.loan_rate_pct != null ? EL.loan_rate_pct : 5.5) / 100, "share",
-    { source: "Assumptions & pricing (econ.loan_rate_pct)", edit: { key: "econ:loan_rate_pct", scale: 100, unit: "%", step: 0.1 } });
+    { source: "Assumptions & pricing (econ.loan_rate_pct)", edit: { key: "bld:loan_rate_pct", scale: 100, unit: "%", step: 0.1 } });
   // at least one year: the workings sheet lets the term be typed, and 0 or
   // less made the repayments $0
   const loanYears = btIn("Loan term", Math.max(1, Math.round(EL.loan_years != null ? EL.loan_years : 30)), "yrs",
-    { dp: 0, source: "Assumptions & pricing (econ.loan_years)", edit: { key: "econ:loan_years", scale: 1, unit: "yrs", step: 1 } });
+    { dp: 0, source: "Assumptions & pricing (econ.loan_years)", edit: { key: "bld:loan_years", scale: 1, unit: "yrs", step: 1 } });
   const repayNode = (costN, label) => Wk.given(label, btAnnuity(costN.value, loanRate.value, loanYears.value), "$/yr",
     [costN, loanRate, loanYears],
     { formula: "amount × rate ÷ (1 − (1 + rate)^−years): the fixed yearly repayment that clears the loan in its term",
@@ -1318,7 +1343,7 @@ function btYearCsv(year) {
 if (typeof module !== "undefined" && module.exports) {
   module.exports = { btBillMonths, btExtremeMonth, BT_PICK, btBillShown, btBattStep, btHomeStoreys, BT_SEASONS, BT_DEFAULTS, BT_SHAPES, btHdd, btBuildLoad, btSeasonLoad,
                      btDailyKwh, btCalibration, btRun, btReturns, btEvaluate, btModelledDay, btPanelEcon,
-                     btYearHours, btBlendYear, btYearCsv, btYearSvg, btYearPoints, btYearSpan, btRoundMoney, btMoney, btMoneyStep, btAnnuity, btNetShown, btShownParts, btTariffFromEcon };
+                     btYearHours, btBlendYear, btYearCsv, btYearSvg, btYearPoints, btYearSpan, btRoundMoney, btMoney, btMoneyStep, btAnnuity, btNetShown, btShownParts, btTariffFromEcon, btEvaluateFor, btWithOwn, btStoreKey };
 }
 
 // ---------------------------------------------------------------------------
@@ -1778,7 +1803,7 @@ function btSeasonChart(s, sd, ymax, withBatt, size, ymin) {
 // workings opens them.
 function btMethodHtml(r, prof, isBiz) {
   const N = r.nodes, D = BT_DEFAULTS, P = N.prices;
-  const E = typeof econ !== "undefined" ? econ : {};
+  const E = btEcon();
   const BD = typeof BATTERY_DEFAULTS !== "undefined" ? BATTERY_DEFAULTS : { kw: 5, round_trip_pct: 90, reserve_pct: 10 };
   const go = (key, text) => `<span class="sx-n" data-wk="${key}" tabindex="0" role="button">${text}</span>`;
   const n1 = v => (Math.round(v * 10) / 10).toLocaleString();
@@ -1823,47 +1848,62 @@ function btSaveState(bid, st) {
   try { localStorage.setItem(btStoreKey(bid), JSON.stringify(st)); } catch (e) { /* private window */ }
 }
 
-// The plan's prices for a home or a business, from the map's one set of
-// assumptions (economics.js `econ`): editing them here edits them for the
-// whole map, so every figure everywhere is priced the same way.
+// The plan's prices for a home or a business: the map's set of assumptions
+// (economics.js `econ`), with the building's own prices over them (btOwn).
 //
 // A HOME IS PRICED FOR ITS OWN AREA. `area` is the building's map region (its
 // `sr`); economics.js homePricesFor gives the Electricity Authority's prices
-// for that area's network region (SITE.priceRegionByArea). The reader's own
-// home prices replace them only in the network region they were typed in
-// (homePricesFor). Businesses keep econ's prices.
+// for that area's network region (SITE.priceRegionByArea). Home prices set
+// in Assumptions & pricing replace them in the site's own network region
+// (homePricesFor). Businesses keep econ's prices. A price changed on the
+// building's card replaces that one price, for that building.
 function btTariffFromEcon(isBiz, area) {
-  const E = typeof econ !== "undefined" ? econ : {};
+  const E = btEcon(), own = btOwn();
   const p = isBiz ? "biz" : "home";
   const t = { peak: E[p + "_peak_c"], offpeak: E[p + "_offpeak_c"], peakSell: E[p + "_peak_sell_c"],
               offpeakSell: E[p + "_offpeak_sell_c"], daily: E[p + "_daily"], pfx: p };
   const r = !isBiz && typeof homePricesFor === "function" ? homePricesFor(area) : null;
   if (r) Object.assign(t, { peak: r.peak_c, offpeak: r.offpeak_c, daily: r.daily, source: r.source });
-  // A FLAT PLAN: one price all day -- the area's EA price to the cent for a
-  // home, else the map's flat price (home_buy_c / biz_buy_c)
+  const mine = k => Number.isFinite(own[p + k]);
+  if (mine("_peak_c")) t.peak = own[p + "_peak_c"];
+  if (mine("_offpeak_c")) t.offpeak = own[p + "_offpeak_c"];
+  if (mine("_daily")) t.daily = own[p + "_daily"];
+  // A FLAT PLAN: one price all day -- the building's own, else the area's EA
+  // price to the cent for a home, else the map's flat price (home_buy_c /
+  // biz_buy_c)
   if (E.plan === "flat") {
-    const flat = r ? r.flat_c : E[p + "_buy_c"];
+    const flat = mine("_buy_c") ? own[p + "_buy_c"] : r ? r.flat_c : E[p + "_buy_c"];
     Object.assign(t, { peak: flat, offpeak: flat, flat: true });
   }
+  // the EA's prices are the source only while every price is still the EA's
+  if (mine(t.flat ? "_buy_c" : "_peak_c") || (!t.flat && mine("_offpeak_c")) || mine("_daily")) delete t.source;
   // peak export is never paid below daytime export
   t.peakSell = Math.max(t.peakSell, t.offpeakSell);
   return t;
 }
 
-// The bill model for a roof that isn't open: the household its reader saved
-// on its card, if any, else the defaults for its type -- the same inputs the
-// card itself would start from (renderBillTool).
+// The bill model for a roof that isn't open: the household and the prices
+// its reader saved on its card, if any, else the defaults for its type and
+// the map's prices -- the same inputs the card itself would start from
+// (renderBillTool). Nothing saved for one building reaches another.
 function btEvaluateFor(bid, isBizDefault, ctx) {
   const saved = btLoadState(bid) || {};
   const type = saved.type || (isBizDefault ? "business" : "home");
   const prof = Object.assign({ type }, BT_DEFAULTS[type], saved[type] || {});
   const sys = Object.assign({ solarPerKw: null, battPerKwh: null }, saved.sys || {});
-  return btEvaluate(ctx, prof, saved.calib || null, btTariffFromEcon(type === "business", ctx.area), sys);
+  return btWithOwn(btSavedOwn(saved), () =>
+    btEvaluate(ctx, prof, saved.calib || null, btTariffFromEcon(type === "business", ctx.area), sys));
+}
+// a saved household's own prices and money assumptions ({} when none)
+function btSavedOwn(saved) {
+  const o = saved && saved.econ;
+  return o && typeof o === "object" && !Array.isArray(o) ? Object.assign({}, o) : {};
 }
 
 // box: the element to fill. ctx: { buildingId, isBusiness, lat, roofM2,
 // kwp, kwpNode, genNode, gen ([season][24] kW, BT_SEASONS order),
-// seasonDays, onEcon (call after editing `econ`), onResult(r) }
+// seasonDays, onEcon (call after a price or money assumption of this
+// building changes), onResult(r) }
 //
 // THE LOOK (18 Oct, Josh: "more intuitive and better looking ... like Apple
 // software"): one summary card with the yearly saving leading; then the
@@ -1895,8 +1935,12 @@ function renderBillTool(box, ctx) {
     business: Object.assign({}, BT_DEFAULTS.business, saved.business || {}),
     calib: saved.calib || null,          // {winter, summer} | {total} | null
     sys: Object.assign({ solarPerKw: null, battPerKwh: null }, saved.sys || {}),
+    econ: btSavedOwn(saved),             // this building's own prices and money assumptions (btOwn)
   };
   const save = () => btSaveState(ctx.buildingId, state);
+  // a price or money assumption of this building changed: keep it, then
+  // rebuild the panel and the map's figures for this roof
+  const ownChanged = () => { save(); if (ctx.onEcon) ctx.onEcon(); else draw(); };
   const seg = (key, options, current, label) =>
     `<div class="sx-seg" role="group" aria-label="${label || key}" data-key="${key}">` + options.map(([v, l]) =>
       `<button type="button" data-v="${v}" class="${String(v) === String(current) ? "on" : ""}" aria-pressed="${String(v) === String(current)}">${l}</button>`).join("") + `</div>`;
@@ -1904,6 +1948,7 @@ function renderBillTool(box, ctx) {
 
   let last = null;
   const draw = () => {
+    BT_CARD = state.econ;
     const isBiz = state.type === "business";
     const prof = Object.assign({ type: state.type }, isBiz ? state.business : state.home);
     const tariff = btTariffFromEcon(isBiz, ctx.area);
@@ -1922,7 +1967,7 @@ function renderBillTool(box, ctx) {
     const after = withBatt ? "battMonth" : "solarMonth";
     // the card's two bills: the highest winter and lowest summer month
     const BM = haveGen ? btBillMonths(r.run, withBatt) : null;
-    const E = typeof econ !== "undefined" ? econ : {};
+    const E = btEcon();
     const pfx = isBiz ? "biz" : "home";
     const calibBy = r.cal.by;
     const money = n => btMoney(n.value);
@@ -2130,8 +2175,10 @@ function renderBillTool(box, ctx) {
         }).join("") +
       `</div>` +
       `<div class="sx-foot">Including GST. ${tariff.flat ? "One price all day." : `Peak prices apply ${btPeakHours().map(hours).join(" and ")}.`} ` +
-        `${isBiz ? "Business energy prices, used across the map. Network and connection charges come on a separate bill that solar does not change, so they are left out."
-                 : "Home prices, used across the map."}</div>` +
+        `${isBiz ? "Network and connection charges come on a separate bill that solar does not change, so they are left out. " : ""}` +
+        (Object.keys(state.econ).length
+          ? `This building has its own prices and assumptions. <button type="button" class="sx-btn" data-ownreset>Use the map's</button>`
+          : "A change made here is for this building only. Assumptions &amp; pricing sets them for the whole map.") + `</div>` +
       `<details class="sx-dis" id="bt-adv-price"><summary><span class="t">Prices over the years</span>` +
         `<span class="sum">${E.real_prices ? "today's dollars" : "nominal"} · inflation ${E.cpi_pct}%/yr</span></summary>` +
         `<div class="sx-group">` +
@@ -2287,8 +2334,8 @@ function renderBillTool(box, ctx) {
     qa(".sx-seg").forEach(g => g.addEventListener("click", ev => {
       const b = ev.target.closest("button"); if (!b) return;
       const k = g.dataset.key, v = b.dataset.v;
-      if (k === "real") { econ.real_prices = v === "1"; if (ctx.onEcon) ctx.onEcon(); else redraw(); return; }
-      if (k === "plan") { econ.plan = v; if (ctx.onEcon) ctx.onEcon(); else redraw(); return; }
+      if (k === "real") { state.econ.real_prices = v === "1"; ownChanged(); return; }
+      if (k === "plan") { state.econ.plan = v; ownChanged(); return; }
       if (k === "type") state.type = v;
       else (state.type === "business" ? state.business : state.home)[k] = (k === "evs" || k === "battery") ? +v : v;
       save(); redraw(`.sx-seg[data-key="${k}"] button[data-v="${v}"]`);
@@ -2335,6 +2382,12 @@ function renderBillTool(box, ctx) {
     }));
     // the workings sheet changes the system prices through the same state
     window.__billToolSys = (k, v) => { state.sys[k] = v > 0 ? v : null; save(); redraw(); };
+    // and this building's prices and money assumptions (`bld:` edit keys)
+    window.__billToolOwn = (k, v) => { if (!Number.isFinite(v)) return; state.econ[k] = v; ownChanged(); };
+    qa("[data-ownreset]").forEach(b => b.addEventListener("click", () => {
+      Object.keys(state.econ).forEach(k => { delete state.econ[k]; });
+      ownChanged();
+    }));
     qa("[data-sysreset]").forEach(b => b.addEventListener("click", () => {
       state.sys[b.dataset.sysreset] = null;
       save(); redraw();
@@ -2364,8 +2417,8 @@ function renderBillTool(box, ctx) {
         const [i, a, b] = read();
         const ph = btPeakHours().map(w => w.slice());
         ph[i] = [a, b];
-        econ.peak_hours = ph;
-        if (ctx.onEcon) ctx.onEcon(); else redraw();
+        state.econ.peak_hours = ph;
+        ownChanged();
       });
     });
     qa("input[data-econ]").forEach(inp => inp.addEventListener("change", () => {
@@ -2373,18 +2426,11 @@ function renderBillTool(box, ctx) {
       if (!Number.isFinite(v)) return;
       if (v < 0 && !/_change_pct$|^elec_inflation_pct$|^cpi_pct$/.test(inp.dataset.econ)) return;
       if (/_change_pct$/.test(inp.dataset.econ) && v <= -100) return;
-      if (inp.dataset.also) econ[inp.dataset.also] = v;
-      // An edit of a home price while this area's EA prices are in use takes
-      // all of them as the reader's own first, for this area's network
-      // region: editing one price on a Wanaka home keeps Wanaka's others
-      // (not Queenstown's), and homes on other networks keep the EA's prices.
-      const area = typeof homePricesFor === "function" && /^home_(peak_c|offpeak_c|daily|buy_c)$/.test(inp.dataset.econ)
-        ? homePricesFor(ctx.area) : null;
-      if (area) Object.assign(econ, { home_peak_c: area.peak_c, home_offpeak_c: area.offpeak_c,
-                                      home_daily: area.daily, home_buy_c: area.flat_c,
-                                      home_prices_region: area.code });
-      econ[inp.dataset.econ] = v;
-      if (ctx.onEcon) ctx.onEcon(); else redraw();
+      // this building's own: the price typed replaces that one price here,
+      // and the building's other prices stay its area's (btTariffFromEcon)
+      if (inp.dataset.also) state.econ[inp.dataset.also] = v;
+      state.econ[inp.dataset.econ] = v;
+      ownChanged();
     }));
 
 

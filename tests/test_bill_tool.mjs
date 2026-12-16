@@ -534,5 +534,46 @@ check("an estimated bill is rounded; an entered one is shown as entered", () => 
   if (JSON.stringify(got) !== JSON.stringify(want)) throw new Error(`${got} != ${want}`);
 });
 
+// One building's card saves its own prices, money assumptions and household;
+// the next building is priced from the map's set and the default household.
+check("prices and use saved on one building do not reach another", () => {
+  const store = new Map();
+  globalThis.localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) };
+  const before = JSON.stringify(econ);
+  try {
+    const ctx = { lat: -45.03, roofM2: 150, kwp: 6, gen: genFor(6), seasonDays: null };
+    const plain = B.btEvaluateFor(2, false, ctx);
+    store.set(B.btStoreKey(1), JSON.stringify({
+      type: "home", home: { people: 6, evs: 2 }, calib: { total: 14000 },
+      econ: { home_peak_c: 80, home_offpeak_c: 60, home_daily: 5, peak_hours: [[5, 12], [14, 23]],
+              life_years: 10, loan_rate_pct: 12, cpi_pct: 6, real_prices: false } }));
+    const a = B.btEvaluateFor(1, false, ctx);
+    const b = B.btEvaluateFor(2, false, ctx);
+    const P = a.nodes.prices;
+    near(P.peak.value, 0.80, 1e-9, "building 1's own peak price");
+    near(P.off.value, 0.60, 1e-9, "building 1's own off-peak price");
+    near(P.daily.value, 5, 1e-9, "building 1's own daily charge");
+    near(a.solarRet.years, 10, 0, "building 1's own panel life");
+    near(a.nodes.loanRate.value, 0.12, 1e-9, "building 1's own loan rate");
+    near(a.nodes.useYear.value, 14000, 1, "building 1's entered yearly use");
+    if (!(Math.abs(a.netShown - plain.netShown) > 1)) throw new Error("building 1's own inputs should change its result");
+    const same = k => JSON.stringify(k(b)) === JSON.stringify(k(plain));
+    for (const [what, k] of [["prices", r => [r.nodes.prices.peak.value, r.nodes.prices.off.value, r.nodes.prices.daily.value]],
+                             ["use", r => r.nodes.useYear.value], ["panel life", r => r.solarRet.years],
+                             ["loan rate", r => r.nodes.loanRate.value], ["net", r => r.netShown],
+                             ["first-year saving", r => r.nodes.solarSave.value]]) {
+      if (!same(k)) throw new Error(`building 2's ${what} changed: ${JSON.stringify(k(b))} vs ${JSON.stringify(k(plain))}`);
+    }
+    if (JSON.stringify(econ) !== before) throw new Error("the map's assumptions changed");
+    // one price of its own keeps the building's other prices
+    store.set(B.btStoreKey(3), JSON.stringify({ econ: { home_peak_c: 80 } }));
+    const c = B.btEvaluateFor(3, false, ctx).nodes.prices;
+    near(c.peak.value, 0.80, 1e-9, "building 3's own peak price");
+    near(c.off.value, plain.nodes.prices.off.value, 1e-9, "building 3's off-peak price stays the map's");
+    // outside a building, the map's prices
+    near(B.btTariffFromEcon(false, null).peak, plain.nodes.prices.peak.value * 100, 1e-9, "the map's peak price");
+  } finally { delete globalThis.localStorage; }
+});
+
 console.log(`\n${pass} passed, ${failures.length} failed`);
 if (failures.length) process.exit(1);
