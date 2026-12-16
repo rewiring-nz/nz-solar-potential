@@ -49,8 +49,9 @@ const ECON_DEFAULTS = {
   // companies pay peak export rebates from April 2026). Peak export is
   // never below daytime export (bill_tool.js btTariffFromEcon).
   home_peak_c: 50, home_offpeak_c: 25, home_peak_sell_c: 23, home_offpeak_sell_c: 12, home_daily: 2.5,
-  // the EA network region the reader's own home prices were typed in; 0 is
-  // the site's region (homePricesFor)
+  // retired: the region a card's home prices were typed in, when a card's
+  // prices were the map's. Nothing reads it; settings saved with it set are
+  // recognised by it and their card-typed home prices dropped on load.
   home_prices_region: 0,
   // A BUSINESS PAYS ENERGY PRICES: its network and connection charges come
   // on a separate bill that solar does not change, so they are left out
@@ -181,16 +182,19 @@ if (typeof REGIONAL_PRICES !== "undefined" && typeof window !== "undefined" && w
 // EACH AREA ITS OWN NETWORK REGION. A building's map area (its `sr`) names
 // its EA region through SITE.priceRegionByArea (else SITE.priceRegion):
 // Wanaka and Cromwell are on Aurora's Central Otago network, Kingston on The
-// Power Company's. Returns that region's home prices, or null where the
-// reader's own home prices apply.
+// Power Company's. Returns that region's home prices (null where there are
+// no regional prices, and econ's own stand).
 //
-// THE MAP'S OWN HOME PRICES STAY IN THE SITE'S NETWORK REGION. Home prices
-// set in Assumptions & pricing price the site's region
-// (econ.home_prices_region is 0, the site's region). Every other region
-// keeps the EA's prices: a 55c peak set for Queenstown priced an Auckland
-// home at 55c peak and $2.02 a day against Waitemata's 40c and $3.03. A
-// price typed on a building's card is that building's alone and never
-// reaches econ (bill_tool.js btOwn).
+// A HOME PRICE CHANGED IN ASSUMPTIONS & PRICING APPLIES TO EVERY HOME ON THE
+// MAP, in every region: what is set there is the one set of assumptions for
+// the whole map. Each price is taken on its own. A price left alone stays
+// each region's EA price, so a 55c peak set there prices a Wanaka home at
+// 55c peak with Central Otago's own off-peak price and daily charge. Before,
+// a changed price reached the site's region only, and the sliders did
+// nothing for a home anywhere else. A price typed on a building's card is
+// that building's alone and never reaches econ (bill_tool.js btOwn).
+const HOME_PRICE_KEYS = [["peak_c", "home_peak_c"], ["offpeak_c", "home_offpeak_c"],
+                         ["daily", "home_daily"], ["flat_c", "home_buy_c"]];
 function homePricesFor(area, opts) {
   const o = opts || {};
   const prices = o.prices || (typeof REGIONAL_PRICES !== "undefined" ? REGIONAL_PRICES : null);
@@ -199,12 +203,15 @@ function homePricesFor(area, opts) {
   if (!prices || !site) return null;
   const byArea = site.priceRegionByArea || {};
   const code = area != null && byArea[area] != null ? byArea[area] : site.priceRegion;
-  const own = e && (e.home_peak_c !== ECON_DEFAULTS.home_peak_c || e.home_offpeak_c !== ECON_DEFAULTS.home_offpeak_c
-                    || e.home_daily !== ECON_DEFAULTS.home_daily || e.home_buy_c !== ECON_DEFAULTS.home_buy_c);
-  if (own && +code === +(e.home_prices_region || site.priceRegion)) return null;
   const r = code != null ? prices.regions[code] : null;
-  return r ? { code: +code, name: r.name, peak_c: r.peak_c, offpeak_c: r.offpeak_c, daily: r.daily,
-               flat_c: Math.round(r.variable_c), source: priceSourceText(r) } : null;
+  if (!r) return null;
+  const out = { code: +code, name: r.name, peak_c: r.peak_c, offpeak_c: r.offpeak_c, daily: r.daily,
+                flat_c: Math.round(r.variable_c), source: priceSourceText(r) };
+  // the EA is the source only while every price is still the EA's
+  for (const [k, ek] of HOME_PRICE_KEYS) {
+    if (e && Number.isFinite(e[ek]) && e[ek] !== ECON_DEFAULTS[ek]) { out[k] = e[ek]; out.source = null; }
+  }
+  return out;
 }
 let econ = JSON.parse(JSON.stringify(ECON_DEFAULTS));
 econ.cost_tiers[4].max_kw = Infinity;   // JSON round-trip turns Infinity into null

@@ -89,18 +89,21 @@ c("peak is twice off-peak, to the cent", RP.peak_ratio, Math.round(q.peak_c / q.
     c(`${area} is priced for EA region ${code}`, `${code}: ${RP.regions[code].peak_c}c`, p ? `${p.code}: ${p.peak_c}c` : "none",
       `${RP.regions[code].name}`);
   }
-  // a reader's own home prices price their own network region only
-  const shown = p => p ? `${p.code}: ${p.peak_c}c, $${p.daily}` : "own";
-  const ea = k => `${k}: ${RP.regions[k].peak_c}c, $${RP.regions[k].daily}`;
+  // a home price changed in Assumptions & pricing prices every home on the
+  // map; a price left alone stays each region's own
+  const shown = p => p ? `${p.peak_c}c peak, ${p.offpeak_c}c off-peak, $${p.daily}` : "none";
   const own = Object.assign({}, E.ECON_DEFAULTS, { home_peak_c: 55 });
-  const mine = area => shown(E.homePricesFor(area, { prices: RP, site, econ: own }));
-  c("own prices typed in the site's region apply there", "own", mine("town_south_lake"), "home_peak_c 55, home_prices_region 0");
-  c("and a Hillcrest home keeps Waitemata's prices", ea(3), mine("auckland/auckland/hillcrest"), "the EA's region 3, not the reader's 55c");
-  c("and a Wanaka home keeps Central Otago's", ea(35), mine("wanaka_town"), "the EA's region 35");
-  const ownAkl = Object.assign({}, own, { home_prices_region: 3 });
-  const akl = area => shown(E.homePricesFor(area, { prices: RP, site, econ: ownAkl }));
-  c("own prices typed on a Hillcrest card apply in Waitemata", "own", akl("auckland/auckland/hillcrest"), "home_prices_region 3");
-  c("and Queenstown then keeps the EA's prices", ea(34), akl("town_south_lake"), "the EA's region 34");
+  const mine = area => E.homePricesFor(area, { prices: RP, site, econ: own });
+  for (const [area, k] of [["town_south_lake", 34], ["wanaka_town", 35], ["auckland/auckland/hillcrest", 3], ["kingston", 38]]) {
+    c(`a 55c peak set in Assumptions prices a ${area} home`, `55c peak, ${RP.regions[k].offpeak_c}c off-peak, $${RP.regions[k].daily}`,
+      shown(mine(area)), `the peak is the map's; off-peak and daily stay EA region ${k}'s`);
+  }
+  c("and the EA is no longer named as the source", null, mine("wanaka_town").source, "a price is the reader's");
+  c("with nothing changed the EA is the source", true, /Electricity Authority/.test(at("wanaka_town").source), "priceSourceText");
+  const ownDaily = Object.assign({}, E.ECON_DEFAULTS, { home_daily: 4, home_buy_c: 29 });
+  const md = E.homePricesFor("wanaka_town", { prices: RP, site, econ: ownDaily });
+  c("a daily charge and flat price set there reach Wanaka too", `${RP.regions[35].peak_c}/4/29`, `${md.peak_c}/${md.daily}/${md.flat_c}`,
+    "the peak stays Central Otago's");
   c("every served area with its own region names a region that exists", true,
     Object.values(site.priceRegionByArea).every(k => RP.regions[k]), "site-config.js against regional_prices.js");
 }
