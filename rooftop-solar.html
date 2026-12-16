@@ -5843,8 +5843,13 @@ map.on("load", async () => {
       // applied when the prices load, below. Only values of the default's
       // own kind come back: a number saved as null (a cleared box) or a
       // retired key would otherwise set a price to 0 or nonsense.
+      // Home prices saved with a network region were typed on a building's
+      // card when a card's prices were the map's: they are dropped, as a
+      // card's prices are now that building's own (bill_tool.js btOwn).
+      const fromCard = saved && saved.econ && saved.econ.home_prices_region
+        ? ["home_peak_c", "home_offpeak_c", "home_daily", "home_buy_c", "home_prices_region"] : [];
       window.__savedEcon = Object.fromEntries(Object.entries((saved && saved.econ) || {}).filter(([k, v]) =>
-        k in ECON_DEFAULTS && (typeof ECON_DEFAULTS[k] === "number" ? Number.isFinite(v) : v != null && typeof v === typeof ECON_DEFAULTS[k])));
+        !fromCard.includes(k) && k in ECON_DEFAULTS && (typeof ECON_DEFAULTS[k] === "number" ? Number.isFinite(v) : v != null && typeof v === typeof ECON_DEFAULTS[k])));
     } catch (e) { /* nothing saved */ }
     ["a-w", "a-eff", "a-inv", "a-loss"].forEach(id =>
       el(id).addEventListener("input", () => { applyAssumptions(id); saveUser(); }));
@@ -5872,6 +5877,10 @@ map.on("load", async () => {
         saveUser();
       } else if (kind === "sys" && window.__billToolSys) {
         window.__billToolSys(k, v);
+      } else if (kind === "bld" && window.__billToolOwn) {
+        // a price or money assumption changed in a building's workings: that
+        // building's own, not the map's (bill_tool.js btOwn)
+        window.__billToolOwn(k, v);
       }
     });
 
@@ -7063,7 +7072,8 @@ map.on("load", async () => {
             saveBox: el("bldg-saving"),
             seasonBox: el("card-seasons"),
             gen: c ? c.gen : null, seasonDays: c ? c.seasonDays : null,
-            // prices and money assumptions are the map's one set (econ)
+            // a price or money assumption changed on the card is this
+            // building's own (bill_tool.js btOwn); the map's set is econ
             onEcon: () => window.__applyEcon ? window.__applyEcon() : refresh(),
             // the per-panel payback colours price panels with these same figures
             onResult: r => {
@@ -7942,7 +7952,7 @@ map.on("load", async () => {
     else {
       const lat = (seasonCurves && seasonCurves.lat) || -45;
       load = btBuildLoad(prof, { lat, roofM2: p.facet_area_m2 || 150, heightM: p.height_m });
-      cal = btCalibration(load, saved.calib || null, btTariffFromEcon(false, p.sr), null);
+      cal = btWithOwn(saved.econ, () => btCalibration(load, saved.calib || null, btTariffFromEcon(false, p.sr), null));
     }
     // a home's heating and hot water are no longer separate answers (the
     // EMI regional profile carries them), so they are named only if set
