@@ -536,6 +536,57 @@ check("an estimated bill is rounded; an entered one is shown as entered", () => 
 
 // One building's card saves its own prices, money assumptions and household;
 // the next building is priced from the map's set and the default household.
+// What is typed on the card is what the sums use. Held to 0.2-5x our
+// estimate, 110,000 kWh typed on a building estimated at 785,000 came back
+// as 157,000 (and a bill far from the estimate was priced as another bill).
+const typedCases = () => {
+  const out = [];
+  for (const type of ["home", "business"]) for (const roofM2 of [80, 150, 1000, 7080]) for (const battery of [0, 10])
+    for (const tariff of [prices, B.btTariffFromEcon(type === "business", null)])
+      out.push({ type, roofM2, battery, tariff, prof: Object.assign({ type }, B.BT_DEFAULTS[type], { battery }),
+                 ctx: { lat: -45, roofM2, kwp: 8, gen: genFor(8), seasonDays: null } });
+  return out;
+};
+const TYPED_FACTORS = [0.02, 0.1, 0.19, 0.5, 1, 3, 5.5, 20];
+
+check("a yearly use typed is the yearly use, however far from our estimate", () => {
+  const big = { lat: -45, roofM2: 7080, kwp: 8, gen: genFor(8), seasonDays: null };
+  const biz = Object.assign({ type: "business" }, B.BT_DEFAULTS.business);
+  const est = B.btEvaluate(big, biz, null, prices, null).run.year.nowKwh;
+  if (!(est > 5 * 110000)) throw new Error(`the example needs an estimate over 550,000 kWh: ${Math.round(est)}`);
+  near(B.btEvaluate(big, biz, { total: 110000 }, prices, null).run.year.nowKwh, 110000, 0.5, "110,000 kWh on a large building");
+  for (const c of typedCases()) {
+    const e = B.btEvaluate(c.ctx, c.prof, null, c.tariff, null).run.year.nowKwh;
+    for (const f of TYPED_FACTORS) {
+      const r = B.btEvaluate(c.ctx, c.prof, { total: e * f }, c.tariff, null);
+      near(r.run.year.nowKwh, e * f, 1e-6 * e * f + 1e-6, `${c.type} ${c.roofM2} m2, ${f}x our estimate`);
+      near(sum(Object.values(r.yearParts)), e * f, 1e-6 * e * f + 1e-6, `${c.type} ${c.roofM2} m2, ${f}x: the parts add up to it`);
+    }
+  }
+});
+
+check("a bill typed is the bill priced, however far from our estimate", () => {
+  let matched = 0, under = 0;
+  for (const c of typedCases()) {
+    const bm0 = B.btBillMonths(B.btEvaluate(c.ctx, c.prof, null, c.tariff, null).run, c.battery > 0);
+    for (const f of TYPED_FACTORS) for (const which of [["winter"], ["summer"], ["winter", "summer"]]) {
+      const calib = {};
+      which.forEach(s => { calib[s] = bm0[s].now.value * f; });
+      const r = B.btEvaluate(c.ctx, c.prof, calib, c.tariff, null);
+      const bm = B.btBillMonths(r.run, c.battery > 0);
+      for (const s of which) {
+        const days = new Date(2023, bm[s].m + 1, 0).getDate();
+        const floor = c.tariff.daily * days;
+        const what = `${c.type} ${c.roofM2} m2, ${s} bill $${Math.round(calib[s])} (${f}x)`;
+        if (calib[s] > floor * 1.02) { near(bm[s].now.value, calib[s], 0.01 * calib[s], what); matched++; }
+        // a bill under the month's daily charges: no electricity, never negative
+        else if (calib[s] < floor) { near(bm[s].now.value, floor, 0.01 * floor, what + ", under the daily charges"); under++; }
+      }
+    }
+  }
+  if (!(matched > 500 && under > 50)) throw new Error(`cases: ${matched} matched, ${under} under the daily charges`);
+});
+
 check("prices and use saved on one building do not reach another", () => {
   const store = new Map();
   globalThis.localStorage = { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) };

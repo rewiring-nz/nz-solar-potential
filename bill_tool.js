@@ -522,9 +522,14 @@ function btCalibration(load, calib, tariff, seasonDays, prevScale) {
     const days = s => btIn(`Days of ${s}`, seasonDays ? seasonDays[BT_SEASONS.indexOf(s)] : BT_SEASON_DAYS[s], "days");
     const est = Wk.sum("Our estimate of use a year", "kWh/yr",
       BT_SEASONS.map(s => Wk.product(`${BT_CAP(s)} (${days(s).value} days)`, "kWh", [btModelledDay(load, s), days(s)])));
-    const k = Wk.clamp("Matching to your yearly use", "×", Wk.quotient("Your use ÷ our estimate", "×",
-      btIn("Your electricity use a year", calib.total, "kWh/yr", { source: "You entered it." }), est, { dp: 3 }),
-      0.2, 5, { dp: 3, note: "Every part of our estimate is scaled by this, in every season." });
+    // THE YEARLY USE TYPED IS THE YEARLY USE: no limit on how far it may sit
+    // from our estimate. The estimate rests on floor area and building type,
+    // and a large building can use a small share of it (a warehouse) or many
+    // times it. Held to 0.2-5x the estimate, 110,000 kWh typed on a building
+    // estimated at 785,000 came back as 157,000.
+    const k = Wk.quotient("Matching to your yearly use", "×",
+      btIn("Your electricity use a year", calib.total, "kWh/yr", { source: "You entered it." }), est,
+      { dp: 3, note: "Your use ÷ our estimate. Every part of our estimate is scaled by this, in every season." });
     BT_SEASONS.forEach(s => { nodes[s] = k; });
     return done(true, "total");
   }
@@ -551,8 +556,12 @@ function btCalibration(load, calib, tariff, seasonDays, prevScale) {
         Wk.diff("Bill a day, less the daily charge", "$/day",
           Wk.quotient("Bill a day", "$/day", entered, btIn(`Days in ${BT_MONTH_FULL[ex.m]}`, ex.days, "days")), P.daily), ratio),
       btAveragePrice(load, s, P));
-    return Wk.clamp(`Matching to your bills, ${s}`, "×",
-      Wk.quotient("Your use ÷ our estimate", "×", kwh, model, { dp: 3 }), 0.2, 5, { dp: 3,
+    // the bill typed is matched however far it sits from our estimate (as
+    // the yearly use is, above). One limit is real: a bill under the month's
+    // daily charges leaves no money for electricity, so use is nil, not negative.
+    return Wk.maxOf(`Matching to your bills, ${s}`, "×",
+      [Wk.quotient("Your use ÷ our estimate", "×", kwh, model, { dp: 3 }),
+       btIn("No electricity used", 0, "×", { note: "A bill under the daily charges alone." })], { dp: 3,
         note: "Every part of our estimate is scaled by this, so its bill matches yours." });
   };
   const w = fromBill(calib.winter, "winter");
@@ -1977,14 +1986,18 @@ function renderBillTool(box, ctx) {
     // No "matched to your bill" note once a bill is entered: it was easy to
     // forget and read as a stamp of accuracy (Josh, 18 Oct). Only the hint
     // before anything is entered, and a warning when a bill cannot be matched.
-    // which way it missed: a bill under the model's floor (the daily charge
-    // and a minimum of use) or over its ceiling
-    const low = off.filter(([k, n]) => state.calib[k] < n.value).map(([k]) => k);
-    const high = off.filter(([k, n]) => state.calib[k] > n.value).map(([k]) => k);
+    // why it missed: a bill under its month of daily charges leaves nothing
+    // for electricity; any other miss is a winter and a summer bill too far
+    // apart for the repeated matching (btEvaluate) to settle on both. Measured
+    // on a home and a business: both bills match within 1% up to a winter
+    // bill about ten times the summer one.
+    const underDaily = ([k]) => state.calib[k] < tariff.daily * (BM ? BT_MONTH_LEN[BM[k].m] : 30);
+    const low = off.filter(underDaily).map(([k]) => k);
+    const apart = off.filter(e => !underDaily(e)).map(([k]) => k);
     const matchNote = off.length
       ? `<span class="warn">${[
-          low.length ? `Your ${low.join(" and ")} bill is lower than we can match for this building. Check the prices and daily charge.` : "",
-          high.length ? `Your ${high.join(" and ")} bill is higher than we can match for this building. Check the prices.` : ""
+          low.length ? `Your ${low.join(" and ")} bill is lower than the daily charge alone comes to. Check the daily charge.` : "",
+          apart.length ? `Your winter and summer bills are too far apart for us to match ${apart.length > 1 ? "both" : "the " + apart[0] + " one"}. Check them.` : ""
         ].filter(Boolean).join(" ")}</span>`
       : "";
     const P = isBiz ? state.business : state.home;
@@ -2029,8 +2042,8 @@ function renderBillTool(box, ctx) {
     // that month's, BT_PICK); the bill after opens how it is worked out
     const billHead = `<div class="sx-row sx-billhead"><span class="lbl"></span><span>Today</span><span class="sx-arrow"></span><span>After install</span></div>`;
     // an entered bill shows the number typed (state.calib), not the model's
-    // matched figure: the calibration is clamped (btCalibration, 0.2-5x) and can miss, and
-    // matchNote says so when it does
+    // matched figure: a bill under the month's daily charges cannot be matched
+    // (btCalibration), and matchNote says so
     const billPair = (s, label) => {
       const mine = state.calib && !state.calib.total && state.calib[s] > 0;
       return `<div class="sx-row sx-billrow"><span class="lbl">${label}</span>` +
@@ -2184,7 +2197,7 @@ function renderBillTool(box, ctx) {
         `<div class="sx-group">` +
           row("General inflation", field("cpi", E.cpi_pct, `step="0.5" data-econ="cpi_pct"`, "", "%/yr")) +
           row("Panel life", field("life", E.life_years, `min="5" max="40" step="1" data-econ="life_years"`, "", "years")) +
-          row("Solar panel degradation, yearly", field("deg", E.degradation_pct, `step="0.1" data-econ="degradation_pct"`, "", "%/yr")) +
+          row("Solar panel degradation, yearly", field("deg", E.degradation_pct, `min="0" max="20" step="0.1" data-econ="degradation_pct"`, "", "%/yr")) +
           row("Show money in", seg("real", [["1", "Today's $"], ["0", "Nominal"]], E.real_prices ? "1" : "0", "Money in")) +
         `</div>` +
         `<details class="sx-why sx-foot"><summary>Today's dollars or nominal?</summary>Today's dollars take inflation out, so a dollar in year 20 buys what a dollar buys now. Nominal shows each year's actual dollars.</details>` +
@@ -2423,9 +2436,15 @@ function renderBillTool(box, ctx) {
     });
     qa("input[data-econ]").forEach(inp => inp.addEventListener("change", () => {
       const v = parseFloat(inp.value);
-      if (!Number.isFinite(v)) return;
-      if (v < 0 && !/_change_pct$|^elec_inflation_pct$|^cpi_pct$/.test(inp.dataset.econ)) return;
-      if (/_change_pct$/.test(inp.dataset.econ) && v <= -100) return;
+      // a figure that cannot be used (blank, a negative price, a fall of
+      // 100% a year or more, one outside its field's own limits: a panel
+      // life of 0 years was kept and priced) is not kept: the field goes back to the figure
+      // in force, so the card never shows a number the sums do not use
+      const refused = !Number.isFinite(v)
+        || (inp.min !== "" && v < +inp.min) || (inp.max !== "" && v > +inp.max)
+        || (v < 0 && !/_change_pct$|^elec_inflation_pct$|^cpi_pct$/.test(inp.dataset.econ))
+        || (/_change_pct$/.test(inp.dataset.econ) && v <= -100);
+      if (refused) { redraw(); return; }
       // this building's own: the price typed replaces that one price here,
       // and the building's other prices stay its area's (btTariffFromEcon)
       if (inp.dataset.also) state.econ[inp.dataset.also] = v;
