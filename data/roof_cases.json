@@ -1640,7 +1640,63 @@
    "first_flagged": "2026-12-18",
    "defect": "5/43 Belfast Terrace (18 Dec): this roof is bad in many ways, bad panel placement, and it ",
    "quotes": [
-    "5/43 Belfast Terrace (18 Dec): this roof is bad in many ways, bad panel placement, and it says panel density max when clearly heaps of empty space"
+    "5/43 Belfast Terrace (18 Dec): this roof is bad in many ways, bad panel placement, and it says panel density max when clearly heaps of empty space",
+    "18 Dec, shown the live faces, the LiDAR heights and the LiDAR cut of the big face: all of those images are very wrong"
+   ],
+   "status": "wrong",
+   "flagged_times": 2
+  },
+  {
+   "id": 4735047,
+   "region": "pilot",
+   "first_flagged": "2026-12-18",
+   "defect": "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images a",
+   "quotes": [
+    "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images are very wrong"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 4735368,
+   "region": "pilot",
+   "first_flagged": "2026-12-18",
+   "defect": "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images a",
+   "quotes": [
+    "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images are very wrong"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 4735332,
+   "region": "pilot",
+   "first_flagged": "2026-12-18",
+   "defect": "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images a",
+   "quotes": [
+    "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images are very wrong"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 4735066,
+   "region": "pilot",
+   "first_flagged": "2026-12-18",
+   "defect": "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images a",
+   "quotes": [
+    "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images are very wrong"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 4735347,
+   "region": "pilot",
+   "first_flagged": "2026-12-18",
+   "defect": "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images a",
+   "quotes": [
+    "43 Belfast Terrace units (18 Dec), shown the live layout of all six: all of those images are very wrong"
    ],
    "status": "open",
    "flagged_times": 1
