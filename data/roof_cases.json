@@ -1633,6 +1633,17 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 4735032,
+   "region": "pilot",
+   "first_flagged": "2026-12-18",
+   "defect": "5/43 Belfast Terrace (18 Dec): this roof is bad in many ways, bad panel placement, and it ",
+   "quotes": [
+    "5/43 Belfast Terrace (18 Dec): this roof is bad in many ways, bad panel placement, and it says panel density max when clearly heaps of empty space"
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }

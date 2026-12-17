@@ -1,5 +1,29 @@
 # Backlog
 
+A read face that is two or three slopes passes as one plane (5/43 Belfast
+Terrace, #4735032, 18 Dec; case logged). Reported as bad panel placement with
+empty roof at full density. The live layout (v102, 15 panels) reproduces
+exactly from the roof-line reader's reading on the VM
+(`data/student_faces/4735032.json`, reader `lines`): five faces, one of them
+the 44 m2 upper roof with 0.453 of its returns on its plane, against the
+`SELECTED_MIN_PLANE_INLIER` bar of 0.45, so it is racked as one plane at
+16 degrees. The returns cut that face into 24 deg west (10 m2), 13 deg east
+(18 m2) and 35 deg east (12 m2), each with 0.91 to 0.95 on its plane
+(`docs/review/belfast_5_43_18dec.jpg`). The reading also holds a 7 m2 face at
+3 degrees across the top of the roof, which leaves the big face C-shaped:
+the packer fits 8 panels on it and `shape_arrays` keeps the one full row of
+5. The twin #4735066 is the same (52 m2 face, 0.463); #4735347 scores 0.440,
+is cut, and its reading gives way. The six units at number 43 are near
+identical and get six readings of 4 to 9 faces and 11 to 16 panels
+(`docs/review/belfast_43_units_18dec.jpg`). Tried, not kept: trying the
+clean cut (`_clean_cut`) on a line-reader face under 0.70 changes nothing
+here, because one part is 10 m2 against `READ_CUT_MIN_PART_M2` 12. Open: (1)
+the bar between "one plane" and "cut it" for a read face, and the part-size
+floor, on the 100 roofs; (2) identical roofs should share one reading when
+the line reader leads (`repeat_roofs` runs below it); (3) no markup on this
+roof form (split level, upper roof with a kinked east slope): one of the six
+drawn would give the truth. Judged from LiDAR and renders by the agent only.
+
 Panels of two buildings drawn over each other (2/14 Vancouver Drive,
 #5370945 and #5373415, 15 Dec). Measured on v100 (the VM's `data/regions`,
 same build as published): 226 pairs of buildings share more than 0.2 m2 of
