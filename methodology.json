@@ -1233,7 +1233,7 @@
         "status": "open"
        }
       ],
-      "cases_total": 28,
+      "cases_total": 33,
       "labels": [
        "geometry",
        "roof-case"
@@ -1929,7 +1929,7 @@
    ]
   }
  },
- "cases_total": 81,
+ "cases_total": 86,
  "sources": [
   {
    "id": 51768,
