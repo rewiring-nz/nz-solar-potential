@@ -78,5 +78,23 @@ class Stages(unittest.TestCase):
         self.assertAlmostEqual(score_roof(DRAWN, built)["pitch_err_deg"], 5.0, places=2)
 
 
+class OutlineGiven(unittest.TestCase):
+    def test_lines_hidden_outline_kept(self):
+        """SOLAR_HIDE_LABELS=lines: every label is its outline and nothing else."""
+        import os
+        from unittest.mock import patch
+        from src import roof_line_source as rls
+        with patch.dict(os.environ, {"SOLAR_HIDE_LABELS": "lines"}):
+            rls._OUTLINE_ONLY[0] = None
+            lab = rls._labels()
+            self.assertGreater(len(lab), 100)
+            for v in lab.values():
+                self.assertTrue(v["outline"])
+                self.assertNotIn("lines", v)
+                self.assertNotIn("faces", v)
+        with patch.dict(os.environ, {"SOLAR_HIDE_LABELS": "1"}):
+            self.assertEqual(rls._labels(), {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)

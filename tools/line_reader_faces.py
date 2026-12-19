@@ -53,6 +53,10 @@ def _one(job):
     from src import face_regions as fr, point_roof as pr
     try:
         geom = pr.point_outline(bid) or _W["O"][bid]
+        if os.environ.get("SOLAR_HIDE_LABELS") == "lines":
+            # the drawn outline given, the roof inside it read (tools/stage_scorecard.py --given outline)
+            from src.roof_line_source import hand_outline
+            geom = hand_outline(bid) or geom
         if geom.area < MIN_AREA_M2:
             return bid, -3
         sx, sy = (_W["shift"].get(str(bid)) or [0.0, 0.0])[:2]

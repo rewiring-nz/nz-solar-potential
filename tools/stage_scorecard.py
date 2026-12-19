@@ -41,6 +41,7 @@ roof. A change ships when it lifts the test score.
     python tools/stage_scorecard.py run   <label> [--set tune|test|all] [--jobs N]
     python tools/stage_scorecard.py score <label>
     python tools/stage_scorecard.py diff  <label a> <label b>
+    python tools/stage_scorecard.py run   <label> --given outline   # the drawn outline given, the rest blind
 
 Outputs: data/stage_scores/<label>/{<region>_blind.json, <region>_drawn.json,
 readings/, scores.json}. Environment switches (SOLAR_*) pass through to the
@@ -112,6 +113,10 @@ def run(a):
         by_region[r["region"]].append(int(r["id"]))
     base = dict(os.environ, SOLAR_VISION_FACES_DIR=str(out / "no_paid_readings"),
                 SOLAR_STUDENT_FACES_DIR=str(out / "readings"))
+    # --given outline: the drawn outline is kept and only the lines are hidden,
+    # in the reading and the build alike; the reader keeps the edge it is given
+    hide = "lines" if a.given == "outline" else "1"
+    given = {"SOLAR_LINE_READER_EDGE": "given"} if a.given == "outline" else {}
     # 1. each roof read by the fold model that never saw it (a roof outside
     #    the folds was in no model's training: fold 0 reads it)
     if not a.no_read:
@@ -120,7 +125,7 @@ def run(a):
             jobs[(r["region"], int(folds.get(str(r["id"]), 0)))].append(str(r["id"]))
         for (region, k), ids in sorted(jobs.items()):
             model = ROOT / "data" / "line_set" / "runs" / f"J_fold{k}.pt"
-            env = dict(base, **READER_ENV, SOLAR_HIDE_LABELS="1", SOLAR_LINE_READER_MODEL=str(model))
+            env = dict(base, **READER_ENV, **given, SOLAR_HIDE_LABELS=hide, SOLAR_LINE_READER_MODEL=str(model))
             p = subprocess.run([py, "tools/line_reader_faces.py", region, "--out", str(out / "readings"),
                                 "--jobs", str(min(a.jobs, 4)), "--ids", *ids],
                                cwd=ROOT, env=env, capture_output=True, text=True)
@@ -128,7 +133,7 @@ def run(a):
             print(f"read {region} fold {k}: {tail[-1] if tail else p.stderr[-400:]}", flush=True)
     # 2. the build's own function, blind and drawn
     for region, ids in sorted(by_region.items()):
-        for kind, extra in (("blind", {"SOLAR_HIDE_LABELS": "1"}), ("drawn", {})):
+        for kind, extra in (("blind", {"SOLAR_HIDE_LABELS": hide}), ("drawn", {})):
             dst = out / f"{region}_{kind}.json"
             if dst.exists() and not a.force:
                 continue
@@ -351,6 +356,8 @@ def main():
     ap.add_argument("other", nargs="?")
     ap.add_argument("--set", default="all", choices=["tune", "test", "all"])
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
+    ap.add_argument("--given", choices=["outline"], default=None,
+                    help="give the blind build the drawn outline: what the later stages score when the outline is right")
     ap.add_argument("--no-read", action="store_true", help="keep the readings already in the label's folder")
     ap.add_argument("--force", action="store_true", help="rebuild regions already built under this label")
     a = ap.parse_args()
