@@ -111,7 +111,9 @@ def run(a):
     by_region = defaultdict(list)
     for r in roofs:
         by_region[r["region"]].append(int(r["id"]))
-    base = dict(os.environ, SOLAR_VISION_FACES_DIR=str(out / "no_paid_readings"),
+    # the live switches are defaults: one set in the environment wins, so a
+    # label can score another method (SOLAR_STUDENT_LEADS=0: the LiDAR planes lead)
+    base = dict(LIVE_ENV, **os.environ, SOLAR_VISION_FACES_DIR=str(out / "no_paid_readings"),
                 SOLAR_STUDENT_FACES_DIR=str(out / "readings"))
     # --given outline: the drawn outline is kept and only the lines are hidden,
     # in the reading and the build alike; the reader keeps the edge it is given
@@ -138,7 +140,7 @@ def run(a):
             if dst.exists() and not a.force:
                 continue
             p = subprocess.run([py, "tools/layout_ab.py", region, "--jobs", str(a.jobs), "--out", str(dst),
-                                "--ids", *map(str, ids)], cwd=ROOT, env=dict(base, **LIVE_ENV, **extra),
+                                "--ids", *map(str, ids)], cwd=ROOT, env=dict(base, **extra),
                                capture_output=True, text=True)
             tail = [l for l in p.stdout.splitlines() if "roofs in" in l]
             print(f"{kind} {region}: {tail[-1] if tail else p.stderr[-400:]}", flush=True)
