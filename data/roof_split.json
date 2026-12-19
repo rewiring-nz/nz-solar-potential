@@ -1,0 +1,667 @@
+{
+ "rule": "tune: the 100 reference roofs (data/roof100.json). test: every other roof marked complete with no problem noted, outside the 30 held back. Rules are fixed on tune; test is scored, never studied roof by roof.",
+ "tune": [
+  {
+   "id": "5372064",
+   "cls": "home",
+   "region": "jacks_point"
+  },
+  {
+   "id": "4733916",
+   "cls": "home",
+   "region": "town_west_fernhill"
+  },
+  {
+   "id": "5371581",
+   "cls": "home",
+   "region": "hanleys_farm"
+  },
+  {
+   "id": "4731151",
+   "cls": "home",
+   "region": "lake_hayes_est_west"
+  },
+  {
+   "id": "4741639",
+   "cls": "home",
+   "region": "kelvin_heights"
+  },
+  {
+   "id": "4727413",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4732152",
+   "cls": "home",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "5372641",
+   "cls": "home",
+   "region": "town_south_lake"
+  },
+  {
+   "id": "4727942",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4746110",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4730603",
+   "cls": "home",
+   "region": "frankton_flats"
+  },
+  {
+   "id": "4742246",
+   "cls": "home",
+   "region": "jacks_point"
+  },
+  {
+   "id": "4740398",
+   "cls": "home",
+   "region": "frankton_arm_lake"
+  },
+  {
+   "id": "4729357",
+   "cls": "home",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "4746196",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4730598",
+   "cls": "home",
+   "region": "frankton_flats"
+  },
+  {
+   "id": "4729367",
+   "cls": "home",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "4747641",
+   "cls": "home",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "4719759",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "5370862",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4740680",
+   "cls": "home",
+   "region": "shotover_lakehayes"
+  },
+  {
+   "id": "4726034",
+   "cls": "home",
+   "region": "frankton_flats"
+  },
+  {
+   "id": "4742760",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4739021",
+   "cls": "home",
+   "region": "jacks_point"
+  },
+  {
+   "id": "4719508",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4741664",
+   "cls": "home",
+   "region": "kelvin_heights"
+  },
+  {
+   "id": "4746243",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4739074",
+   "cls": "home",
+   "region": "jacks_point"
+  },
+  {
+   "id": "4738748",
+   "cls": "home",
+   "region": "jacks_point"
+  },
+  {
+   "id": "5370347",
+   "cls": "home",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "4723359",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4742423",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "5372219",
+   "cls": "home",
+   "region": "frankton_flats"
+  },
+  {
+   "id": "4751238",
+   "cls": "home",
+   "region": "frankton_arm_lake"
+  },
+  {
+   "id": "4740551",
+   "cls": "home",
+   "region": "frankton_arm_lake"
+  },
+  {
+   "id": "4746034",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4733721",
+   "cls": "home",
+   "region": "town_west_fernhill"
+  },
+  {
+   "id": "4732043",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4727648",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4747486",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "5371487",
+   "cls": "home",
+   "region": "hanleys_farm"
+  },
+  {
+   "id": "4731569",
+   "cls": "home",
+   "region": "arthurs_point_east"
+  },
+  {
+   "id": "4727955",
+   "cls": "home",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4742020",
+   "cls": "home",
+   "region": "dalefield"
+  },
+  {
+   "id": "4723281",
+   "cls": "home",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "4729753",
+   "cls": "home",
+   "region": "kelvin_heights"
+  },
+  {
+   "id": "4736600",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4747530",
+   "cls": "home",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4742274",
+   "cls": "home",
+   "region": "tucker_beach"
+  },
+  {
+   "id": "4731941",
+   "cls": "home",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "4735099",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4751260",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "5371107",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735623",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735073",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4734696",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4740517",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "5372601",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4725521",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735224",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "5371176",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735113",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735146",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "5372585",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735104",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735138",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "5370377",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735130",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "5372592",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "5372590",
+   "cls": "centre home",
+   "region": "pilot"
+  },
+  {
+   "id": "4735015",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "5370340",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "4735249",
+   "cls": "larger",
+   "region": "town_south_lake"
+  },
+  {
+   "id": "4740662",
+   "cls": "larger",
+   "region": "shotover_lakehayes"
+  },
+  {
+   "id": "4723238",
+   "cls": "larger",
+   "region": "kelvin_heights"
+  },
+  {
+   "id": "5371002",
+   "cls": "larger",
+   "region": "town_gorge_north"
+  },
+  {
+   "id": "5372383",
+   "cls": "larger",
+   "region": "shotover_lakehayes"
+  },
+  {
+   "id": "4729620",
+   "cls": "larger",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "4748050",
+   "cls": "larger",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "4725488",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "5372222",
+   "cls": "larger",
+   "region": "frankton_east_lake"
+  },
+  {
+   "id": "4747890",
+   "cls": "larger",
+   "region": "shotover_lakehayes"
+  },
+  {
+   "id": "4750934",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "4719731",
+   "cls": "larger",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4728128",
+   "cls": "larger",
+   "region": "speargrass_hayes"
+  },
+  {
+   "id": "5371128",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "4744109",
+   "cls": "larger",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "5373363",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "5372388",
+   "cls": "larger",
+   "region": "shotover_lakehayes"
+  },
+  {
+   "id": "5371142",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "5372220",
+   "cls": "larger",
+   "region": "frankton_flats"
+  },
+  {
+   "id": "4735316",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "5372566",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "4747535",
+   "cls": "larger",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "5370837",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "4734685",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "5370320",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "4726047",
+   "cls": "larger",
+   "region": "pilot"
+  },
+  {
+   "id": "4749465",
+   "cls": "larger",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "4739261",
+   "cls": "larger",
+   "region": "frankton_arm"
+  }
+ ],
+ "test": [
+  {
+   "id": "4719462",
+   "region": "hanleys_farm"
+  },
+  {
+   "id": "4725546",
+   "region": "pilot"
+  },
+  {
+   "id": "4725584",
+   "region": "pilot"
+  },
+  {
+   "id": "4725794",
+   "region": "arthurs_point_east"
+  },
+  {
+   "id": "4726056",
+   "region": "pilot"
+  },
+  {
+   "id": "4728319",
+   "region": "jacks_point"
+  },
+  {
+   "id": "4729286",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "4729337",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "4729767",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "4730523",
+   "region": "frankton_flats"
+  },
+  {
+   "id": "4734678",
+   "region": "pilot"
+  },
+  {
+   "id": "4734816",
+   "region": "pilot"
+  },
+  {
+   "id": "4734850",
+   "region": "pilot"
+  },
+  {
+   "id": "4735075",
+   "region": "pilot"
+  },
+  {
+   "id": "4735237",
+   "region": "pilot"
+  },
+  {
+   "id": "4735242",
+   "region": "pilot"
+  },
+  {
+   "id": "4735263",
+   "region": "pilot"
+  },
+  {
+   "id": "4735318",
+   "region": "pilot"
+  },
+  {
+   "id": "4735624",
+   "region": "pilot"
+  },
+  {
+   "id": "4741338",
+   "region": "kelvin_heights"
+  },
+  {
+   "id": "4744126",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "4747492",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "4747637",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "4751041",
+   "region": "pilot"
+  },
+  {
+   "id": "5370354",
+   "region": "pilot"
+  },
+  {
+   "id": "5370548",
+   "region": "arrowtown_millbrook"
+  },
+  {
+   "id": "5371108",
+   "region": "pilot"
+  },
+  {
+   "id": "5371118",
+   "region": "pilot"
+  },
+  {
+   "id": "5371183",
+   "region": "pilot"
+  },
+  {
+   "id": "5371271",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "5372232",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "5372239",
+   "region": "frankton_quail_rise"
+  },
+  {
+   "id": "5372373",
+   "region": "dalefield"
+  },
+  {
+   "id": "5372392",
+   "region": "shotover_lakehayes"
+  },
+  {
+   "id": "5372565",
+   "region": "pilot"
+  },
+  {
+   "id": "5372567",
+   "region": "pilot"
+  },
+  {
+   "id": "5372588",
+   "region": "pilot"
+  },
+  {
+   "id": "5372610",
+   "region": "pilot"
+  },
+  {
+   "id": "5372670",
+   "region": "frankton_arm"
+  },
+  {
+   "id": "5372787",
+   "region": "pilot"
+  }
+ ]
+}
