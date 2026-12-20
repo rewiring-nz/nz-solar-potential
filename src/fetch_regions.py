@@ -228,8 +228,22 @@ def fetch_s3_footprints(footprints, source, out_path, res=None):
     parts_dir = out_path.parent / f"{out_path.stem}_footprints"
     parts_dir.mkdir(parents=True, exist_ok=True)
     from src import s3_rasters
-    parts = [s3_rasters.fetch(source, footprint, parts_dir / f"part{i:04d}.tif", res=res)
-             for i, footprint in enumerate(footprints)]
+    # A footprint the collection has no tile over is left out, and the rest
+    # are fetched: Karori (14 Dec 2026) has one outlying group of buildings
+    # past the edge of the 0.075 m urban photos, and that one footprint left
+    # all 6,839 buildings without a photo. Only a region with no tile under
+    # any footprint has no raster.
+    parts, missed = [], 0
+    for i, footprint in enumerate(footprints):
+        try:
+            parts.append(s3_rasters.fetch(source, footprint, parts_dir / f"part{i:04d}.tif", res=res))
+        except s3_rasters.NoTile:
+            missed += 1
+    if not parts:
+        raise s3_rasters.NoTile(f"no tile of {source} touches any footprint of {out_path.parent.name}")
+    if missed:
+        print(f"  {missed} of {len(footprints)} footprints have no tile in "
+              f"{source.split('amazonaws.com/')[-1]}: left out")
     return _merge_footprints(parts, out_path)
 
 

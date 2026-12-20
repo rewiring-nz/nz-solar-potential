@@ -1,0 +1,194 @@
+[
+ {
+  "id": 4720225,
+  "a": "data/review/steep_4dec/review_tiles/4720225_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4720225_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4720050,
+  "a": "data/review/steep_4dec/review_tiles/4720050_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4720050_now.jpg",
+  "b_label": "section",
+  "mine": "section"
+ },
+ {
+  "id": 4744437,
+  "a": "data/review/steep_4dec/review_tiles/4744437_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4744437_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 3491169,
+  "a": "data/review/steep_4dec/review_tiles/3491169_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/3491169_now.jpg",
+  "b_label": "section",
+  "mine": "live"
+ },
+ {
+  "id": 3527628,
+  "a": "data/review/steep_4dec/review_tiles/3527628_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/3527628_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 3490621,
+  "a": "data/review/steep_4dec/review_tiles/3490621_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/3490621_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4738204,
+  "a": "data/review/steep_4dec/review_tiles/4738204_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4738204_now.jpg",
+  "b_label": "section",
+  "mine": "section"
+ },
+ {
+  "id": 2102451,
+  "a": "data/review/steep_4dec/review_tiles/2102451_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/2102451_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 2098633,
+  "a": "data/review/steep_4dec/review_tiles/2098633_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/2098633_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 2101450,
+  "a": "data/review/steep_4dec/review_tiles/2101450_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/2101450_now.jpg",
+  "b_label": "section",
+  "mine": "section"
+ },
+ {
+  "id": 5371068,
+  "a": "data/review/steep_4dec/review_tiles/5371068_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/5371068_now.jpg",
+  "b_label": "section",
+  "mine": "section"
+ },
+ {
+  "id": 4730430,
+  "a": "data/review/steep_4dec/review_tiles/4730430_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4730430_now.jpg",
+  "b_label": "section",
+  "mine": "live"
+ },
+ {
+  "id": 4746982,
+  "a": "data/review/steep_4dec/review_tiles/4746982_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4746982_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4725277,
+  "a": "data/review/steep_4dec/review_tiles/4725277_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4725277_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4725170,
+  "a": "data/review/steep_4dec/review_tiles/4725170_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4725170_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4747201,
+  "a": "data/review/steep_4dec/review_tiles/4747201_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4747201_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4741463,
+  "a": "data/review/steep_4dec/review_tiles/4741463_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4741463_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4743400,
+  "a": "data/review/steep_4dec/review_tiles/4743400_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4743400_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4724055,
+  "a": "data/review/steep_4dec/review_tiles/4724055_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4724055_now.jpg",
+  "b_label": "section",
+  "mine": "section"
+ },
+ {
+  "id": 5374106,
+  "a": "data/review/steep_4dec/review_tiles/5374106_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/5374106_now.jpg",
+  "b_label": "section",
+  "mine": "section"
+ },
+ {
+  "id": 4723837,
+  "a": "data/review/steep_4dec/review_tiles/4723837_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4723837_now.jpg",
+  "b_label": "section",
+  "mine": "same"
+ },
+ {
+  "id": 4747921,
+  "a": "data/review/steep_4dec/review_tiles/4747921_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4747921_now.jpg",
+  "b_label": "section",
+  "mine": "live"
+ },
+ {
+  "id": 4737822,
+  "a": "data/review/steep_4dec/review_tiles/4737822_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4737822_now.jpg",
+  "b_label": "section",
+  "mine": "section"
+ },
+ {
+  "id": 4732075,
+  "a": "data/review/steep_4dec/review_tiles/4732075_before.jpg",
+  "a_label": "live",
+  "b": "data/review/steep_4dec/review_tiles/4732075_now.jpg",
+  "b_label": "section",
+  "mine": "section"
+ }
+]

@@ -17,6 +17,8 @@ touched. SOLAR_WELD_FACES=0 turns it off.
 """
 import os
 
+import shapely
+from shapely.errors import GEOSException
 from shapely.geometry import MultiPolygon, Polygon
 from shapely.ops import unary_union
 
@@ -87,7 +89,19 @@ def _tidy(p):
 def weld_faces(facets):
     if not WELD or len(facets) < 2 or any(f.get("from_labels") for f in facets):
         return facets
-    new = weld_polygons([f["geometry"] for f in facets])
+    # A weld that GEOS cannot compute must not cost the roof. Near-coincident
+    # edges of a reading raise TopologyException in the overlay: 5 houses of
+    # 32,838 in the 1 Dec district build ended with no estimate ("failed")
+    # for it. Try again on a 1 mm grid, which removes the near-coincidence;
+    # failing that, the faces stay as read.
+    geoms = [f["geometry"] for f in facets]
+    try:
+        new = weld_polygons(geoms)
+    except GEOSException:
+        try:
+            new = weld_polygons([shapely.set_precision(g, 0.001) for g in geoms])
+        except GEOSException:
+            return facets
     for f, g in zip(facets, new):
         if g is not None and not g.is_empty and g.is_valid:
             f["geometry"] = g

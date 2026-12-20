@@ -1700,6 +1700,182 @@
    ],
    "status": "open",
    "flagged_times": 1
+  },
+  {
+   "id": 5129652,
+   "region": "wellington-city/wellington/island-bay",
+   "first_flagged": "2026-12-03",
+   "defect": "This house is clearly not working in Island Bay, 3D is not showing, and panels are being p",
+   "quotes": [
+    "This house is clearly not working in Island Bay, 3D is not showing, and panels are being placed on the shady south facing roof face before the right hand roof face. Also panels are disappearing when using the edit panels and add panels option"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 5371147,
+   "region": "pilot",
+   "first_flagged": "2026-12-04",
+   "defect": "25 Stanley Street, Queenstown (owner, 4 Dec, v96): steep sawtooth roof. The faces are wron",
+   "quotes": [
+    "25 Stanley Street, Queenstown (owner, 4 Dec, v96): steep sawtooth roof. The faces are wrong and panels sit across the ridges of the sawtooth. Steep faces are still read badly in general; ideas given: read them without LiDAR, or find the LiDAR at the bottom and top of each tooth and calculate one clear slope."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 3845257,
+   "region": "auckland/auckland/hillcrest",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 3845907,
+   "region": "auckland/auckland/hillcrest",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 3864186,
+   "region": "auckland/auckland/hillcrest",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2101519,
+   "region": "christchurch-city/christchurch/somerfield",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 1995839,
+   "region": "christchurch-city/christchurch/somerfield",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 3371961,
+   "region": "wellington-city/wellington/island-bay",
+   "first_flagged": "2026-12-04",
+   "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+   "quotes": [
+    "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong, 'not even close'."
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2029283,
+   "region": null,
+   "first_flagged": "2026-12-05",
+   "defect": "9 Karitane Drive, Cashmere: main array stops after one row where the face has room for mor",
+   "quotes": [
+    "9 Karitane Drive, Cashmere: main array stops after one row where the face has room for more (owner, 5 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2085445,
+   "region": null,
+   "first_flagged": "2026-12-05",
+   "defect": "58 Rossmore Terrace, Cashmere: sunny face holds one row where the installed array beside i",
+   "quotes": [
+    "58 Rossmore Terrace, Cashmere: sunny face holds one row where the installed array beside it has two (owner, 5 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 5139741,
+   "region": null,
+   "first_flagged": "2026-12-05",
+   "defect": "49 Holliss Avenue, Cashmere: symmetrical faces, sunny side holds one row where two fit (ow",
+   "quotes": [
+    "49 Holliss Avenue, Cashmere: symmetrical faces, sunny side holds one row where two fit (owner, 5 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2132247,
+   "region": null,
+   "first_flagged": "2026-12-05",
+   "defect": "37 Holliss Avenue, Cashmere: sunny face should fill with two rows before the shady face ta",
+   "quotes": [
+    "37 Holliss Avenue, Cashmere: sunny face should fill with two rows before the shady face takes any (owner, 5 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2086306,
+   "region": null,
+   "first_flagged": "2026-12-06",
+   "defect": "Both building outlines and roof lines wrong (blind review 3, 6 Dec, v99 and candidate)",
+   "quotes": [
+    "Both building outlines and roof lines wrong (blind review 3, 6 Dec, v99 and candidate)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2146400,
+   "region": null,
+   "first_flagged": "2026-12-06",
+   "defect": "Both very bad (blind review 3, 6 Dec, v99 and candidate)",
+   "quotes": [
+    "Both very bad (blind review 3, 6 Dec, v99 and candidate)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2086395,
+   "region": null,
+   "first_flagged": "2026-12-06",
+   "defect": "Both very incorrect outlines not aligned with building (blind review 3, 6 Dec)",
+   "quotes": [
+    "Both very incorrect outlines not aligned with building (blind review 3, 6 Dec)"
+   ],
+   "status": "open",
+   "flagged_times": 1
+  },
+  {
+   "id": 2147013,
+   "region": null,
+   "first_flagged": "2026-12-06",
+   "defect": "Both bad (blind review 3, 6 Dec, v99 and candidate)",
+   "quotes": [
+    "Both bad (blind review 3, 6 Dec, v99 and candidate)"
+   ],
+   "status": "open",
+   "flagged_times": 1
   }
  ]
 }

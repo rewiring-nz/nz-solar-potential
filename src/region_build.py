@@ -78,6 +78,33 @@ def all_areas():
     return sorted(on_disk | {"pilot"} | set(config.REGIONS))
 
 
+def stage_warning(region, stage, message=None):
+    """Record (or, with no message, clear) a stage that went on without its result.
+
+    Some stages must never stop a build (the photo registration, the
+    demolished check): on an error they print a warning, exit 0 and are
+    marked done, so the only trace was a line in a log, and on a clone the
+    log died with the machine. The warning is kept beside the region,
+    data/regions/<region>/stage_warnings.json, where tools/check_region.py
+    fails the region on it; the stage's next clean run removes it.
+    """
+    path = area_paths(region)["dir"] / "stage_warnings.json"
+    try:
+        notes = json.loads(path.read_text())
+    except (OSError, ValueError):
+        notes = {}
+    if message is None:
+        if stage not in notes:
+            return
+        notes.pop(stage)
+    else:
+        notes[stage] = str(message)[:500]
+    if notes:
+        write_json_atomic(path, notes)
+    else:
+        path.unlink(missing_ok=True)
+
+
 def area_paths(name):
     # pilot builds into data/regions/pilot/ like any region (inputs symlinked
     # to the data-root mosaics); data-root output files are the MERGE TARGETS

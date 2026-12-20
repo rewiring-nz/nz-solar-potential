@@ -57,8 +57,13 @@ python tools/review_page.py --pairs pairs.json --out ~/review_<name> --title "<n
 Use `--aspects`, which gives one pick each for outline, roof lines,
 obstructions and panel layout. One overall winner is hard to call when one
 side has the better panels and the other the better lines. Leave it off
-to get a score out of 10 and fault tags per drawing instead (use that for
-a one-drawing accuracy review of the live map).
+to get a score out of 10 and fault tags per drawing of a pair instead.
+
+For a one-drawing accuracy review of the live map, leave `b` out of each
+pair: every aspect is then rated right, small fault or wrong. On any page a
+click on a drawing drops a numbered point with a kind (missing roof line,
+missed obstruction, ...) and a comment; `tools/score_review.py` lists them
+per roof with their position as fractions of the image.
 
 Publish `index.html` with `img/` as supporting files and the `db`
 capability (load the `artifact-capabilities` skill first). Answers are saved

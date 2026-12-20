@@ -112,6 +112,11 @@ run "racking"                $PY tests/test_racking.py
 run "project secrets"       $PY tests/test_project_secrets.py
 run "xref"                  $PY tests/test_xref.py
 run "output contract"       $PY tests/test_output_contract.py
+run "deploy gate"           $PY tests/test_predeploy_gate.py
+run "markup benchmark sets" $PY tests/test_markup_benchmark.py
+run "case register"         $PY tests/test_cases.py
+run "case sheets"           $PY tests/test_cases_sheet.py
+run "roof edge straightening" $PY tests/test_line_graph.py
 run "quickstart reporting"   $PY tests/test_quickstart_reporting.py
 run "local task queue"       $PY tests/test_local_queue.py
 run "region ids, LINZ localities" $PY tests/test_region_ids.py
@@ -120,6 +125,7 @@ run "national area catalogue" $PY tests/test_list_areas.py
 run "blind review scoring"  $PY tests/test_score_review.py
 run "roof benchmark fetch"  $PY tests/test_roof_benchmark.py
 run "LERC raster dependencies" $PY tests/test_s3_rasters.py
+run "WFS reply at the cap is split" $PY tests/test_wfs_split.py
 run "acquisition geometry" $PY -m unittest tests.test_acquisition_geometry
 run "raster acquisition planning" $PY -m unittest tests.test_raster_acquisition_plan
 run "raster metadata freshness" $PY -m unittest tests.test_raster_freshness
@@ -156,6 +162,17 @@ run "local releases"         $PY tests/test_local_releases.py
 run "local release HTTP"     $PY tests/test_local_release_web.py
 run "pipeline web panel cloud" $PY tests/test_pipeline_web_cloud.py
 run "dynamic LINZ source discovery" $PY tests/test_surveys.py
+run "per-region pinned sources"   $PY tests/test_region_pins.py
+run "two-survey surface merge"     $PY tests/test_merge_surfaces.py
+run "clone scripts, locality ids"  $PY tests/test_split_scripts.py
+run "source planner"               $PY tests/test_plan_sources.py
+run "array order, equal sun"       $PY tests/test_array_sun_band.py
+run "finer near-field shade"       $PY tests/test_near_shade_fine.py
+run "wide DEM holds terrain"       $PY tests/test_dem_wide_terrain.py
+run "stage warnings are kept"      $PY tests/test_stage_warning.py
+run "roof fit against the survey"  $PY tests/test_roof_fit.py
+run "a prism roof read from its section"  $PY tests/test_prism_roof.py
+run "the public rate-a-roof page"  $PY tests/test_rate_game.py
 run "diagram vs code"       $PY tools/check_diagram.py
 run "methodology vs code"   $PY tests/test_methodology.py
 run "roadmap vs code"       $PY tests/test_roadmap.py

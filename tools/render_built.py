@@ -29,13 +29,14 @@ warnings.filterwarnings("ignore")
 def load_layouts(base):
     """{region: {building_id: [features]}} for every region under base."""
     out = {}
-    for f in sorted(Path(base).glob("*/panel_layouts.geojson")):
+    # rglob: a LINZ locality region is nested, <council>/<town>/<suburb>
+    for f in sorted(Path(base).rglob("panel_layouts.geojson")):
         by = {}
         for ft in json.loads(f.read_text())["features"]:
             b = ft["properties"].get("building_id")
             if b is not None:
                 by.setdefault(int(b), []).append(ft)
-        out[f.parent.name] = by
+        out[f.parent.relative_to(base).as_posix()] = by
     return out
 
 

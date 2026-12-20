@@ -146,6 +146,11 @@ def reading_hash(building_id):
                 lead = False
         if lead:
             p = w
+    # a section reading leads every other (vision_roof.prism_leads)
+    from src.vision_roof import STUDENT_FACES_DIR, prism_leads
+    if prism_leads(building_id):
+        s = STUDENT_FACES_DIR / f"{building_id}.json"
+        return hashlib.md5(s.read_bytes()).hexdigest()[:12] if s.exists() else "none"
     if p == q and before_points != q and before_points.exists():
         # a thin point reading gives way to a fuller one
         # (roof_partition.selected_doc): the key follows both files

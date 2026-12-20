@@ -433,6 +433,12 @@ def emit(region, out_root=OUT_ROOT):
                                  "fitted_kwp": 0.0, "fitted_kwh": 0.0, "area": 0.0})
     addrs = []
     ladder = {}
+    # For the deploy gate, beside the ladder: each building's roof-face area
+    # (plan m2, to 0.1) and, for a roof without an estimate, why. The gate
+    # compares these between the live summaries and the new ones, so it needs
+    # no local data/regions copy (a laptop's stale copy listed 308 roofs as
+    # newly withheld that the VM build had not withheld).
+    face_m2, withheld = {}, {}
     # Each building's model version: the geometry code its layout was built
     # with (its build key) and the solar code that priced it (stamped on the
     # layouts). See src/output_contract.py.
@@ -451,6 +457,10 @@ def emit(region, out_root=OUT_ROOT):
                      "properties": {k: p[k] for k in SLIM_KEEP if k in p}})
         ladder[str(p["building_id"])] = [p.get("panel_count") or 0,
                                          int(round(p.get("ac_kwh_year") or 0))]
+        if (p.get("facet_area_m2") or 0) > 0:
+            face_m2[str(p["building_id"])] = round(float(p["facet_area_m2"]), 1)
+        if p.get("no_estimate_reason"):
+            withheld[str(p["building_id"])] = p["no_estimate_reason"]
         if cen is None:
             continue
         if p.get("address"):
@@ -641,6 +651,8 @@ def emit(region, out_root=OUT_ROOT):
                   "emit": stage_code_hash("emit_region")},
         "contract": CONTRACT_VERSION,
         "ladder": ladder,
+        "face_m2": face_m2,
+        "withheld": withheld,
     }
     summary["workings"] = checks
     summary["panel_overlap"] = overlap
@@ -648,6 +660,17 @@ def emit(region, out_root=OUT_ROOT):
         WD.sun_doc(region, slat, slon, sun_model, captured, sun_source, used_bins),
         separators=(",", ":")))
     (tmp / "summary.json").write_text(json.dumps(summary, separators=(",", ":")))
+
+    # Which roofs' drawn faces do not match the survey (tools/roof_fit.py):
+    # the building panel warns that panel placement there may not be accurate.
+    # A failure here costs the region its warnings, not its build:
+    # tools/check_region.py fails a region whose file is missing.
+    try:
+        from tools.roof_fit import write_served
+        fit = write_served(region, tmp)
+        print(f"[{region}] roof fit: {len(fit['roofs']):,} of {fit['buildings']:,} roofs flagged")
+    except Exception as e:
+        print(f"[{region}] WARNING roof fit not written: {type(e).__name__}: {e}")
 
     # Atomic swap: the region's output either is the previous complete set or
     # this one, never a mixture.

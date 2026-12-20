@@ -32,16 +32,45 @@ DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 EXPORT_CREATE_TIMEOUT_S = 120
 
 
+WFS_MAX_FEATURES = 10000
+
+
 def fetch_building_outlines(bbox_nztm2000, api_key, layer_id=config.LINZ_BUILDING_OUTLINES_LAYER):
     """
-    bbox_nztm2000: [minx, miny, maxx, maxy] in EPSG:2193 metres.
+    bbox_nztm2000: [minx, miny, maxx, maxy] in EPSG:2193 metres (the address
+    layer's callers pass lon/lat; the split below works in either).
 
     Uses WFS 1.0.0 (not 2.0.0) -- see README "Status" for why: 2.0.0's
     typeNames/count params silently returned 0 features for every bbox
     tried here, with no error, while 1.0.0's typeName/maxFeatures works.
+
+    A reply holding WFS_MAX_FEATURES features is a cut-off one: 1.0.0 has no
+    paging, so the box is fetched as four quarters and the features joined by
+    id. Te Aro and Kelburn each returned exactly 10,000 address points
+    (15 Dec 2026), leaving the rest of their addresses out of the search.
     """
+    data = _wfs_features(bbox_nztm2000, api_key, layer_id)
+    if len(data["features"]) < WFS_MAX_FEATURES:
+        return data
+    minx, miny, maxx, maxy = bbox_nztm2000
+    midx, midy = (minx + maxx) / 2, (miny + maxy) / 2
+    seen, features = set(), []
+    for quarter in ([minx, miny, midx, midy], [midx, miny, maxx, midy],
+                    [minx, midy, midx, maxy], [midx, midy, maxx, maxy]):
+        for f in fetch_building_outlines(quarter, api_key, layer_id)["features"]:
+            key = f.get("id")
+            if key is None:
+                key = json.dumps(f.get("properties"), sort_keys=True) + json.dumps(f.get("geometry"), sort_keys=True)
+            if key not in seen:
+                seen.add(key)
+                features.append(f)
+    data["features"] = features
+    return data
+
+
+def _wfs_features(bbox, api_key, layer_id):
     type_name = f"data.linz.govt.nz:layer-{layer_id}"
-    bbox_str = ",".join(str(v) for v in bbox_nztm2000)
+    bbox_str = ",".join(str(v) for v in bbox)
     url = "https://data.linz.govt.nz/services"
     params = {
         "service": "WFS",
@@ -50,7 +79,7 @@ def fetch_building_outlines(bbox_nztm2000, api_key, layer_id=config.LINZ_BUILDIN
         "typeName": type_name,
         "outputFormat": "json",
         "bbox": bbox_str,
-        "maxFeatures": 10000,
+        "maxFeatures": WFS_MAX_FEATURES,
     }
     from src.dataset_timing import transfer
     with transfer():
@@ -103,7 +132,11 @@ def fetch_raster(bbox_wgs84, api_key, layer_id, name, out_dir=DATA_DIR, format_k
             "services but not create exports. Permissions cannot be added to an "
             "existing key -- create a NEW one (data.linz.govt.nz -> your account "
             "-> API keys -> Create API key) with every permission ticked, "
-            "including export/download, and put it in .env as LINZ_API_KEY."
+            "including export/download, and put it in .env as LINZ_API_KEY. "
+            "Or fetch without a key from LINZ's open S3 stores: name the "
+            "region's collections as dsm_s3 and imagery_s3 in "
+            "data/regions/<region>/survey_pins.json "
+            "(docs/data-maintainers/howto-new-city.md)."
         )
     if resp.status_code >= 400:
         # LINZ returns a JSON body naming the exact problem (bad extent, wrong

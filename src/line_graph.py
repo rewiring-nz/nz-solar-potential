@@ -36,6 +36,12 @@ EXTEND_PX, EXTEND_SHARE = 24.0, 0.35
 KINDS = ("ridge", "valley", "cliff")
 STRAIGHTEN = os.environ.get("SOLAR_LINE_OUTLINE_STRAIGHT", "1") == "1"
 STRAIGHT_MAX_MOVE_PX = float(os.environ.get("SOLAR_LINE_OUTLINE_MOVE", "1e9"))     # the straightened edge may lie this far from the edge it was fitted to
+# An edge is turned onto a main direction only if that moves its ends this
+# far or less. The angle alone (STRAIGHT_SNAP_DEG) treats a 12 m edge lying
+# 10 degrees off the main direction like a wobbling 1 m one, and turning the
+# long one about its middle moves its ends by a metre: its direction is not
+# in doubt, the roof is not square there.
+STRAIGHT_SNAP_MOVE_PX = float(os.environ.get("SOLAR_LINE_OUTLINE_SNAP_MOVE", "1e9"))
 EDGE_BAND_PX = 8
 
 
@@ -88,6 +94,10 @@ def roof_outline(roof, edge_map=None):
 
 EDGE_FIT_ROOF_W = 2.0
 EDGE_FIT_MARGIN, EDGE_FIT_MIN_IOU = 0.2, 0.6
+# Each edge of the slid outline may then move this far (metres) along its own
+# normal onto the reader's edge map (fit_edges). 0: off.
+EDGE_FIT_EACH_M = float(os.environ.get("SOLAR_LINE_EDGE_EACH", "0"))
+EDGE_EACH_MIN_PX, EDGE_EACH_GAIN, EDGE_EACH_MIN = 8.0, 0.3, 0.5
 
 
 def edge_strength(poly, edge_map):
@@ -117,12 +127,81 @@ def best_edge(survey, own, edge_map, roof, px_per_m):
     g = max(g.geoms, key=lambda q: q.area) if g.geom_type == "MultiPolygon" else g
     if g.is_empty or g.geom_type != "Polygon":
         return own
-    fit, iou = slide_outline(g, edge_map, roof, 2.5 * px_per_m, 0.25 * px_per_m)
+    fit, iou = fit_outline(g, edge_map, roof, px_per_m)
     if own is None:
         return fit if iou >= EDGE_FIT_MIN_IOU else None
     if iou >= EDGE_FIT_MIN_IOU and edge_strength(fit, edge_map) >= edge_strength(own, edge_map) - EDGE_FIT_MARGIN:
         return fit
     return own
+
+
+def fit_outline(outline, edge_map, roof, px_per_m):
+    """The surveyed outline slid onto the reader's edge (slide_outline), then,
+    with SOLAR_LINE_EDGE_EACH, each edge fitted on its own (fit_edges).
+    Returns (polygon, the slid outline's overlap with the roof map)."""
+    fit, iou = slide_outline(outline, edge_map, roof, 2.5 * px_per_m, 0.25 * px_per_m)
+    if EDGE_FIT_EACH_M > 0:
+        fit = fit_edges(fit, edge_map, EDGE_FIT_EACH_M * px_per_m)
+    return fit, iou
+
+
+def fit_edges(outline, edge_map, reach_px):
+    """The outline with each straight edge moved along its own normal onto
+    the crest of the reader's edge map.
+
+    One shift of the whole outline cannot put every edge on the roof's edge:
+    the survey traces walls or an older roof, eaves differ from side to
+    side, and a leaning building moves its high edges further than its low
+    ones. Of 90 roofs whose edge is still wrong with the slid outline, 43
+    have the right shape lying 0.3 to 1 m off along some edges. Rule: an
+    edge EDGE_EACH_MIN_PX or longer moves, within `reach_px`, to the offset
+    where the (lightly blurred) edge map is strongest along it, if the map
+    there is EDGE_EACH_MIN or more and EDGE_EACH_GAIN or more above the map
+    where the edge lies; every other edge keeps its line. Corners are the
+    crossings of neighbouring edges' lines, so edges stay straight and keep
+    their directions. The outline is returned unchanged if the result is not
+    a simple polygon or its area changes by more than a fifth.
+
+    Off by default: on 167 unseen roofs the outline is right on 80 (0.5 m
+    reach) and 77 (1.5 m) against 77 without, face IoU -0.001 [-0.005,
+    +0.001]. The edge map's own crest is 0.5 m or more from the drawn edge
+    on up to 13% of its length (tools/experiments/outline_crest.py), and an
+    edge moved onto it is wrong where it is."""
+    from scipy.ndimage import gaussian_filter
+    es = gaussian_filter(edge_map.astype(np.float32), 1.0)
+    c = np.asarray(outline.simplify(0.5).exterior.coords)[:-1]
+    n = len(c)
+    if n < 3:
+        return outline
+    offs = np.arange(-int(reach_px), int(reach_px) + 1, 0.5)
+    lines = []
+    for i in range(n):
+        a, b = c[i], c[(i + 1) % n]
+        L = float(np.hypot(*(b - a)))
+        t = (b - a) / max(L, 1e-9)
+        nm = np.array([t[1], -t[0]])
+        d = 0.0
+        if L >= EDGE_EACH_MIN_PX:
+            u = np.arange(2.0, L - 2.0 + 1e-6, 1.0)
+            base = a[None] + u[:, None] * t[None]
+            v = np.array([map_coordinates(es, [base[:, 1] + o * nm[1], base[:, 0] + o * nm[0]], order=1, mode="constant").mean() for o in offs])
+            k = int(np.argmax(v - 1e-3 * np.abs(offs)))
+            if v[k] >= EDGE_EACH_MIN and v[k] >= v[len(offs) // 2] + EDGE_EACH_GAIN:
+                d = float(offs[k])
+        lines.append((a + d * nm, t, d * nm))
+    out = []
+    for i in range(n):
+        (p, t, _), (q, s, _) = lines[i - 1], lines[i]
+        x = t[0] * s[1] - t[1] * s[0]
+        if abs(x) < 0.05:                     # nearly parallel neighbours: no crossing to speak of
+            out.append(c[i] + (lines[i - 1][2] + lines[i][2]) / 2)
+        else:
+            w = ((q[0] - p[0]) * s[1] - (q[1] - p[1]) * s[0]) / x
+            out.append(p + w * t)
+    g = Polygon(out)
+    if not g.is_valid or g.is_empty or abs(g.area / outline.area - 1) > 0.2:
+        return outline
+    return g
 
 
 EDGE_SIDES = int(os.environ.get("SOLAR_EDGE_SIDES", "0"))
@@ -267,7 +346,7 @@ def straighten(poly, tol=STRAIGHT_SIMPLIFY_PX):
         g = ang[i]
         for t in (dom, dom + 90.0):
             diff = abs((g - t + 90.0) % 180.0 - 90.0)
-            if diff <= STRAIGHT_SNAP_DEG:
+            if diff <= STRAIGHT_SNAP_DEG and 0.5 * ln[i] * np.sin(np.radians(diff)) <= STRAIGHT_SNAP_MOVE_PX:
                 g = t % 180.0
                 break
         if g not in (dom % 180.0, (dom + 90.0) % 180.0) and ln[i] < STRAIGHT_DROP_PX:
@@ -452,8 +531,18 @@ CORE_MIN, SEED_MIN_PX2, REGION_SIMPLIFY_PX = 0.5, int(os.environ.get("SOLAR_LINE
 MERGE_BARRIER = float(os.environ.get("SOLAR_LINE_MERGE", "0.35"))      # two regions are one face when the line maps average under this along their boundary
 BASIN_SIGMA_PX, BASIN_STEP = float(os.environ.get("SOLAR_LINE_BASIN_SIGMA", "2.0")), 0.05
 COMPLETE = int(os.environ.get("SOLAR_LINE_COMPLETE", "0"))
+# SOLAR_LINE_SEED_ENCLOSED=<0..1>: a region under SEED_MIN_PX2 is kept when the
+# line maps average this much or more along EVERY boundary it has with a
+# neighbour (and it is SEED_FLOOR_PX2 or more). The size rule is there for
+# specks of the smoothed map with no line round them; it also took every
+# dormer face, which is 1 to 2 m2 with a drawn line on each side: with the
+# drawn lines as the reading, 18 of 48 faces still merged were under the
+# size and enclosed. 0: off, size alone decides.
+SEED_ENCLOSED = float(os.environ.get("SOLAR_LINE_SEED_ENCLOSED", "0"))
+SEED_FLOOR_PX2 = 40
 COMPLETE_STRONG, COMPLETE_MIN_PX, COMPLETE_GAP_PX = 0.5, 14, 3
-COMPLETE_REACH_PX, COMPLETE_REACH_SHARE, COMPLETE_MEET_PX, COMPLETE_SIDE = 30.0, 1.0, 5, 0.3
+COMPLETE_REACH_PX, COMPLETE_REACH_SHARE, COMPLETE_MEET_PX, COMPLETE_SIDE = float(os.environ.get("SOLAR_LINE_COMPLETE_REACH", "30")), float(os.environ.get("SOLAR_LINE_COMPLETE_SHARE", "1.0")), 5, 0.3
+COMPLETE_SIDE_FAR_PX = 9
 
 
 def complete_lines(barrier, inside):
@@ -489,9 +578,14 @@ def complete_lines(barrier, inside):
         for (px, py), (qx, qy) in (((x1, y1), (x0, y0)), ((x0, y0), (x1, y1))):       # p: the end, q: the other end
             ux, uy = (px - qx) / ln, (py - qy) / ln
             reach = int(min(max(COMPLETE_REACH_PX, COMPLETE_REACH_SHARE * ln), 4 * COMPLETE_REACH_PX))
-            # the end is complete if another line leaves it: strong map off the line's own axis, near the end
-            ys, xs = np.mgrid[max(0, py - COMPLETE_MEET_PX):min(h, py + COMPLETE_MEET_PX + 1), max(0, px - COMPLETE_MEET_PX):min(w, px + COMPLETE_MEET_PX + 1)]
-            off = np.abs((xs - px) * -uy + (ys - py) * ux) > 2.5
+            # the end is complete if another line leaves it: line map well off the line's own
+            # direction, a little way from the end. "Off its axis by 2.5 px within 5 px" was true of
+            # every end of a real reading, whose lines are soft and 3 px or more to each side: on 40
+            # unseen roofs the step added a line on 3. Now: 30 degrees or more off the axis (to
+            # either side, ahead or behind), 5 to 9 px from the end.
+            ys, xs = np.mgrid[max(0, py - COMPLETE_SIDE_FAR_PX):min(h, py + COMPLETE_SIDE_FAR_PX + 1), max(0, px - COMPLETE_SIDE_FAR_PX):min(w, px + COMPLETE_SIDE_FAR_PX + 1)]
+            dist = np.hypot(xs - px, ys - py)
+            off = (dist >= COMPLETE_MEET_PX) & (dist <= COMPLETE_SIDE_FAR_PX) & (np.abs((xs - px) * -uy + (ys - py) * ux) >= 0.5 * dist)
             if (barrier[ys, xs][off] >= COMPLETE_SIDE).any() or rim[max(0, py - 3):py + 4, max(0, px - 3):px + 4].any():
                 continue
             hit = None
@@ -558,6 +652,11 @@ def _basins(barrier, inside, merge_at=None):
         size[i] += size.pop(j); parent[j] = i
     while S:
         small = [(S[key(i, k)] / N[key(i, k)], i, k) for i in nb if size[i] < SEED_MIN_PX2 for k in nb[i]]
+        if SEED_ENCLOSED > 0 and small:
+            weakest = {}
+            for v, i, _ in small:
+                weakest[i] = min(v, weakest.get(i, 1e9))
+            small = [t for t in small if size[t[1]] < SEED_FLOOR_PX2 or weakest[t[1]] < SEED_ENCLOSED]
         if small:
             _, j, i = min(small)
         else:
@@ -981,6 +1080,39 @@ def straight_faces(lab, outline, barrier=None):
     return faces or None
 
 
+# SOLAR_LINE_RIM=<px>: THE LINES ARE CARRIED TO THE ROOF EDGE before the roof is
+# cut. A roof line ends on the roof edge or on another line, but a line map
+# can stop short of the edge. Through that gap the two faces either side are
+# one basin of the smoothed map, which no later step can divide: whether a
+# gable's two sides came out as two faces depended on how the smoothed value
+# in a 4 px gap rounded. Measured per line end that meets the edge (981 ends,
+# 123 drawn roofs): the training targets start 3 px or more inside the edge
+# on 8% of ends (lines the hand left short), the J reader's maps of unseen
+# roofs on 39%, and 10 px or more on 25%, which this band does not reach.
+# (The closed-line ceiling maps, tools/roof_ledger.py ROOF100_CLOSED, are
+# cleared within 4 px of the edge by closed_lines: the 80 faces merged on 20
+# of 88 roofs there were mostly that test's own gap, not the targets'.) Rule:
+# inside the band of this width along the edge, the line map takes the value
+# it has where the band meets the rest of the roof, straight across the band.
+RIM_PX = int(os.environ.get("SOLAR_LINE_RIM", "0"))
+
+
+def carry_to_edge(barrier, inside, rim_px):
+    """`barrier` with its values at the inner side of the rim band (the
+    `rim_px` nearest the roof edge) carried across the band."""
+    from scipy.ndimage import binary_erosion, distance_transform_edt
+    core = binary_erosion(inside, iterations=rim_px)
+    if not core.any():
+        return barrier
+    dist, idx = distance_transform_edt(~core, return_indices=True)
+    # only the band itself: a part of the roof narrower than the band has no
+    # inner side nearby, and nothing to carry
+    rim = inside & ~core & (dist <= rim_px + 1.5)
+    out = barrier.copy()
+    out[rim] = np.maximum(barrier[rim], barrier[idx[0][rim], idx[1][rim]])
+    return out
+
+
 def faces_from_regions(p, names, outline, height=None):
     """Closed faces: one per face interior the reader sees.
 
@@ -1010,6 +1142,8 @@ def faces_from_regions(p, names, outline, height=None):
     barrier = np.maximum.reduce([ch[k] for k in ("line",) + KINDS])
     if COMPLETE:
         barrier = complete_lines(barrier, inside)
+    if RIM_PX > 0:
+        barrier = carry_to_edge(barrier, inside, RIM_PX)
     # `height`: unsmoothed LiDAR height above the roof's low point (H W, metres, 0 where there is none)
     lab = _plane_basins(barrier, inside, height) if PLANES and height is not None else _basins(barrier, inside)
     if lab is None:

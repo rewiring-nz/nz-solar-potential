@@ -246,43 +246,43 @@
      "fails": {
       "cases": [
        {
-        "id": 4721320,
-        "region": "frankton_arm",
-        "defect": "46 Goldfield Heights: outline not close to the real building",
+        "id": 1995839,
+        "region": "christchurch-city/christchurch/somerfield",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
        },
        {
-        "id": 4721959,
-        "region": "frankton_flats",
-        "defect": "house 19 of the fused sheets: way off the roof",
+        "id": 2086306,
+        "region": null,
+        "defect": "Both building outlines and roof lines wrong (blind review 3, 6 Dec, v99 and candidate)",
         "status": "open"
        },
        {
-        "id": 4725580,
-        "region": "pilot",
-        "defect": "12 Stanley St: complex pyramid roof, lines misaligned",
-        "status": "needs_verdict"
-       },
-       {
-        "id": 4729284,
-        "region": "frankton_arm",
-        "defect": "4 Sunrise Lane: outline misses the actual building",
+        "id": 2086395,
+        "region": null,
+        "defect": "Both very incorrect outlines not aligned with building (blind review 3, 6 Dec)",
         "status": "open"
        },
        {
-        "id": 4729348,
-        "region": "kelvin_heights",
-        "defect": "32 Highview Terrace: outline clearly wrong",
+        "id": 2101519,
+        "region": "christchurch-city/christchurch/somerfield",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
        },
        {
-        "id": 4729767,
-        "region": "frankton_arm",
-        "defect": "13 Sunrise Lane: roof outline off the building and roof lines wrong",
+        "id": 3371961,
+        "region": "wellington-city/wellington/island-bay",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+        "status": "open"
+       },
+       {
+        "id": 3845257,
+        "region": "auckland/auckland/hillcrest",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
         "status": "open"
        }
       ],
-      "cases_total": 16,
+      "cases_total": 24,
       "labels": [
        "geometry"
       ],
@@ -362,19 +362,19 @@
         "status": "regressed"
        },
        {
-        "id": 4725488,
-        "region": "pilot",
-        "defect": "119-face sawtooth stripped by the surface gates (100 panels -> 12)",
-        "status": "regressed"
+        "id": 1995839,
+        "region": "christchurch-city/christchurch/somerfield",
+        "defect": "Owner's review of 30 homes, 3-4 Dec 2026 (v95 drawing): outline and roof lines rated wrong",
+        "status": "open"
        },
        {
-        "id": 4725580,
-        "region": "pilot",
-        "defect": "12 Stanley St: complex pyramid roof, lines misaligned",
-        "status": "needs_verdict"
+        "id": 2086306,
+        "region": null,
+        "defect": "Both building outlines and roof lines wrong (blind review 3, 6 Dec, v99 and candidate)",
+        "status": "open"
        }
       ],
-      "cases_total": 22,
+      "cases_total": 30,
       "labels": [
        "geometry",
        "roof-case"
@@ -1858,6 +1858,7 @@
     "SOLAR_X=0 python tools/layout_ab.py pilot --n 200 --out off.json",
     "python tools/layout_ab.py pilot --n 200 --out on.json",
     "python tools/layout_health.py pilot --worst 40",
+    "python tools/predeploy_check.py",
     "python tools/face_area_check.py --before <old layouts> pilot"
    ],
    "files": [
@@ -1890,11 +1891,13 @@
    "run": [
     "node tests/test_economics.mjs",
     "node tests/test_bill_tool.mjs",
-    "node tests/test_reference_cases.mjs"
+    "node tests/test_reference_cases.mjs",
+    "node tools/browser_checks.js"
    ],
    "files": [
     "tools/econ_check.js",
-    "tools/money_check.js"
+    "tools/money_check.js",
+    "tools/browser_checks.js"
    ]
   },
   "inputs": {
@@ -1929,7 +1932,7 @@
    ]
   }
  },
- "cases_total": 86,
+ "cases_total": 102,
  "sources": [
   {
    "id": 51768,

@@ -62,7 +62,9 @@ def _read_catalog(path: Path) -> dict:
 
 def _write_catalog(path: Path, catalog: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(path.suffix + ".tmp")
+    # one temporary file per process: two planners writing the cache at once
+    # shared one name, and the second replace found its file already moved
+    temporary = path.with_suffix(f"{path.suffix}.{os.getpid()}.tmp")
     temporary.write_text(json.dumps(catalog, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     temporary.replace(path)
 
@@ -170,7 +172,16 @@ def _place_terms(region: str) -> list[str]:
     return output
 
 
-def _layers_for(query: str, bbox, predicate, catalog, path, get_json, now) -> list[dict]:
+def _touches(bounds: list[float] | None, bbox) -> bool:
+    if bounds is None:
+        return False
+    west, south, east, north = (float(v) for v in bbox)
+    return bounds[0] < east and bounds[2] > west and bounds[1] < north and bounds[3] > south
+
+
+def _layers_for(query: str, bbox, predicate, catalog, path, get_json, now, reaches=_covers) -> list[dict]:
+    """Layers whose extent holds the bbox; `reaches=_touches` also takes those
+    that only overlap it, for a caller that measures the overlap itself."""
     layers = _query_layers(query, catalog, path, get_json, now)
     found = []
     for layer in layers:
@@ -178,7 +189,7 @@ def _layers_for(query: str, bbox, predicate, catalog, path, get_json, now) -> li
             continue
         metadata = _layer_detail(layer, catalog, path, get_json, now)
         bounds = _extent_bounds(metadata)
-        if _covers(bounds, bbox):
+        if reaches(bounds, bbox):
             found.append({"id": layer["id"], "title": layer["title"],
                           "bounds": bounds, "metadata": metadata})
     return found
@@ -270,6 +281,39 @@ def environment_overrides(environ=None) -> dict:
     return configured
 
 
+PINS_DIR = Path(__file__).resolve().parent.parent / "pins"
+
+
+def region_pins(name, data_dir: Path = DATA_DIR) -> dict | None:
+    """A region's pinned sources, from pins/<flat region id>.json.
+
+    Same keys as SOLAR_SURVEY_OVERRIDES for one region. The environment form
+    reaches only the process it is set for; the fetch, the image registration
+    and the demolished check each resolve the survey in their own process, on
+    the build VM or on a clone of it, and a file beside the region's inputs
+    gives all of them the same sources. The environment form wins when set.
+    """
+    if not name:
+        return None
+    # The tracked copy, pins/<flat id>.json in the repository, is what every
+    # machine has: data/ is not in Git, so a pin kept only there was lost on
+    # a laptop, a fresh VM or a clone image taken before it was written, and
+    # the region then built from the automatic choice with no word said. A
+    # file under data/regions/<region>/ still wins, for a trial on one machine.
+    local = Path(data_dir) / "regions" / str(name) / "survey_pins.json"
+    tracked = PINS_DIR / (str(name).replace("/", "__") + ".json")
+    path = local if local.is_file() else tracked
+    try:
+        pins = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    except ValueError as exc:
+        raise LookupError(f"{path} is not valid JSON") from exc
+    if not isinstance(pins, dict):
+        raise LookupError(f"{path} must hold one object of pinned sources")
+    return pins
+
+
 def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
                get_json=None, now: float | None = None,
                overrides: dict | None = None, prefer_national: bool | None = None) -> dict:
@@ -284,6 +328,8 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
     path = _catalog_path(Path(data_dir))
     if overrides is None:
         overrides = environment_overrides().get(str(name))
+    if overrides is None:
+        overrides = region_pins(name, Path(data_dir))
     if overrides is None:
         overrides = {}
     if not isinstance(overrides, dict):
@@ -310,6 +356,11 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
                 overrides["dsm_layer"], bbox,
                 lambda title: "lidar" in title.casefold() and "dsm" in title.casefold(),
                 catalog, path, get_json, now,
+                # A pinned survey need only overlap the region's box: the pin
+                # is a measured choice (tools/plan_sources.py pins a survey
+                # holding 90% of the buildings), and a suburb's box can run
+                # past the survey its houses are in (Brooklyn, 14 Dec 2026).
+                allow_partial=True,
             )
         else:
             dsm = _select_dsm(bbox, terms, catalog, path, get_json, now)
@@ -365,6 +416,12 @@ def survey_for(bbox, name=None, *, data_dir: Path = DATA_DIR,
         "imagery_layer": imagery["id"] if imagery else None,
         "reference_imagery_layer": reference["id"] if reference else None,
         "imagery_index_layer": overrides.get("imagery_index_layer"),
+        # LINZ's open S3 collections (STAC collection.json URLs), read with no
+        # key: the route when the key cannot create exports, and the way to
+        # take a named photo survey instead of the newest covering one.
+        "dsm_s3": overrides.get("dsm_s3"),
+        "imagery_s3": overrides.get("imagery_s3"),
+        "reference_imagery_s3": overrides.get("reference_imagery_s3"),
         "imagery_partial": partial,
     })
     if dsm and not out["pointcloud_bulk_url"]:

@@ -13,4 +13,8 @@ requests>=2.31
 python-dotenv>=1.0
 pillow
 opencv-python-headless>=4.9
+# Roof lines to faces (src/line_graph.py, src/face_regions.py) and the roof
+# ledger's scorer. Not in requirements.lock.txt: the build VM's version was
+# not recorded when the lock was frozen.
+scikit-image>=0.22
 matplotlib>=3.8
