@@ -477,6 +477,15 @@ figure for the same thing. Code enforces this:
   rules against the 100, scored blind against the markup
   (`SOLAR_HIDE_LABELS=1`, `tools/markup_benchmark.py`). Never render or study
   the 30 while fixing; score them once, at the end.
+- **Score a roof-method change by stage.** `tools/stage_scorecard.py run
+  <label>` builds the marked roofs in `data/roof_split.json` blind (each read
+  by its unseen fold model, `data/line_set/runs/J_fold<k>.pt`) and with
+  markup, and reports which stage first fails each roof: outline, lines,
+  faces, panels. `--given outline` hands the drawn outline to the blind build
+  (`SOLAR_HIDE_LABELS=lines`), isolating the later stages; `diff <a> <b>`
+  compares two runs roof by roof with a sign test. Tune on the `tune` 100; a
+  change ships only if the `test` roofs improve. It needs every region's
+  photo, so it runs on the VM.
 - **An agent's reading of a render is not a measurement.** "Better" and
   "worse" come from the markup (scored blind) or from the owner's verdict
   in a blind side-by-side (both versions shuffled left/right, no counts or
