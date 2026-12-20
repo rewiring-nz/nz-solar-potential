@@ -49,7 +49,9 @@ jobs:
                    surveys terrain_ground reports_to_issues \
                    predeploy_check publish_prune reading_shift_frame roof_benchmark score_review trim_keeps_holes \
                    ci_coverage order_by_orientation schedule_watchdog photo_currency detect_outgrown dedupe_shapes panel_overlap stage_scorecard fill_edge \
-                   predeploy_gate markup_benchmark cases line_graph; do
+                   predeploy_gate markup_benchmark cases line_graph \
+                   array_sun_band cases_sheet dem_wide_terrain fill_merge_step merge_surfaces near_shade_fine plan_sources \
+                   prism_roof read_lean_check region_pins roof_fit split_scripts stage_warning wfs_split; do
             echo "::group::$t"
             python tests/test_$t.py || failed=1
             echo "::endgroup::"
