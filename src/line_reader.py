@@ -251,8 +251,57 @@ def roof_faces(geom, tiles, pts):
                             image=img, maps=(p * 255).astype(np.uint8), frame=np.array(list(b) + [mpp]),
                             edge=np.asarray(reader_edge(p, edge_px, mpp).exterior.coords))
     faces = faces_from_regions(p, NAMES, reader_edge(p, edge_px, mpp), height=height)
+    if EDGE != "reader":
+        faces = fill_edge(faces, edge_px, step=0.1 / mpp)
     to_m = [mpp, 0, 0, -mpp, b[0], b[3]]
     return [affine_transform(f, to_m) for f in faces], face_lines(faces, p, to_m)
+
+
+def fill_edge(faces, edge, step=0.1):
+    """The faces cut to `edge` and grown to fill it: ground of the edge no
+    face covers goes to the nearest face, `step` at a time.
+
+    For an edge the caller holds to be the roof's (SOLAR_LINE_READER_EDGE
+    other than "reader": a drawn outline, or one fitted before the reading).
+    faces_from_regions fills the edge on the pixel grid and then straightens
+    each face, which leaves the union of the faces off the edge it was given:
+    on 140 drawn roofs read inside their drawn outline the faces overlapped
+    that outline 0.98 at the median and under 0.95 on 9, and 35 failed the
+    outline bar (95% of edges within 0.5 m) on an outline that was handed
+    over right. An edge that is given is kept."""
+    from shapely.ops import unary_union
+
+    def polys(g):
+        return [q for q in getattr(g, "geoms", [g]) if q.geom_type == "Polygon" and q.area > 0]
+
+    out = []
+    for f in faces:
+        parts = polys(f.buffer(0).intersection(edge))
+        if parts:
+            out.append(max(parts, key=lambda q: q.area))
+    if not out:
+        return out
+    # each face takes the uncovered ground within one step of it, in turn, so
+    # a gap between two faces is shared at about its middle (to within a step)
+    left = edge.difference(unary_union(out))
+    for _ in range(200):
+        if left.is_empty or left.area < 1e-6:
+            break
+        took = False
+        for i, f in enumerate(out):
+            claim = f.buffer(step, join_style=2).intersection(left)
+            if claim.is_empty or claim.area <= 0:
+                continue
+            parts = polys(unary_union([f, claim.buffer(step * 0.02, join_style=2)]).intersection(edge)
+                          .difference(unary_union([g for k, g in enumerate(out) if k != i])) if len(out) > 1
+                          else unary_union([f, claim]).intersection(edge))
+            if parts:
+                out[i] = max(parts, key=lambda q: q.area)
+                left = left.difference(out[i])
+                took = True
+        if not took:
+            break
+    return out
 
 
 def face_lines(faces, p, to_m):
