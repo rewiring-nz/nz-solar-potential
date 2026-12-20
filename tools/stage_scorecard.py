@@ -65,6 +65,8 @@ FACE_IOU = 0.8
 MIN_FACE_M2 = 1.0
 OUTLINE_BAND_M = 0.4      # a seam this close to the roof edge is the edge
 SEAM_GAP_M = 0.2
+BODY_MIN_WIDTH_M = 1.0    # an outline error this wide is a body (porch, deck, wing), not an edge a little off
+BODY_MIN_M2 = 0.5
 RIDGE_CAP_M = 5.0         # a drawn line with no built line near it counts this far
 STAGES = ("outline", "lines", "faces", "panels")
 # the switches the live Queenstown build runs with (VM ~/qt_lines.sh)
@@ -164,6 +166,12 @@ def _seams(polys, outline):
     return u if (not u.is_empty and u.length > 0.3) else None
 
 
+def _bodies(g):
+    """Area of the parts of `g` over BODY_MIN_WIDTH_M wide, m2."""
+    o = g.buffer(-BODY_MIN_WIDTH_M / 2).buffer(BODY_MIN_WIDTH_M / 2)
+    return round(sum(q.area for q in getattr(o, "geoms", [o]) if q.area >= BODY_MIN_M2), 1)
+
+
 def _near_share(a, b, tol):
     """Share of line a's length within tol of b."""
     return a.intersection(b.buffer(tol)).length / max(a.length, 1e-9)
@@ -194,6 +202,7 @@ def score_roof(drawn, built):
         return None
     od = close(D)
     if not G:
+        row.update(extra_m2=0.0, missing_m2=round(od.area, 1))
         row.update(outline_iou=0.0, edge_found=0.0, edge_real=0.0, line_found=0.0, line_real=1.0,
                    ridge_err_m=RIDGE_CAP_M, faces_matched=0, face_iou=0.0, pitch_err_deg=None)
     else:
@@ -201,6 +210,10 @@ def score_roof(drawn, built):
         row["outline_iou"] = od.intersection(og).area / max(od.union(og).area, 1e-9)
         row["edge_found"] = _near_share(od.boundary, og.boundary, EDGE_TOL_M)
         row["edge_real"] = _near_share(og.boundary, od.boundary, EDGE_TOL_M)
+        # roof built where none is drawn, and drawn roof not built, counting
+        # only bodies over BODY_MIN_WIDTH_M wide: a porch, a deck, a wing,
+        # as against an edge that is a little off all the way along
+        row["extra_m2"], row["missing_m2"] = _bodies(og.difference(od)), _bodies(od.difference(og))
         ld, lg = _seams([p for p, _ in D], od), _seams([p for p, _ in G], og)
         if ld is None and lg is None:
             row.update(line_found=1.0, line_real=1.0, ridge_err_m=0.0)
@@ -321,6 +334,11 @@ def report(label, rows):
             alive = [r for r in alive if r["ok"][g]]
         print(f"  medians: outline IoU {s['outline_iou']}, ridge error {s['ridge_err_m']} m, face IoU {s['face_iou']}, "
               f"pitch error {s['pitch_err_deg']} deg")
+        bad = [r for r in sub.values() if not r["ok"]["outline"]]
+        ex, mi = [r for r in bad if r.get("extra_m2", 0) > 0], [r for r in bad if r.get("missing_m2", 0) > 0]
+        both = sum(1 for r in ex if r.get("missing_m2", 0) > 0)
+        print(f"  outline failures ({len(bad)}): roof built where none is drawn on {len(ex)}, drawn roof missing on {len(mi)} "
+              f"(both on {both}); edge off with no body {len(bad) - len(ex) - len(mi) + both}")
         print(f"  face count: equal {s['face_count_equal']}, more built {s['face_count_more']}, fewer built {s['face_count_fewer']}")
         print(f"  panels: {s['panels_built']} built against {s['panels_drawn']} on the drawn roofs; "
               f"summed error per roof {100 * s['panel_abs_err_share']:.0f}% of the drawn total")
