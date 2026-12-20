@@ -37,6 +37,26 @@ class Stages(unittest.TestCase):
         r = score_roof(DRAWN, gable(ridge_x=5.0, w=11.5))
         self.assertEqual(r["lost_at"], "outline")
 
+    def test_a_deck_built_as_roof_is_an_extra_body(self):
+        built = gable()
+        built["facet"].append((box(10, 2, 13, 6), 2.0))          # a 3 x 4 m deck on the east side
+        r = score_roof(DRAWN, built)
+        self.assertEqual(r["lost_at"], "outline")
+        self.assertAlmostEqual(r["extra_m2"], 12.0, delta=0.5)
+        self.assertEqual(r["missing_m2"], 0.0)
+
+    def test_a_porch_left_out_is_a_missing_body(self):
+        drawn = gable()
+        drawn["facet"].append((box(10, 2, 13, 6), 10.0))
+        r = score_roof(drawn, gable())
+        self.assertAlmostEqual(r["missing_m2"], 12.0, delta=0.5)
+        self.assertEqual(r["extra_m2"], 0.0)
+
+    def test_an_edge_a_little_off_is_no_body(self):
+        r = score_roof(DRAWN, gable(w=10.7))                     # 0.7 m wide all down one side
+        self.assertEqual(r["lost_at"], "outline")
+        self.assertEqual(r["extra_m2"], 0.0)
+
     def test_ridge_a_metre_off_is_lost_at_lines(self):
         r = score_roof(DRAWN, gable(ridge_x=6.0))
         self.assertTrue(r["ok"]["outline"])
