@@ -1,5 +1,37 @@
 # Backlog
 
+Stage scorecard: where roofs are lost (20 Dec). `tools/stage_scorecard.py`
+builds each marked roof blind (read by the fold model that never saw it, paid
+readings off, the live switches) and with its markup, and scores four stages
+in order against the markup: outline (overlap 0.90 and 95% of edges within
+0.5 m, both ways), lines (95% within 0.5 m, both ways), faces (every drawn
+face matched at overlap 0.80, equal count), panels (within one panel or 10%).
+`data/roof_split.json`: tune = the 100 reference roofs, test = 40 other
+complete marked roofs no rule was fixed on. Roofs lost at each stage (first
+failure), tune / test:
+
+| run | outline | lines | faces | panels | right at all four |
+| --- | --- | --- | --- | --- | --- |
+| live method (`baseline_20dec`) | 75 / 36 | 12 / 1 | 7 / 2 | 2 / 1 | 4 / 0 |
+| drawn outline given (`--given outline`) | 21 / 14 | 48 / 20 | 9 / 2 | 8 / 2 | 14 / 2 |
+| LiDAR planes lead (`SOLAR_STUDENT_LEADS=0`) | 86 / 32 | 11 / 5 | 1 / 0 | 0 / 2 | 2 / 1 |
+
+The outline loses the most roofs, and it is edge position, not gross shape:
+61 of the 100 overlap the drawn outline by 0.90, 26 have 95% of their edges
+within 0.5 m (median edge found 0.86). With the drawn outline given, face
+overlap rises on 80 of 100 roofs (median 0.73 to 0.81, sign test p < 0.001;
+33 of 40 unseen), and the lines become the largest loss: 33 of 100 right
+taken alone, 6 of 40 unseen. More faces are built than drawn on 38 to 41
+roofs, fewer on 25. Panels are within tolerance on 41 of 100 whatever the
+faces. The LiDAR-plane path is worse than the line reader on every geometry
+measure (ridge error 0.43 m against 0.12 m; worse on 80 roofs). Open: (1) 21
+of 100 still fail the outline when it is given (overlap fine on 18, edges
+0.89): something between the drawn ring and the emitted outline moves edges;
+(2) the 30 held-back roofs have 15 labels and none complete, so the test 40
+is the only unseen measure; its roofs are larger and off-pilot more often
+than the tune 100 and carry no building class; (3) scores are in ignored
+`data/stage_scores/<label>/scores.json` on this Mac.
+
 A read face that is two or three slopes passes as one plane (5/43 Belfast
 Terrace, #4735032, 18 Dec; case logged). Reported as bad panel placement with
 empty roof at full density. The live layout (v102, 15 panels) reproduces

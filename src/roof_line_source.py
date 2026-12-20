@@ -237,12 +237,29 @@ FOLD_KINDS = {"ridge", "valley", "cliff", "hip"}
 VOID_FLAGS = {"absent", "not_building", "unclear"}
 
 
+_OUTLINE_ONLY = [None]
+
+
 def _labels():
     # SOLAR_HIDE_LABELS=1: build as if nobody had drawn any roof -- the
     # markup benchmark (tools/markup_benchmark.py) scores the pipeline's own
     # reading of Josh's 144 hand-drawn roofs against what he drew.
     if os.environ.get("SOLAR_HIDE_LABELS") == "1":
         return {}
+    # SOLAR_HIDE_LABELS=lines: only the drawn outline is kept, so a roof is
+    # built from the right edge with everything inside it read by machine
+    # (tools/stage_scorecard.py --given outline: what the lines and faces
+    # stages score when the outline stage is perfect).
+    if os.environ.get("SOLAR_HIDE_LABELS") == "lines":
+        if _OUTLINE_ONLY[0] is None:
+            try:
+                full = json.loads(LABELS_PATH.read_text()).get("buildings", {})
+            except Exception:
+                full = {}
+            _to_lidar_frame(full)
+            _OUTLINE_ONLY[0] = {k: {"outline": v["outline"], "area": v.get("area"), "problem": v.get("problem")}
+                                for k, v in full.items() if v.get("outline")}
+        return _OUTLINE_ONLY[0]
     if _LABELS_CACHE[0] is None:
         try:
             _LABELS_CACHE[0] = json.loads(
