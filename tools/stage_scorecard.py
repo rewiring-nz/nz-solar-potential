@@ -69,7 +69,6 @@ BODY_MIN_WIDTH_M = 1.0    # an outline error this wide is a body (porch, deck, w
 BODY_MIN_M2 = 0.5
 RIDGE_CAP_M = 5.0         # a drawn line with no built line near it counts this far
 STAGES = ("outline", "lines", "faces", "panels")
-# the switches the live Queenstown build runs with (VM ~/qt_lines.sh)
 # The switches the live Queenstown build was read and built with
 # (tools/reader_build.sh, the 1 Dec district rebuild). A scorecard run with
 # fewer of them scores some other method: the first runs (20 Dec) set four
