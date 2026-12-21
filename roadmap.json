@@ -1,6 +1,6 @@
 {
   "about": "The map's Status and Roadmap tabs (methodology.js) read this file. tests/test_roadmap.py fails when a file, switch or methodology part named here is gone, or when an evidence quote is no longer in the file it cites, so a change to the code or the ledger that makes an entry wrong fails CI. Update an item in the change that moves it; remove it when it is done (git and the PR keep the history).",
-  "reviewed": "2026-12-21",
+  "reviewed": "2026-12-22",
   "measures": [
     {
       "label": "Roofs right at every stage",
@@ -18,6 +18,7 @@
       "file": "BACKLOG.md",
       "quote": "The outline still loses the most roofs under the live method"
     },
+    {"label": "LiDAR off the drawn roof lines", "value": "0.66 m (median)", "detail": "One sideways move per roof between the laser survey and the photo the roofs were drawn on, measured on 39 reference roofs. Found without the drawing to within 0.15 m; not yet used by the build.", "measured": "2026-12-22", "file": "BACKLOG.md", "quote": "The move is 0.66 m at the median"},
     {"label": "Reference roofs fully right", "value": "18 of 100", "detail": "Latest round against the owner's drawings, built blind (round 0 was 8).", "measured": "2026-11-24", "file": "BACKLOG.md", "quote": "18 of 100 right"},
     {"label": "Right even from the drawn lines", "value": "56 to 76 of 100", "detail": "The drawn lines fed through the lines-to-faces step: the ceiling for any reader.", "measured": "2026-11-24", "file": "BACKLOG.md", "quote": "drawn edge, no straightening 76"},
     {"label": "Obstructions found that are real", "value": "44%", "detail": "On 195 drawn roofs; 45% of drawn obstructions are found.", "measured": "2026-11-25", "file": "BACKLOG.md", "quote": "obstruction precision 0.437, recall 0.451"},
@@ -27,7 +28,7 @@
   "items": [
     {
       "id": "roof-outline",
-      "title": "Most impactful next: roof lines and faces fitted together; the outline waits on a better reader",
+      "title": "Most impactful next: put the LiDAR on the photo before planes and lines are combined (it sits 0.66 m off)",
       "area": "Roof shape",
       "status": "underway",
       "effort": "L",
@@ -37,7 +38,9 @@
         "Done: an outline that is given is kept (outline right on 31 of 40 unseen roofs, from 26)",
         "Done: outline sources scored. The fitted edge is best (already live); the surveyed outline alone is right on 6 of 100; LiDAR height cannot decide which pieces are roof",
         "Done, not shipped: outline pieces decided from the reader's roof map, with and without LiDAR height, and a better choice between outlines. None improved the 40 unseen roofs",
-        "Fit all roof planes at once inside the outline and rebuild ridges where they meet, three houses first, scored with the drawn outline given",
+        "Done, not shipped: all roof planes fitted at once with the reader's lines in the same sum, ridges rebuilt where planes meet. Level with the live reader on 98 reference roofs (lines right 27 against 36, face overlap 0.79 against 0.78) and on 33 unseen roofs: no gain",
+        "Found: the LiDAR sits 0.66 m off the drawings at the median, one move per roof, and the move can be found without the drawing to within 0.15 m. The build's existing plane step given that move is better on 17 of 33 unseen roofs and worse on 6",
+        "Next: carry the move into the build where the reader's faces and the LiDAR planes are combined, and score a full build on the VM",
         "Outline: needs a reader that sees the edge better (more corrected roofs, edge-specific training), not another rule",
         "Then the roof lines, the next largest loss"
       ],
@@ -45,11 +48,17 @@
         {
           "file": "BACKLOG.md",
           "quote": "The roof map does not tell a deck from a\nlean-to"
+        },
+        {
+          "file": "BACKLOG.md",
+          "quote": "better\n   on 17 and worse on 6"
         }
       ],
       "refs": {
         "files": [
           "tools/stage_scorecard.py",
+          "tools/experiments/plane_lab/fit.py",
+          "src/point_roof.py",
           "src/line_reader.py",
           "src/outline_fit.py",
           "data/roof_split.json"
