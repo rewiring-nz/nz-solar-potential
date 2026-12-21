@@ -1,8 +1,45 @@
 # Backlog
 
+The live method scored by stage, and the 20 Dec figures corrected (21 Dec).
+The live map was read and built by `tools/reader_build.sh` on branch
+`claude/loving-tesla-d3qouz` with twelve switches; that branch is 146 commits
+ahead of main and 132 behind (merge open as PR #185). The 20 Dec scorecard
+runs below ran main with four of the twelve and were not the live method.
+Scored on the build branch with all twelve (`scorecard-on-live`, fold models,
+paid readings off), roofs lost at each stage (first failure), tune / test:
+
+| run | outline | lines | faces | panels | right at all four |
+| --- | --- | --- | --- | --- | --- |
+| live method, twelve switches (`live_21dec`) | 56 / 28 | 22 / 7 | 10 / 3 | 7 / 2 | 5 / 0 |
+| live method, drawn outline given (`live_given_21dec`) | 16 / 6 | 54 / 27 | 8 / 3 | 8 / 3 | 14 / 1 |
+
+The outline still loses the most roofs under the live method: right on 44 of
+100 and 12 of 40 unseen (main with four switches: 25 and 4). Of the 56 tune
+failures, roof is built where none is drawn on 21, drawn roof is missing on
+23 (both on 8), and 20 have the edge off with no body 1 m wide. With the
+drawn outline given, the outline is right on 84 and 34, and the lines lose
+54 of 100 and 27 of 40: lines right taken alone on 31 and 7. Right at every
+stage is 5 of 100 and 0 of 40 either way. Tried on main's code, 20 to 21 Dec:
+(1) the fitted edge (`SOLAR_LINE_EDGE_FIT=1`, one of the twelve) against the
+reader's own edge: outline right 25 to 31 of 100 and 4 to 10 of 40, roofs
+with a missing body 50 to 27; (2) the surveyed outline kept as the edge
+(`SOLAR_LINE_READER_EDGE=survey`): outline right on 6 of 100, not kept; (3)
+dropping or adding outline bodies by LiDAR height on a 0.5 m grid: as many
+outlines worse as better, not kept. Of 84 bodies the rule flagged, 44 were
+drawn roof where the 2021 LiDAR has ground or no returns under a 2026 photo;
+about 10 of 100 drawn roofs have 5 m2 or more of roof at LiDAR ground level,
+so height alone cannot decide a body and the photo has to; (4) `fill_edge`
+as first merged (#183) dropped 1 face in 4 on real readings (outline right 79
+to 51 with the outline given); fixed in #184 (79 and 31 of 40, from 26).
+Open: (1) PR #185 has passed tests only, no region built from it; (2) the
+fold models are the J recipe and the live reading used `L_all.pt`, which saw
+these roofs, so the blind score is of the J folds under the live switches;
+(3) scores are in ignored `data/stage_scores/<label>/scores.json`, on the VM
+and this Mac.
+
 Stage scorecard: where roofs are lost (20 Dec). `tools/stage_scorecard.py`
 builds each marked roof blind (read by the fold model that never saw it, paid
-readings off, the live switches) and with its markup, and scores four stages
+readings off, four of the twelve live switches: see 21 Dec above) and with its markup, and scores four stages
 in order against the markup: outline (overlap 0.90 and 95% of edges within
 0.5 m, both ways), lines (95% within 0.5 m, both ways), faces (every drawn
 face matched at overlap 0.80, equal count), panels (within one panel or 10%).
@@ -12,7 +49,7 @@ failure), tune / test:
 
 | run | outline | lines | faces | panels | right at all four |
 | --- | --- | --- | --- | --- | --- |
-| live method (`baseline_20dec`) | 75 / 36 | 12 / 1 | 7 / 2 | 2 / 1 | 4 / 0 |
+| main, four of the twelve live switches (`baseline_20dec`) | 75 / 36 | 12 / 1 | 7 / 2 | 2 / 1 | 4 / 0 |
 | drawn outline given (`--given outline`) | 21 / 14 | 48 / 20 | 9 / 2 | 8 / 2 | 14 / 2 |
 | LiDAR planes lead (`SOLAR_STUDENT_LEADS=0`) | 86 / 32 | 11 / 5 | 1 / 0 | 0 / 2 | 2 / 1 |
 
