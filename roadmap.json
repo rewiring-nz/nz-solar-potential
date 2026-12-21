@@ -27,22 +27,24 @@
   "items": [
     {
       "id": "roof-outline",
-      "title": "Most impactful next: a roof outline within half a metre",
+      "title": "Most impactful next: roof lines and faces fitted together; the outline waits on a better reader",
       "area": "Roof shape",
       "status": "underway",
       "effort": "L",
-      "why": "Under the live method the outline is where 56 of 100 reference roofs and 28 of 40 unseen roofs are first lost; given the drawn outline, the roof lines lose 54 and 27.",
+      "why": "Under the live method the outline is where 56 of 100 reference roofs and 28 of 40 unseen roofs are first lost. Three outline rules tried on the reader's saved maps gained nothing on unseen roofs: the maps cannot tell a deck from a lean-to, and the best possible choice among the edges the code has would still leave 39 of 100 wrong. Even with a perfect outline the roof lines lose 54 of 100 and 27 of 40, so the lines are the larger wall.",
       "fix": [
         "Done: the code that built the live map is on main (it was on a branch that never merged). It scores the same on all 140 marked roofs and rebuilds 29 of 31 live roofs exactly",
         "Done: an outline that is given is kept (outline right on 31 of 40 unseen roofs, from 26)",
         "Done: outline sources scored. The fitted edge is best (already live); the surveyed outline alone is right on 6 of 100; LiDAR height cannot decide which pieces are roof",
-        "Decide outline pieces (decks, porches, lean-tos) from the photo, three houses first, then the 100, shipped only if the 40 unseen roofs improve",
+        "Done, not shipped: outline pieces decided from the reader's roof map, with and without LiDAR height, and a better choice between outlines. None improved the 40 unseen roofs",
+        "Fit all roof planes at once inside the outline and rebuild ridges where they meet, three houses first, scored with the drawn outline given",
+        "Outline: needs a reader that sees the edge better (more corrected roofs, edge-specific training), not another rule",
         "Then the roof lines, the next largest loss"
       ],
       "evidence": [
         {
           "file": "BACKLOG.md",
-          "quote": "The outline still loses the most roofs under the live method"
+          "quote": "The roof map does not tell a deck from a\nlean-to"
         }
       ],
       "refs": {
