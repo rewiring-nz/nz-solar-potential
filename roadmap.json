@@ -1,6 +1,6 @@
 {
   "about": "The map's Status and Roadmap tabs (methodology.js) read this file. tests/test_roadmap.py fails when a file, switch or methodology part named here is gone, or when an evidence quote is no longer in the file it cites, so a change to the code or the ledger that makes an entry wrong fails CI. Update an item in the change that moves it; remove it when it is done (git and the PR keep the history).",
-  "reviewed": "2026-12-22",
+  "reviewed": "2026-12-21",
   "measures": [
     {
       "label": "Roofs right at every stage",
