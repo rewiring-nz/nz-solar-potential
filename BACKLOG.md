@@ -31,7 +31,11 @@ about 10 of 100 drawn roofs have 5 m2 or more of roof at LiDAR ground level,
 so height alone cannot decide a body and the photo has to; (4) `fill_edge`
 as first merged (#183) dropped 1 face in 4 on real readings (outline right 79
 to 51 with the outline given); fixed in #184 (79 and 31 of 40, from 26).
-Open: (1) PR #185 has passed tests only, no region built from it; (2) the
+The merge (#185) scores the same as the build branch on all 140 roofs
+(`merged_21dec`: no roof changes at outline, lines or faces; panels differ
+on 3), and rebuilds 29 of 31 live pilot roofs from their live readings with
+the shipped panel and face counts, against 28 of 31 on the build branch
+itself. Open: (1) no whole region has been built from main since the merge; (2) the
 fold models are the J recipe and the live reading used `L_all.pt`, which saw
 these roofs, so the blind score is of the J folds under the live switches;
 (3) scores are in ignored `data/stage_scores/<label>/scores.json`, on the VM

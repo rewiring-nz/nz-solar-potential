@@ -516,11 +516,9 @@ figure for the same thing. Code enforces this:
   (`SOLAR_HIDE_LABELS=lines`), isolating the later stages; `diff <a> <b>`
   compares two runs roof by roof with a sign test. Tune on the `tune` 100; a
   change ships only if the `test` roofs improve. It needs every region's
-  photo, so it runs on the VM. The live map's switches are
-  the twelve in `tools/reader_build.sh` on branch
-  `claude/loving-tesla-d3qouz` (PR #185 brings them to main); until it
-  merges, a run on main sets four of them and does not score the live
-  method: score the live method on branch `scorecard-on-live`.
+  photo, so it runs on the VM. The scorecard's `LIVE_ENV` and
+  `READER_ENV` are the twelve switches the live map was built with
+  (`tools/reader_build.sh`); a run with fewer does not score the live method.
 - **An agent's reading of a render is not a measurement.** "Better" and
   "worse" come from the markup (scored blind) or from the owner's verdict
   in a blind side-by-side (both versions shuffled left/right, no counts or
