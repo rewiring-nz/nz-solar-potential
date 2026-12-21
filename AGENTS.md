@@ -519,6 +519,15 @@ figure for the same thing. Code enforces this:
   photo, so it runs on the VM. The scorecard's `LIVE_ENV` and
   `READER_ENV` are the twelve switches the live map was built with
   (`tools/reader_build.sh`); a run with fewer does not score the live method.
+- **The LiDAR and the photo are in different frames.** Planes fitted to the
+  returns under drawn faces meet 0.39 m from the drawn edges at the median;
+  one move per roof (0.66 m at the median, 39 reference roofs) brings that
+  to 0.11 m. Anything that sets LiDAR planes against lines read or drawn on
+  the photo moves the LiDAR first. `tools/experiments/plane_lab/` finds the
+  move from the outline and the reader's line map (0.15 m off the true
+  move at the median) and tries roof faces from planes and lines together
+  on saved maps and returns, on the Mac; it is an experiment, not a build
+  step.
 - **An agent's reading of a render is not a measurement.** "Better" and
   "worse" come from the markup (scored blind) or from the owner's verdict
   in a blind side-by-side (both versions shuffled left/right, no counts or

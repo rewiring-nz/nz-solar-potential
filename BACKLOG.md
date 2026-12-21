@@ -1,5 +1,55 @@
 # Backlog
 
+The LiDAR sits 0.66 m off the drawings and can be put on them; planes and
+lines fitted together are level with the reader, not ahead (22 Dec).
+`tools/experiments/plane_lab/` works on the Mac from saved reader maps and
+saved returns, with the drawn outline given, and scores faces on the
+scorecard's line and face bars (same verdict as the VM build on 87 of 100
+roofs for lines, 89 for faces). Roofs over 1,500 m2 are left out (2 of the
+100 tuning roofs, 7 of the 40 unseen).
+
+1. The offset. Planes fitted to the returns under each drawn face meet
+   0.39 m from the drawn edge at the median (376 creases, 39 tuning roofs);
+   one move a roof brings that to 0.11 m, and a lean that grows with height
+   adds nothing (0.10 m). The move is 0.66 m at the median. It is found
+   without the drawing in two steps (`fit.py`): the move that puts most
+   roof-high planar returns inside the outline, then the move that lays the
+   planes' creases on the reader's line map. Against the true move on 25
+   roofs: 0.15 m off at the median, 76% within 0.25 m.
+2. The build's own point roof (`src/point_roof.py`) with that move in place
+   of its own slide (0.25 m steps, overlap of outline and returns), 97
+   tuning roofs: lines right 19 to 26, line length found 0.653 to 0.765 and
+   real 0.639 to 0.733, face overlap 0.729 to 0.764, mean ridge error 0.59 m
+   to 0.41 m; the worse of found and real is better on 45 roofs and worse
+   on 12, overlap better on 51 and worse on 11. On 33 unseen roofs: better
+   on 17 and worse on 6 (sign test p = 0.03), overlap better on 18 and
+   worse on 6, found 0.585 to 0.694, real 0.580 to 0.726. The reader's own
+   faces on the same roofs are still ahead of the moved point roof (lines
+   right 35 of 97, overlap 0.774; unseen 5 of 33, 0.720). Not in the build:
+   the move needs the reader's maps, which the point roof (a prepare step)
+   does not have.
+3. Planes and lines in one sum (`fit.py`: each cell of the roof takes a
+   plane, paying its returns' misfit, a price per neighbour on another
+   plane that the reader's line map lowers, and a price per plane; ridges
+   rebuilt on the planes' meeting lines). 98 tuning roofs against the
+   reader's faces: lines right 27 against 36, faces right 23 against 28,
+   line length found 0.878 against 0.865, real 0.765 against 0.834, face
+   overlap 0.788 against 0.776; no paired measure differs (sign test p 0.4
+   to 1.0). Unseen, 33 roofs: lines right 6 against 5, faces 3 against 4,
+   overlap 0.710 against 0.720. It misses less (5% of drawn line length has
+   nothing built within 1.5 m, against 12%) and draws more where nothing is
+   drawn (13% of built length against 8%: skylights, plant boxes, parapets,
+   the wall band at a step; two thirds of it on larger buildings). By roof
+   pitch (median plane slope): under 6 degrees lines right on 5 roofs
+   against 11, 6 to 29 degrees 19 against 17, over 29 degrees 3 against 8.
+   Choosing between the two per roof by pitch and by how well planes
+   explain the returns reaches 35 against 36: no gain. Nothing ships.
+
+Next: carry the move into the build, where the reader's faces and the
+point roof's planes are combined (the reader has the maps), and score it
+with the scorecard on the VM. Then the two places the planes lose: flat
+roofs and roofs over 29 degrees.
+
 Outline rules tried on saved reader maps: none ships; the reader's maps are
 the limit (21 Dec). `tools/experiments/outline_lab.py` rebuilds the edges the
 reader chooses from out of maps saved by a scorecard run
