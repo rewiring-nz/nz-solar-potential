@@ -134,14 +134,23 @@ def run(a):
         jobs = defaultdict(list)
         for r in roofs:
             jobs[(r["region"], int(folds.get(str(r["id"]), 0)))].append(str(r["id"]))
-        for (region, k), ids in sorted(jobs.items()):
+        def read(job):
+            (region, k), ids = job
             model = ROOT / "data" / "line_set" / "runs" / f"J_fold{k}.pt"
             env = dict(READER_ENV, **base, **given, SOLAR_HIDE_LABELS=hide, SOLAR_LINE_READER_MODEL=str(model))
             p = subprocess.run([py, "tools/line_reader_faces.py", region, "--out", str(out / "readings"),
-                                "--jobs", str(min(a.jobs, 4)), "--ids", *ids],
+                                "--jobs", str(min(a.jobs, 4, len(ids))), "--ids", *ids],
                                cwd=ROOT, env=env, capture_output=True, text=True)
             tail = [l for l in p.stdout.splitlines() if l.startswith("line_reader_faces")]
-            print(f"read {region} fold {k}: {tail[-1] if tail else p.stderr[-400:]}", flush=True)
+            return f"read {region} fold {k}: {tail[-1] if tail else p.stderr[-400:]}"
+        # A region and fold is one reader process, and most hold one to three
+        # roofs: run one after another, 53 of them took an hour of a 75-minute
+        # run with 4 of 16 cores busy. Several at once, each on its own roofs
+        # and its own output files.
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(max(1, a.jobs // 4)) as ex:
+            for line in ex.map(read, sorted(jobs.items())):
+                print(line, flush=True)
     # 2. the build's own function, blind and drawn
     for region, ids in sorted(by_region.items()):
         for kind, extra in (("blind", {"SOLAR_HIDE_LABELS": hide}), ("drawn", {})):
