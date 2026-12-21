@@ -172,6 +172,8 @@ def _one(job):
             geom = hand_outline(bid) or geom
         if geom.area < MIN_AREA_M2:
             return bid, -3
+        if os.environ.get("SOLAR_LINE_READER_DUMP"):
+            os.environ["SOLAR_LINE_READER_DUMP_ID"] = str(bid)   # one roof at a time in this worker
         dx, dy = (_W["shift"].get(str(bid)) or [0.0, 0.0])[:2]
         lean = _W["lean"].get(str(bid))
         x0, y0, x1, y1 = geom.bounds

@@ -246,10 +246,16 @@ def roof_faces(geom, tiles, pts):
     if os.environ.get("SOLAR_LINE_READER_DUMP"):
         # the picture, the maps and the edge of one reading, for looking at
         # which map carries a wrong line
+        # Named by the building where the caller gives its id
+        # (SOLAR_LINE_READER_DUMP_ID, set per roof by tools/line_reader_faces.py),
+        # with the edge the reader was given, so an edge rule can be tried on
+        # saved maps without the model (pixels; frame = bounds and m per pixel).
         c = geom.centroid
-        np.savez_compressed(os.path.join(os.environ["SOLAR_LINE_READER_DUMP"], f"{int(c.x)}_{int(c.y)}.npz"),
+        name = os.environ.get("SOLAR_LINE_READER_DUMP_ID") or f"{int(c.x)}_{int(c.y)}"
+        np.savez_compressed(os.path.join(os.environ["SOLAR_LINE_READER_DUMP"], f"{name}.npz"),
                             image=img, maps=(p * 255).astype(np.uint8), frame=np.array(list(b) + [mpp]),
-                            edge=np.asarray(reader_edge(p, edge_px, mpp).exterior.coords))
+                            edge=np.asarray(reader_edge(p, edge_px, mpp).exterior.coords),
+                            given=np.asarray(edge_px.exterior.coords))
     faces = faces_from_regions(p, NAMES, reader_edge(p, edge_px, mpp), height=height)
     if EDGE != "reader":
         faces = fill_edge(faces, edge_px, step=0.1 / mpp)
