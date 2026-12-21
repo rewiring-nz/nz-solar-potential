@@ -460,5 +460,30 @@ class RasterSupportTests(unittest.TestCase):
                 self.assertEqual(vrt.read_bytes(), previous)
 
 
+class FootprintWithoutTile(unittest.TestCase):
+    def test_footprint_without_tile_is_left_out(self):
+        """One footprint past the collection's edge does not cost the region its raster."""
+        from src import fetch_regions
+
+        def fake_fetch(source, footprint, out, res=None):
+            if footprint == "outside":
+                raise s3_rasters.NoTile("no tile")
+            out.write_bytes(b"x")
+            return out
+
+        merged = []
+        with tempfile.TemporaryDirectory() as d, \
+                patch.object(s3_rasters, "fetch", fake_fetch), \
+                patch.object(fetch_regions, "_merge_footprints",
+                             lambda parts, dest: merged.extend(p.name for p in parts)):
+            out = Path(d) / "karori" / "imagery_mosaic.tif"
+            out.parent.mkdir()
+            fetch_regions.fetch_s3_footprints(["a", "outside", "b"], "https://x.amazonaws.com/c/", out)
+            self.assertEqual(merged, ["part0000.tif", "part0002.tif"])
+            with self.assertRaises(s3_rasters.NoTile):
+                fetch_regions.fetch_s3_footprints(["outside"], "https://x.amazonaws.com/c/",
+                                                  out.with_name("dsm_mosaic.tif"))
+
+
 if __name__ == "__main__":
     unittest.main()

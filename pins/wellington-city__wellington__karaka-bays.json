@@ -1,0 +1,10 @@
+{
+ "dsm_layer": 105024,
+ "pointcloud_bulk_url": "https://opentopography.s3.sdsc.edu/pc-bulk/NZ19_Wellington",
+ "pointcloud_tile_year": "2019",
+ "dsm_s3": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/wellington/wellington-city_2019-2020/dsm_1m/2193/",
+ "imagery_s3": "https://nz-imagery.s3-ap-southeast-2.amazonaws.com/wellington/wellington_2025_0.075m/rgb/2193/",
+ "imagery_layer": 124698,
+ "reference_imagery_layer": 124698,
+ "newer_dsm_s3": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/wellington/wellington-city_2025/dsm_1m/2193/"
+}

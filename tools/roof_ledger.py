@@ -14,6 +14,10 @@ markup and within 0.5 m:
            the two have the same number of faces (a face under 0.5 m wide is
            inside the tolerance and is neither required nor counted).
 
+A drawn face flagged as never able to take a panel (a balcony, a canopy, a
+wall inside the outline) is not roof and is left out of the drawing: one of
+the 100 has no other face, so 99 are scored.
+
 Each roof is read by a model that did not train on it (five folds,
 data/line_set/folds.json), so a right roof says something about the next
 roof and not about memory. The 30 held-back roofs of data/roof_set.json are
@@ -23,6 +27,12 @@ never in the 100.
     roof_ledger.py round <label> <maps dir>   -> data/roof100/<label>.json, data/preview/roof100/<label>.html
         (SOLAR_LINE_* switches from the environment; the reader's own roof edge)
     roof_ledger.py diff <label a> <label b>   roofs that changed state
+    roof_ledger.py ceiling <label>            a round on the drawn lines themselves: each roof's
+        training targets (the `target` of its tile) fed in as if the reader had read them
+        perfectly. What is wrong in that round is lost by the maps-to-faces step
+        (src/line_graph.py) or by the reference, not by the reader, and needs no model to
+        work on. With SOLAR_LINE_STRAIGHT=1 on the public benchmark's tiles: 51 of 99
+        (outline 76, lines 73, faces 60).
 """
 import json, os, subprocess, sys
 from pathlib import Path
@@ -75,6 +85,27 @@ def round_(label, maps):
     write_page(label, led)
 
 
+def ceiling(label):
+    """ROOF100_CLOSED=1: the line map is the edges of the reference faces (tools/line_targets.py
+    closed_lines), not the lines as the hand left them, which stop short of what they meet and
+    let two faces join through the gap."""
+    import numpy as np
+    closed = os.environ.get("ROOF100_CLOSED") == "1"
+    maps = ROOT / ("data/line_set/ceiling_maps_closed" if closed else "data/line_set/ceiling_maps"); maps.mkdir(parents=True, exist_ok=True)
+    if closed:
+        from scipy.ndimage import binary_dilation, binary_erosion
+        sys.path.insert(0, str(ROOT / "tools")); import line_targets as LT
+        rings = json.loads((ROOT / "data/line_set/faces_joined_side.json").read_text())
+    for f in sorted((ROOT / "data/line_set/typed_sharp/hand").glob("*.npz")):
+        d = np.load(f); t = d["target"].copy()
+        if closed and rings.get(f.stem):
+            line = LT.closed_lines(d, rings[f.stem]) & binary_erosion(t[..., 7], iterations=3)
+            t[..., 0] |= line
+            t[..., 1] &= ~binary_dilation(line, iterations=4)
+        np.savez_compressed(maps / f.name, maps=t.transpose(2, 0, 1).astype(np.uint8) * 255)
+    round_(label, str(maps))
+
+
 def write_page(label, led):
     """One self-contained page (the tiles are inside it: a viewer that opens the file alone still shows them)."""
     import base64
@@ -113,4 +144,4 @@ def diff(a, b):
 
 
 if __name__ == "__main__":
-    {"pick": pick, "round": round_, "diff": diff, "page": page}[sys.argv[1]](*sys.argv[2:])
+    {"pick": pick, "round": round_, "diff": diff, "page": page, "ceiling": ceiling}[sys.argv[1]](*sys.argv[2:])

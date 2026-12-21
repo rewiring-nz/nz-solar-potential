@@ -69,9 +69,16 @@ BODY_MIN_WIDTH_M = 1.0    # an outline error this wide is a body (porch, deck, w
 BODY_MIN_M2 = 0.5
 RIDGE_CAP_M = 5.0         # a drawn line with no built line near it counts this far
 STAGES = ("outline", "lines", "faces", "panels")
-# the switches the live Queenstown build runs with (VM ~/qt_lines.sh)
-LIVE_ENV = {"SOLAR_KEEP_READ_FACES": "1", "SOLAR_STUDENT_LEADS": "1", "SOLAR_KEEP_UNREAD_FACE": "1"}
-READER_ENV = {"SOLAR_LINE_READER": "graph", "SOLAR_LINE_STRAIGHT": "1"}
+# The switches the live Queenstown build was read and built with
+# (tools/reader_build.sh, the 1 Dec district rebuild). A scorecard run with
+# fewer of them scores some other method: the first runs (20 Dec) set four
+# of the twelve and were not the live method.
+LIVE_ENV = {"SOLAR_POINT_MERGE_LOOSE": "1", "SOLAR_ROOF_EDGE": "survey", "SOLAR_POINT_GAP_SEAMS": "1",
+            "SOLAR_READ_MAIN_PLANE": "1", "SOLAR_KEEP_READ_FACES": "1", "SOLAR_STUDENT_LEADS": "1",
+            "SOLAR_KEEP_UNREAD_FACE": "1"}
+READER_ENV = {"SOLAR_LINE_READER": "graph", "SOLAR_LINES_ARCH": "vitb14", "SOLAR_LINE_STRAIGHT": "1",
+              "SOLAR_LINE_PLANES": "1", "SOLAR_LINE_EDGE_FIT": "1", "SOLAR_ST_KEEP_EDGE": "1",
+              "SOLAR_LINE_READER_SURVEY_EDGE": "1"}
 VOID = {"absent", "not_building", "unclear"}
 
 
@@ -129,7 +136,7 @@ def run(a):
             jobs[(r["region"], int(folds.get(str(r["id"]), 0)))].append(str(r["id"]))
         for (region, k), ids in sorted(jobs.items()):
             model = ROOT / "data" / "line_set" / "runs" / f"J_fold{k}.pt"
-            env = dict(base, **READER_ENV, **given, SOLAR_HIDE_LABELS=hide, SOLAR_LINE_READER_MODEL=str(model))
+            env = dict(READER_ENV, **base, **given, SOLAR_HIDE_LABELS=hide, SOLAR_LINE_READER_MODEL=str(model))
             p = subprocess.run([py, "tools/line_reader_faces.py", region, "--out", str(out / "readings"),
                                 "--jobs", str(min(a.jobs, 4)), "--ids", *ids],
                                cwd=ROOT, env=env, capture_output=True, text=True)

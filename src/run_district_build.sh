@@ -193,6 +193,7 @@ fail=0
 for r in $REGIONS; do
   mode=$(mode_of "$r")
   echo "=== $r: $mode ($(date -u +%H:%M:%S)) ==="
+  region_failed=0
   for s in $STAGES; do
     flag=$SKIP
     if [ "$s" = "build_layout_geojson" ] || [ "$s" = "gate_panels" ]; then
@@ -203,9 +204,18 @@ for r in $REGIONS; do
     if ! $PY src/run_stage.py $flag "$s" "$r" >>"$LOGDIR/${r//\//__}.log" 2>&1; then
       echo "  FAILED: $s for $r (see $LOGDIR/${r//\//__}.log)"
       fail=1
+      region_failed=1
       break
     fi
   done
+  # A region whose stage failed is not emitted. The finish steps used to run
+  # regardless: the emit then replaced data/out/<r> with whatever the failed
+  # run left on disk (the previous heat map, the previous horizons), and the
+  # next combine of any other region published it.
+  if [ "$region_failed" = 1 ]; then
+    echo "  not emitted: $r keeps the data/out it had"
+    continue
+  fi
   # Finish steps: addresses need the network and are a patch-in-place
   # post-process, so a failure there must not discard the offline compute
   # around it (re-run later with: python src/run_stage.py add_addresses <region>).

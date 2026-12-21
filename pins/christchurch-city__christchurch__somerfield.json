@@ -1,0 +1,10 @@
+{
+ "dsm_layer": 109642,
+ "pointcloud_bulk_url": "https://opentopography.s3.sdsc.edu/pc-bulk/NZ20_Canterbury",
+ "pointcloud_tile_year": "2020",
+ "dsm_s3": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/canterbury/christchurch_2020-2021/dsm_1m/2193/",
+ "imagery_s3": "https://nz-imagery.s3-ap-southeast-2.amazonaws.com/canterbury/christchurch_2025_0.075m/rgb/2193/",
+ "imagery_layer": 123118,
+ "reference_imagery_layer": 123118,
+ "newer_dsm_s3": "https://nz-elevation.s3-ap-southeast-2.amazonaws.com/canterbury/christchurch_2024-2025/dsm_1m/2193/"
+}

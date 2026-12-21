@@ -1,7 +1,18 @@
 """How close the pipeline's own reading of a roof comes to the roof Josh drew.
 
     python tools/markup_benchmark.py run   [--jobs N] [--out DIR]   # build blind
-    python tools/markup_benchmark.py score [--out DIR]              # compare
+    python tools/markup_benchmark.py score [--out DIR] [--set open] # compare
+
+WHICH ROOFS ARE SCORED (--set, from data/roof_set.json):
+  open     every drawn roof that is not held back. The default: the 30
+           held-back roofs are the only fair final test, and a score that
+           mixes them in, with a "worst roofs" list naming them, is studying
+           them while fixing.
+  dev      the 100 development roofs only
+  holdout  the held-back 30 only: once, at the end of a piece of work
+  all      every drawn roof, summary only (no per-roof list), for comparing
+           with figures recorded before --set existed
+`run` builds every drawn roof whatever the set, so one run serves all four.
 
 Josh hand-marked 144 roofs (data/roof_labels.json). Those roofs normally use
 his drawing directly, so they never tested the pipeline. `run` builds each one
@@ -54,6 +65,27 @@ def labelled():
     return out, B
 
 
+SETS = ("open", "dev", "holdout", "all")
+
+
+def roof_sets():
+    """(development ids, held-back ids) from data/roof_set.json."""
+    rs = json.loads((ROOT / "data" / "roof_set.json").read_text())
+    ident = lambda x: int(x["id"] if isinstance(x, dict) else x)
+    return {ident(x) for x in rs["dev"]}, {ident(x) for x in rs["holdout"]}
+
+
+def in_set(bid, which, dev, hold):
+    """Is building `bid` scored under --set `which`?"""
+    if which not in SETS:
+        raise ValueError(f"unknown set {which!r}: one of {', '.join(SETS)}")
+    if which == "all":
+        return True
+    if which == "open":
+        return bid not in hold
+    return bid in (dev if which == "dev" else hold)
+
+
 def run(a):
     out_dir = Path(a.out); out_dir.mkdir(parents=True, exist_ok=True)
     regions, _ = labelled()
@@ -94,10 +126,12 @@ def score(a):
     T = Transformer.from_crs(4326, 2193, always_xy=True).transform
     out_dir = Path(a.out)
     regions, B = labelled()
+    dev, hold = roof_sets()
     from shapely.affinity import translate
     live = {}
     rows = []
     for r, ids in sorted(regions.items()):
+        ids = [b for b in ids if in_set(b, a.set, dev, hold)]
         bf = out_dir / f"{r}_blind.json"
         if not bf.exists():
             continue
@@ -196,7 +230,7 @@ def score(a):
     obs_good = sum(r["obstruction_m2_built"] * r["obstruction_precision"] for r in rows if r["obstruction_precision"] is not None)
     pb = sum(r["panels_blind"] for r in rows); pd = sum(r["panels_drawn"] or 0 for r in rows if r["panels_drawn"] is not None)
     pb_matched = sum(r["panels_blind"] for r in rows if r["panels_drawn"] is not None)
-    summary = {"roofs": n, "outline_iou": round(mean("outline_iou"), 3), "face_iou": round(mean("face_iou"), 3), "line_recall": round(mean("line_recall"), 3),
+    summary = {"set": a.set, "roofs": n, "outline_iou": round(mean("outline_iou"), 3), "face_iou": round(mean("face_iou"), 3), "line_recall": round(mean("line_recall"), 3),
                "line_precision": round(mean("line_precision"), 3), "line_f": round(mean("line_f"), 3),
                "obstruction_precision_by_area": round(obs_good / obs_area, 3) if obs_area else None,
                "obstruction_recall_by_area": round(sum(r["obstruction_m2_found"] for r in rows)
@@ -204,8 +238,15 @@ def score(a):
                "panels_blind_vs_drawn": f"{pb_matched} vs {pd}" if pd else None,
                "roofs_lines_right(F>=0.7)": sum(1 for r in rows if r["line_f"] >= 0.7),
                "roofs_faces_right(IoU>=0.8)": sum(1 for r in rows if r["face_iou"] >= 0.8)}
-    (out_dir / "score.json").write_text(json.dumps({"summary": summary, "roofs": rows}, indent=1))
+    # one file per set, so scoring the held-back roofs at the end does not
+    # replace the working score (and the working score never holds them)
+    name = "score.json" if a.set == "open" else f"score_{a.set}.json"
+    (out_dir / name).write_text(json.dumps(
+        {"summary": summary, "roofs": [] if a.set == "all" else rows}, indent=1))
     print(json.dumps(summary, indent=1))
+    if a.set == "all":
+        print("per-roof rows not listed or saved: this set includes held-back roofs")
+        return
     print("worst 15 by line F:")
     for r in sorted(rows, key=lambda r: r["line_f"])[:15]:
         print(f"  {r['id']} {r['region']:20s} {str(r['address'])[:24]:24s} faces {r['faces_drawn']}->{r['faces_built']}  "
@@ -219,6 +260,8 @@ def main():
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--out", default=str(Path.home() / "ab" / "markup_bench"))
     ap.add_argument("--live", default=None, help="dir of <region>.geojson layouts for the drawn roofs' panel counts (default: the built regions)")
+    ap.add_argument("--set", choices=SETS, default="open",
+                    help="which drawn roofs to score (default: every one not held back)")
     a = ap.parse_args()
     (run if a.what == "run" else score)(a)
 

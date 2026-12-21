@@ -198,7 +198,9 @@ class LaptopDeployGateTests(unittest.TestCase):
                 '#!/bin/bash\n'
                 'last="${@: -1}"\n'
                 'source="${@: -2:1}"\n'
-                'if [[ "$last" == *.pull/ ]]; then mkdir -p "$last/${source##*/}"; fi\n'
+                # the address index is pulled as a folder of shards: the script
+                # refuses to go on with neither that nor addresses.json
+                'if [[ "$last" == *.pull/ ]]; then mkdir -p "$last/${source##*/}"; touch "$last/${source##*/}/index.json"; fi\n'
                 'exit 0\n')
             gcloud.chmod(0o755)
             calls = root / "calls"

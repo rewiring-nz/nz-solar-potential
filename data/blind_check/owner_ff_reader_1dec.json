@@ -1,0 +1,242 @@
+{
+ "roofs_answered": 21,
+ "roofs_in_key": 21,
+ "tally": {
+  "outline": {
+   "reader": 15,
+   "v89": 4,
+   "unsure": 1,
+   "same": 1
+  },
+  "lines": {
+   "reader": 11,
+   "v89": 8,
+   "unsure": 1,
+   "same": 1
+  },
+  "obstructions": {
+   "reader": 10,
+   "v89": 6,
+   "unsure": 3,
+   "same": 2
+  },
+  "panels": {
+   "reader": 12,
+   "v89": 5,
+   "unsure": 2,
+   "same": 2
+  }
+ },
+ "mean_score": {},
+ "faults": {},
+ "agent_agreement": {
+  "outline": {
+   "agreed": 14,
+   "of": 20
+  },
+  "lines": {
+   "agreed": 12,
+   "of": 20
+  },
+  "obstructions": {
+   "agreed": 12,
+   "of": 18
+  },
+  "panels": {
+   "agreed": 13,
+   "of": 19
+  }
+ },
+ "picks": [
+  {
+   "key": "r01",
+   "id": 4726034,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "reader",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r02",
+   "id": 4730603,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "reader",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r03",
+   "id": 5372219,
+   "lines": "reader",
+   "outline": "reader",
+   "panels": "v89",
+   "obstructions": "reader",
+   "note": "The panels on B would be better except for one part of the roof where the panels are not angled correctly",
+   "mine": "v89"
+  },
+  {
+   "key": "r04",
+   "id": 4731387,
+   "outline": "v89",
+   "lines": "v89",
+   "obstructions": "v89",
+   "panels": "v89",
+   "mine": "reader"
+  },
+  {
+   "key": "r05",
+   "id": 4731055,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "reader",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r06",
+   "id": 4730873,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "reader",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r07",
+   "id": 4730658,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "reader",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r08",
+   "id": 4731394,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "reader",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r09",
+   "id": 4730954,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "unsure",
+   "panels": "reader",
+   "mine": "v89"
+  },
+  {
+   "key": "r10",
+   "id": 4726153,
+   "outline": "unsure",
+   "lines": "unsure",
+   "obstructions": "unsure",
+   "panels": "unsure",
+   "mine": "reader"
+  },
+  {
+   "key": "r11",
+   "id": 4730898,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "reader",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r12",
+   "id": 4730443,
+   "outline": "v89",
+   "lines": "v89",
+   "obstructions": "v89",
+   "panels": "v89",
+   "mine": "v89"
+  },
+  {
+   "key": "r13",
+   "id": 5371700,
+   "outline": "reader",
+   "lines": "v89",
+   "obstructions": "unsure",
+   "panels": "unsure",
+   "mine": "reader"
+  },
+  {
+   "key": "r14",
+   "id": 4730642,
+   "lines": "v89",
+   "outline": "reader",
+   "obstructions": "v89",
+   "panels": "reader",
+   "mine": "v89"
+  },
+  {
+   "key": "r15",
+   "id": 4730641,
+   "outline": "reader",
+   "lines": "reader",
+   "panels": "reader",
+   "obstructions": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r16",
+   "id": 4730995,
+   "outline": "v89",
+   "lines": "v89",
+   "obstructions": "v89",
+   "panels": "v89",
+   "mine": "reader"
+  },
+  {
+   "key": "r17",
+   "id": 4730905,
+   "outline": "reader",
+   "lines": "reader",
+   "obstructions": "reader",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r18",
+   "id": 4730530,
+   "obstructions": "v89",
+   "outline": "reader",
+   "lines": "v89",
+   "panels": "same",
+   "mine": "reader"
+  },
+  {
+   "key": "r19",
+   "id": 4730596,
+   "outline": "reader",
+   "lines": "v89",
+   "obstructions": "same",
+   "panels": "reader",
+   "mine": "reader"
+  },
+  {
+   "key": "r20",
+   "id": 4730515,
+   "outline": "v89",
+   "lines": "v89",
+   "obstructions": "v89",
+   "panels": "v89",
+   "mine": "v89"
+  },
+  {
+   "key": "r21",
+   "id": 4730929,
+   "outline": "same",
+   "lines": "same",
+   "obstructions": "same",
+   "panels": "same",
+   "mine": "reader"
+  }
+ ]
+}

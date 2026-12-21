@@ -107,6 +107,13 @@ starts (`tools/vm_start.sh --check-workers`).
 Workers publish each region's outputs. They do not combine the regions or
 release a map.
 
+## On clones of the build VM
+
+The reader-led build splits by region over spot clones of the build VM
+(`tools/split_reader.sh`): each clone reads and builds its regions, uploads
+them and deletes itself. [Add a region in a new city](howto-new-city.md)
+walks the whole path, including the checks before a clone is started.
+
 ## Next steps
 
 - Review and release a district with

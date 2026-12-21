@@ -190,6 +190,10 @@ def _rasterio_crop(vrt, output, bounds, res, resampling):
 
 def tile_index(collection_url):
     """{item id: (lon/lat bbox, tiff url)}, cached per collection."""
+    # The folder or its collection.json: both name the same collection, and a
+    # pin written with the file's URL asked for collection.json/collection.json
+    # (404, 2 Dec 2026).
+    collection_url = collection_url.removesuffix("collection.json")
     if not collection_url.endswith("/"):
         collection_url += "/"
     INDEX_DIR.mkdir(parents=True, exist_ok=True)
@@ -237,6 +241,10 @@ def _nztm_bounds(bbox_wgs84):
     return min(xs), min(ys), max(xs), max(ys)
 
 
+class NoTile(RuntimeError):
+    """The collection has no tile over the requested box."""
+
+
 def fetch(collection_url, bbox_wgs84, out_path, res=None, resampling="average"):
     """The region cut from the collection's tiles into one GeoTIFF; out_path."""
     out_path = Path(out_path)
@@ -246,7 +254,7 @@ def fetch(collection_url, bbox_wgs84, out_path, res=None, resampling="average"):
     reader = require_raster_support()
     urls = tiles_touching(collection_url, bbox_wgs84)
     if not urls:
-        raise RuntimeError(f"no tile of {collection_url} touches {bbox_wgs84}")
+        raise NoTile(f"no tile of {collection_url} touches {bbox_wgs84}")
     vrt = out_path.with_suffix(".src.vrt")
     _build_vrt([f"/vsicurl/{u}" for u in urls], vrt, reader)
     x0, y0, x1, y1 = _nztm_bounds(bbox_wgs84)

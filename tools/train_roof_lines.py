@@ -30,6 +30,20 @@ POS_WEIGHT = [6.0, 1.0, 8.0, 8.0, 8.0, 8.0, 20.0, 1.0]
 # north, and 133 drawn roofs at four angles each are few; the reader scores
 # 0.97 on lines of roofs it trained on and 0.85 on roofs it did not (fold 0).
 ROT = os.environ.get("SOLAR_LINES_ROT", "0") == "1"
+# SOLAR_LINES_VISION_EDGE=0: the paid-reader roofs (kind `vision`) do not
+# teach the roof's outer edge. Their edge is the rim of the paid reader's
+# faces, checked by nobody, on 716 roofs against 133 hand-drawn ones a fold;
+# the reader's edge map lies 0.5 m or more off the drawn edge on 18% of the
+# length it sees on unseen roofs and 4% on roofs it trained on
+# (tools/experiments/outline_crest.py, fold 0).
+VISION_EDGE = os.environ.get("SOLAR_LINES_VISION_EDGE", "1") == "1"
+# SOLAR_LINES_SURVEY=1: the last input channel is the surveyed outline as it
+# lies (tools/experiments/add_survey_channel.py), not LiDAR. It is left out
+# of the LiDAR shifts and blanking, and on half the training samples it is
+# moved by up to SURVEY_SHIFT_PX each way: the survey sits 0.59 m off the
+# photo at the median, so its place is a hint and the photo decides.
+SURVEY = os.environ.get("SOLAR_LINES_SURVEY", "0") == "1"
+SURVEY_SHIFT_PX = 8
 
 
 def turn(x, y, w, deg, scale):
@@ -89,6 +103,8 @@ class Roofs(torch.utils.data.Dataset):
         roof = d["weight"].astype(np.float32)[..., None]
         if y.shape[-1] == NOUT:
             known = d["known"].astype(np.float32); near = d["near"].astype(np.float32)[..., None]
+            if not VISION_EDGE and "/vision/" in self.files[i]:
+                known = known.copy(); known[5] = 0
         else:
             y = np.concatenate([y, np.zeros(y.shape[:2] + (NOUT - 2,), np.float32)], -1)
             known = np.array([1, 1] + [0] * (NOUT - 2), np.float32); near = roof
@@ -109,12 +125,15 @@ class Roofs(torch.utils.data.Dataset):
                 x, y, w = turn(np.ascontiguousarray(x), np.ascontiguousarray(y), np.ascontiguousarray(w), random.uniform(-45, 45), random.uniform(0.75, 1.05))
             g = random.uniform(0.75, 1.3); bsh = random.uniform(-0.08, 0.08)
             x = x.copy(); x[..., :3] = np.clip(x[..., :3] ** g + bsh, 0, 1)
+            L = x.shape[-1] - 1 if SURVEY else x.shape[-1]  # LiDAR channels are 3:L
             if random.random() < 0.5:
                 # the LiDAR sits up to a few tenths of a metre off the photo
                 # even after alignment: the photo, not the LiDAR, places a line
-                x[..., 3:] = np.roll(x[..., 3:], (random.randint(-4, 4), random.randint(-4, 4)), axis=(0, 1))
+                x[..., 3:L] = np.roll(x[..., 3:L], (random.randint(-4, 4), random.randint(-4, 4)), axis=(0, 1))
             if random.random() < 0.15:                     # sometimes no LiDAR: read the photo alone
-                x[..., 3:] = 0
+                x[..., 3:L] = 0
+            if SURVEY and random.random() < 0.5:
+                x[..., L] = np.roll(x[..., L], (random.randint(-SURVEY_SHIFT_PX, SURVEY_SHIFT_PX), random.randint(-SURVEY_SHIFT_PX, SURVEY_SHIFT_PX)), axis=(0, 1))
         t = lambda a: torch.from_numpy(np.ascontiguousarray(a)).permute(2, 0, 1)
         return t(x), t(y), t(w)
 

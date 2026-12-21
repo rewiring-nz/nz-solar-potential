@@ -29,6 +29,14 @@ def score(maps_dir, method, out):
     from skimage.morphology import skeletonize
     import src.line_graph as LG
     labels = json.load(open('data/roof_labels.json'))['buildings']
+    # A BALCONY IS NOT ROOF. A face the marker flagged as never able to take a panel (a wall inside
+    # the outline, a canopy, a balcony) is left out of the drawing a reading is scored against.
+    # tools/line_targets.py already takes it out of the roof the reader is taught, so a reader that
+    # did as taught was marked wrong on the edge and a face short: 12 of the 100 reference roofs
+    # hold such a face. ROOF100_USABLE_ONLY=0 scores them as faces, as figures before 30 Nov did.
+    usable_only = os.environ.get('ROOF100_USABLE_ONLY', '1') != '0'
+    notroof = {k: [f['ring'] for f in v.get('faces') or [] if f.get('ring') and len(f['ring']) >= 3 and not f.get('usable', True)]
+               for k, v in labels.items()}
     for k, rings in json.load(open('data/line_set/faces_joined_side.json')).items():
         if k in labels and rings:
             labels[k] = dict(labels[k], faces=[{'ring': r} for r in rings])
@@ -43,11 +51,19 @@ def score(maps_dir, method, out):
     def survey():
         if not _survey:
             from shapely.geometry import shape
-            for g in glob.glob('data/regions/*/building_outlines.geojson'):
+            # the build's own region files first, then the benchmark's copy of the 168 line-set roofs'
+            # surveyed outlines (LINZ layer 101290, EPSG:2193) for any roof they lack: a checkout holds
+            # only the regions built on it (9 of the 168 are Wanaka, Hawea and Kingston roofs), and the
+            # file alone needs no data/regions
+            for g in sorted(glob.glob('data/regions/*/building_outlines.geojson')) + glob.glob('data/line_set/survey_outlines.geojson'):
                 for ft in json.load(open(g))['features']:
                     k = str(ft['properties'].get('building_id') or ft['properties'].get('id') or ft.get('id'))
                     if k in labels:
                         _survey.setdefault(k, shape(ft['geometry']))
+            if not _survey:
+                # without them regions_fit is silently regions_own (every roof keeps the reader's edge)
+                sys.exit('regions_fit needs the surveyed outlines: data/regions/*/building_outlines.geojson, or '
+                         'data/line_set/survey_outlines.geojson (tools/roof_benchmark.py survey)')
         return _survey
     rows = {}
     for f in sorted(glob.glob(f'{maps_dir}/*.npz')):
@@ -62,6 +78,9 @@ def score(maps_dir, method, out):
         drawn = [Polygon([px(*c) for c in fc['ring']]).buffer(0) for fc in labels[bid]['faces'] if fc.get('ring') and len(fc['ring']) >= 3]
         drawn = [max(q.geoms, key=lambda g: g.area) if q.geom_type == 'MultiPolygon' else q for q in drawn if not q.is_empty]
         drawn = [q for q in drawn if q.area * mpp * mpp >= 1.0]
+        if usable_only and notroof.get(bid):
+            off = unary_union([Polygon([px(*c) for c in r]).buffer(0) for r in notroof[bid]])
+            drawn = [q for q in drawn if q.intersection(off).area < 0.5 * q.area]
         # a face inside another (a dormer on a slope) is stored by its outer ring only: the larger
         # face is painted first so the smaller one is not painted over
         drawn.sort(key=lambda q: -q.area)
@@ -190,5 +209,8 @@ def compare(fa, fb):
 
 
 if __name__ == '__main__':
-    if sys.argv[1] == 'score': score(*sys.argv[2:5])
-    else: compare(*sys.argv[2:4])
+    try:
+        if sys.argv[1] == 'score': score(*sys.argv[2:5])
+        else: compare(*sys.argv[2:4])
+    except BrokenPipeError:                           # output piped to head
+        sys.stderr.close()

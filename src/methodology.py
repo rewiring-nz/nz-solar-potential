@@ -750,6 +750,7 @@ JUDGES: dict = {
         "run": ["SOLAR_X=0 python tools/layout_ab.py pilot --n 200 --out off.json",
                 "python tools/layout_ab.py pilot --n 200 --out on.json",
                 "python tools/layout_health.py pilot --worst 40",
+                "python tools/predeploy_check.py",
                 "python tools/face_area_check.py --before <old layouts> pilot"],
         "files": ["data/roof_cases.json"],
     },
@@ -773,8 +774,8 @@ JUDGES: dict = {
             "On the page, every roof's money pill must equal its card's figure.",
         ],
         "run": ["node tests/test_economics.mjs", "node tests/test_bill_tool.mjs",
-                "node tests/test_reference_cases.mjs"],
-        "files": ["tools/econ_check.js", "tools/money_check.js"],
+                "node tests/test_reference_cases.mjs", "node tools/browser_checks.js"],
+        "files": ["tools/econ_check.js", "tools/money_check.js", "tools/browser_checks.js"],
     },
     "inputs": {
         "title": "Same buildings, same areas",

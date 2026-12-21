@@ -31,7 +31,11 @@ about 10 of 100 drawn roofs have 5 m2 or more of roof at LiDAR ground level,
 so height alone cannot decide a body and the photo has to; (4) `fill_edge`
 as first merged (#183) dropped 1 face in 4 on real readings (outline right 79
 to 51 with the outline given); fixed in #184 (79 and 31 of 40, from 26).
-Open: (1) PR #185 has passed tests only, no region built from it; (2) the
+The merge (#185) scores the same as the build branch on all 140 roofs
+(`merged_21dec`: no roof changes at outline, lines or faces; panels differ
+on 3), and rebuilds 29 of 31 live pilot roofs from their live readings with
+the shipped panel and face counts, against 28 of 31 on the build branch
+itself. Open: (1) no whole region has been built from main since the merge; (2) the
 fold models are the J recipe and the live reading used `L_all.pt`, which saw
 these roofs, so the blind score is of the J folds under the live switches;
 (3) scores are in ignored `data/stage_scores/<label>/scores.json`, on the VM
@@ -356,6 +360,92 @@ serialized recovery as a conflicting queued build; live, incomplete and
 reservation conflicts remain blocked. Each interrupted locality or grid cell
 still requires a deliberate successful resubmission, so failed partial work is
 never counted as complete.
+**Wellington City is live in v102 (15 Dec 2026, tag `wcc1`).** 51 suburbs
+(Island Bay was already served) were pinned, fetched and built on spot
+clones, reader-led recipe with `SOLAR_READ_FACE_GRID=1
+SOLAR_NEAR_SHADE_FINE=1`, commit `b7c9373e`; Brooklyn read and built on the
+build VM. All pin to the 2019-2020 city LiDAR (point cloud
+`NZ19_Wellington`), the 2025 0.075 m photos and the 2025 surface for the
+merge. v102 is v101's 39 regions unchanged (gate: 49,346 buildings compared,
+nothing zeroed, dropped or vanished) plus Wellington: 90 regions, 121,799
+buildings, 4,313,816 panels, 161,802 addresses. The served set was combined
+with `--frozen-inputs` through a folder of links (`~/wcc/out_v102` on the
+VM) into a side folder, and gated and published from this branch.
+- **Open: 437 pairs of buildings share panels** among the 73,572 Wellington
+  buildings with panels (`tools/panel_overlap.py` on `main`; Karori 40). The
+  shared-roof fix is the next version. This branch's gate has no OVERLAP
+  check, and `main`'s gate fails every region emitted before it had one.
+- **Open: the address index is sharded for the first time** (over 150,000
+  addresses: `data/addresses/`, no `addresses.json`). The pull in
+  `tools/deploy_from_vm.sh` stopped on the missing file and now takes either
+  kind. Search was checked live on a suburb, Wellington and Queenstown
+  addresses.
+- *A frozen-input combine refused Brooklyn:* a cell whose only buildings have
+  no usable roof area had no `kwp_`/`kwh_` fields. `emit_region` now writes
+  zeros; Brooklyn, Karori and Owhiro Bay's `cells.json` were filled the same
+  way on the VM.
+- *A rehearsal combine and gate in a side folder* (`--out-root`, `--dest`)
+  found both faults above while another session's publish held `data/`.
+- *Pulling the served set through the IAP tunnel stalled;* copying it from
+  the VM to the private bucket and down from there took minutes.
+  **Open:** make that the pull in `deploy_from_vm.sh`.
+- **Open: `main` cannot publish `roof_fit.json`** (its combine does not write
+  it, its served-file list does not name it); v101 went out without it and
+  the file was copied in by hand.
+- *What the build took:* about 30 hours from first launch, against a first
+  estimate of 12. The read ran at about 1 hour per 1,000 buildings and the
+  whole build at about 2 clone-hours per 1,000.
+- *Sydney spot clones were preempted 7 times, Melbourne's never*
+  (`CLONE_MACHINE=n2-standard-16 CLONE_ZONE=australia-southeast2-a`). A
+  preempted or timed-out clone's regions are launched again by hand, and the
+  laptop that launches them must be awake: 4 of 5 relaunches went out 4 hours
+  late overnight.
+- *The launch guard reserves 12 hours per live clone,* so the month's cap
+  (305) refuses new clones long before the hours are spent.
+- *The address index stopped at 10,000 points* in Kelburn and Te Aro: one WFS
+  reply is capped there. A reply at the cap is now fetched in quarters and
+  joined by id (`fetch_data.fetch_building_outlines`,
+  `tests/test_wfs_split.py`).
+- *Buildings gone since the 2019 LiDAR:* `merge_surfaces.py --gone-only`
+  found 161 of 59,918 compared (786 changed), in 34 suburbs. It runs by hand
+  after collect, then the stages from `demolished` on and a re-emit.
+  **Open:** make it a step of `split_reader.sh collect`.
+- **Open: stages run on several regions at once share one temporary file**
+  (`data/solar_potential.geojson.tmp`, `bake_building_horizons`): Johnsonville
+  failed in a 4-way run and passed alone.
+- **Open: a relaunched clone's region tar leaves out the readings it
+  restored.** Karori, Kelburn, Mornington, Mount Victoria and Northland
+  arrived with no files in `data/student_faces`; their layouts were built from
+  the readings (build keys match), which were put back from
+  `split_wcc1/faces/`. `collect` should unpack those too.
+- *A coastal suburb's box centre can be sea,* where the wide DEM has no
+  height (Breaker Bay, Lyall Bay): `check_region.py` now passes "distant
+  terrain" on height under the buildings.
+- *One footprint with no photo tile cost Karori all its photos.* 4 of its 82
+  building groups lie past the edge of the 0.075 m urban photos. A footprint
+  the collection has no tile over is now left out and reported
+  (`fetch_regions.fetch_s3_footprints`, `tests/test_s3_rasters.py`).
+- *Brooklyn had no survey with a point cloud* because its box runs 400 m past
+  the city survey's extent. `tools/plan_sources.py` now takes surveys that
+  overlap the box and lets the share of buildings held decide (99% for
+  Brooklyn), and a pinned survey need only overlap the region.
+- *Planners run side by side* now: the source cache is written through a
+  temporary file per process. 56 suburbs took over an hour, at about 5
+  minutes each. **Open:** most of that is listing the same photo and
+  point-cloud stores for every suburb; cache the listings per run.
+- **Open: five rural suburbs are not built.** Ohariu, Mākara, Mākara Beach,
+  Horokiwi and Takapu Valley (1,416 buildings): the city LiDAR holds 4% to
+  80% of their buildings and the 2013-2014 regional survey has no public
+  point cloud. They can build from the surface alone, unpinned.
+- *Clone limits met on the day:* 128 CPUs over all regions, 100 in Sydney and
+  4,096 GB of standard disk there, so five clones of 600 GB fit in Sydney
+  beside the build VM and the sixth ran in Melbourne
+  (`CLONE_MACHINE=n2-standard-16 CLONE_ZONE=australia-southeast2-a`, a second
+  `launch` under the same tag). Increases were requested.
+- **Open, for a national run:** a clone should fetch its own regions from the
+  open stores (the build VM fetched 23 suburbs in 42 minutes, one at a time,
+  and a batch is limited to what its 600 GB disk holds), and take regions
+  from a queue so a preempted clone's work is picked up without a relaunch.
 
 The Build data and rooftop-solar page links now retain the geographic map
 extent in both directions. Root loopback rooftop maps read the latest combined
@@ -788,9 +878,15 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     the 53 drawn on 4-5 Nov (197 roofs held; 14 of the held-back 30 now
     drawn and usable). Faces come from the page's own facesFor, run on
     the 130-roof bundle's outlines;
-  - give `tools/markup_benchmark.py` a `--set dev|holdout` option and add
-    panel checks (installer rules: margins, no panel across a line, whole
-    groups, orientation);
+  - `tools/markup_benchmark.py score --set open|dev|holdout|all`: done.
+    The default (`open`) leaves the held-back roofs out. **Every benchmark
+    figure recorded before this ("195 drawn roofs", "179 drawn roofs")
+    included the drawn held-back roofs (14 of the 30), in the means and in
+    the "worst 15" list by address.** The 16 not yet drawn are untouched;
+    whether the 14 still count as held back is the owner's call (re-draw 14
+    fresh ones at random, or accept them as seen in aggregate).
+    Still to add: panel checks (installer rules: margins, no panel across a
+    line, whole groups, orientation);
   - baseline the 100 on the VM, then fix one general rule at a time;
   - score the 30 once, at the end, beside the 600-roof sample.
   The detector models (3-18 Sep) trained on 72 of the old drawn roofs, so
@@ -855,24 +951,36 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
       strips may be mis-split (the map photo shows two light strips).
     - 40 commercial pilot roofs, A/B: panels 7,506 -> 7,295, all from the
       100%-only band (255 -> 57); ranks 1-80 unchanged (6,678 -> 6,677).
-- **`tools/research/render_cases.py` cannot read the per-region build**
-  (it rebuilds each roof and gets 0 facets). Use `tools/render_built.py`,
-  which draws the built layouts before and after (`--cases`, `--movers N`,
-  `--ids`, `--before <copy of data/regions>`). `cases.py check --render`
-  still calls the old path.
-  `cases.py check` (no render) also fails on the VM after v72: every case
-  roof gives `KeyError(<building id>)`, so it looks the roof up in a table
-  the per-region build no longer fills. The deploy gate's case list
-  (36 tracked, 7 changed in v72) still works and is what to read meanwhile.
+- **`cases.py check`: fixed in code, not yet run on the VM.** The layout
+  worker holds one region; `measure` initialised it once per region and never
+  again, so a case after another region's was looked up in the wrong outlines
+  (`KeyError(<building id>)`). It now re-initialises on a region change and
+  walks the cases region by region. A rebuild that crashed or timed out is
+  reported as an error instead of being written into the case's history as
+  0 faces (which flipped fixed roofs to regressed). `check --render` draws
+  with `tools/render_built.py`, which also finds nested locality regions.
+  `tests/test_cases.py` covers these with a stand-in worker. To do on the
+  VM: run `tools/cases.py check` and confirm no `KeyError`; if cases whose
+  status flipped during the broken runs are in `data/roof_cases.json`
+  history (entries with `facets` 0), remove those entries.
+  `tools/research/render_cases.py` still rebuilds each roof and is unused.
 
 - **Re-record the synthetic reference** on the VM: v66 packs panels at
   their true size (1.134 x 1.961 m), so the synthetic region's panel counts
   no longer match its reference.
-- **The laptop deploy gate reads stale withheld reasons.** NEWLY WITHHELD
-  takes `no_estimate_reason` from the laptop's own
-  `data/regions/<r>/solar_potential.geojson` (September copies), so it lists
-  hundreds of roofs the VM build does not withhold. Run
-  `tools/predeploy_check.py` on the VM until the relay pulls those reasons.
+- **Deploy gate reads reasons and face areas from the summaries: in code,
+  takes effect at the next emit.** `emit_region` writes `withheld` (reason
+  per roof without an estimate) and `face_m2` (roof-face plan area per
+  building) into each region summary. The gate reads NEWLY WITHHELD from the
+  summaries (a laptop's September `data/regions` copies are used only for a
+  summary without `withheld`), lists LOST ROOF-FACE AREA (over 8% of more
+  than 20 m2, on roofs that kept an estimate; it fails the gate), and finds
+  the nested summaries of LINZ locality regions, which a flat glob missed.
+  Both keys are optional in the contract, so v89's summaries still read; the
+  first gate with face areas on both sides is the release after the next
+  one emitted. Until then the gate prints NOT COMPARED and
+  `tools/face_area_check.py` stands in. `tests/test_predeploy_gate.py`.
+  Not run: a real emit (no tippecanoe on the machine this was written on).
 - **Audit: still to do in the pipeline.**
   - Plane-intersection and reflex cuts drift after the first cut
     (`roof_partition.py:1066, 2134`; needs `_reanchor`).
@@ -886,9 +994,6 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
   the walls, but the face's direction used for sun is unchanged. The same
   misread faces (low 6–13° faces read 21–46° across the walls) likely have
   the wrong aspect for yield and the sunny-side rule.
-- **Add the face-area check to the deploy gate.** A building should not lose
-  roof-face area between builds; today it is a separate run
-  (`tools/face_area_check.py`).
 - **Re-record the goldens.** Last recorded at v52; the installer-layout
   changes since then are not in them.
 
@@ -896,6 +1001,963 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
 
 - **3D view: no-survey roofs drawn from the tiles' faces at a set pitch;
   photo on the roofs by default (1 Dec). On main from 2 Dec.**
+- **One row of panels where two fit: the reader was reading without each
+  roof's photo shift (5 Dec 2026, open: the fix helps the reported roofs and drops faces on others; three rules since, candidate building; not shipped).** Reported
+  on four Cashmere roofs (cases #2029283 9 Karitane Drive, #2085445 58
+  Rossmore Terrace, #5139741 49 Holliss Avenue, #2132247 37 Holliss Avenue).
+  - *Cause.* The reader traces on the map's photo with the returns laid over
+    it by the roof's drawing shift. That shift holds a lean only for roofs
+    built from point faces, so a region read before it was ever built has
+    none. Readings stored with no shift: Cashmere 3,208 of 3,208, Hillcrest
+    3,501 of 3,501, Somerfield 3,769 of 3,819, Island Bay 2,966 of 2,966,
+    Wanaka town 7,311 of 7,311, Hawea 1,289 of 1,289, Albert Town 246 of
+    246; the Queenstown regions of the 1 Dec rebuild, which had a lean from
+    v89, 2 to 7%. In Cashmere the lean of the 49 sharp roofs in a sample of
+    148 is a median 0.66 m (p90 1.32 m), so the reader's lines sit that far
+    off the surveyed roof. Each face's plane then has returns far below it
+    along one edge, the detector marks a strip about a metre wide as an edge
+    drop, and the fitter keeps panels off it: one row fits where two would.
+  - *Fix, behind `SOLAR_READ_LEAN=1` (off).* `register_imagery.read_shifts`
+    measures every roof with point faces by the lean of its own lines,
+    whichever reading leads it, and `tools/line_reader_faces.py` reads with
+    it. On the four roofs, read again with their own lean and built alone
+    (panels fitted, shipped to candidate): Karitane 57 to 74 (main face 23
+    to 32), Rossmore 29 to 40 (north face 6 to 11), 49 Holliss 24 to 32
+    (sunny face 9 to 15), 37 Holliss 16 to 19 (its north face 5 to 6: still
+    one row). Renders read by the agent only; no markup in Cashmere.
+  - *Running.* Cashmere read again and built with the switch on the VM
+    (`~/lean_chain.sh`, log `~/lean_chain.log`; v99 state kept as
+    `pub_v99_cashmere`, the result as `cash_readlean`). Not published.
+  - *The VM powered off 8 minutes into the first run.* Its idle check was
+    still the `pgrep -E` version of 8 Nov (`busy=` empty at every check in
+    `/var/log/idle-stop.log`), so only a load over 1.0 kept it up, and the
+    lean pass ran on one core. `read_shifts` now measures across the cores
+    (Cashmere in about 30 s), and the fixed `tools/vm_idle_stop.sh` is the
+    VM's `startup-script` metadata and installed on the running VM: the next
+    check logged `busy=16`.
+  - *Candidate built (`cash_readlean`), not good enough to review.* Against
+    v99 over Cashmere's 3,632 buildings: panels 112,931 to 118,250, roofs
+    with more panels 1,570, with fewer 1,117 (437 lost 5 or more, 10 lost
+    all, mostly small roofs under trees), unchanged 945; roofs under 0.9
+    confidence 1,045 to 680. The four reported roofs in the region build:
+    57 to 74, 29 to 40, 24 to 32, 16 to 19. Losses do not follow the shift:
+    about a third of roofs lose panels in every band of sharpness and of
+    shift size. Six of the biggest losers re-read without the switch and
+    built alone, panels with the switch against without: #2132565 41 / 69,
+    #2104218 45 / 71, #2006321 and #1976302 also fewer, #2146764 and
+    #2147240 not explained by the switch alone. On #2132565 and #2104218,
+    both roofs of several flat-pitched slabs at different heights, the
+    reading with the switch has one face fewer (a whole slab unread) and
+    its lines sit over a metre off the photo: one shift a building, the
+    lean at the mean line height, does not fit slabs at different heights.
+    Renders read by the agent only.
+  - *VM state.* `data/regions` and `data/out` for Cashmere are back at
+    `pub_v99_cashmere`. `data/student_faces` held the switch-on readings
+    after the candidate run; they are kept in `~/student_faces_readlean`
+    and Cashmere is being read again without the switch
+    (`~/reread_off.sh`, log `~/reread_off.log`), because a later Cashmere
+    build would otherwise take the switch-on readings unasked.
+    `reader_build.sh` overwrites the readings in place and
+    `keep_regions.sh` does not keep them: a test read needs its own copy.
+  - *Why a section goes bare (5 Dec).* The reader returns the same number
+    of faces with and without the switch; the build drops one. A read face
+    whose returns are under 45% on one plane is kept bare unless the returns
+    cut it cleanly (`roof_partition._clean_cut`). #2132565: the east face
+    read with the switch is 57 m2 against 49, sits 1.5 m further north and
+    takes in returns from another level (388 returns against 190, on-plane
+    share 0.17 against 0.94). #2104218: one read face lies over two slabs
+    either way (0.13); without the switch the returns cut it in two, with
+    it the cut returns one part and the face goes bare, so that loss is the
+    cut being unstable, not the shift.
+  - *Two rules from the losers (5 Dec, both behind switches, off).*
+    (1) `SOLAR_FILL_MERGE_STEP=1` (`roof_partition._plane_step`): two fill
+    facets merge only where their planes meet within 0.3 m. The fill merged
+    two slabs of the same tilt a metre apart in height into one part that
+    fits no plane, and the read face over them stayed bare. Built alone
+    from the switch-on reading: #2104218 45 to 81 panels (71 in v99),
+    #2132565 41 to 54 (69 in v99; its east slab holds 13 against 18).
+    (2) The reader keeps a roof's lean only where it lays at least as many
+    returns inside the edge it read as the shift used before
+    (`tools/line_reader_faces.py` `lean_holds`; the doc records
+    `read_with`); otherwise the roof is read as before the switch. Returns
+    inside the edge, with the lean against without: the four reported roofs
+    +1.3 to +2.1%, #2104218 +4.9%, #2132565 +13%, #2006321 -2.5% (its lean
+    of 0.67 m at sharpness 2.0 is wrong: faces hang 0.6 m over the south
+    wall, an edge drop is kept clear, 58 panels to 28). The share of each
+    face's returns on its plane was tried as the measure first and picked
+    the wrong reading on #2006321 (0.84 with, 0.81 without).
+  - *Both rules over the region (`cash_hybrid`), with a control read again
+    and built with neither (`cash_reread_off`), 5 Dec.* Against v99, over
+    3,632 buildings:
+
+    | build | panels | roofs under 0.9 confidence | more panels | fewer | lost 5+ | gained 5+ |
+    | --- | --- | --- | --- | --- | --- | --- |
+    | v99 | 112,931 | 1,045 | | | | |
+    | control (no switch) | 113,071 | 1,062 | 395 | 403 | 138 | 147 |
+    | lean on every roof | 118,250 | 680 | 1,570 | 1,117 | 437 | 821 |
+    | both rules | 118,051 | 739 | 1,343 | 902 | 336 | 726 |
+
+    The four reported roofs keep their gain (74, 40, 32, 19); #2104218 71
+    to 81, #2006321 back at 57, #2132565 54 against 71. The lean was kept
+    on 2,395 roofs and set aside on 839. A panel count is not the measure
+    of a layout: of three losers built alone both ways, #2086261 and
+    #1976302 lose panels with faces that lie on planes better (0.81 to
+    0.97, 0.47 to 0.68), and only #2101366 is a wrong lean. Roofs losing 5
+    or more are 9 to 18% of every band of plane agreement, return density
+    and bare area: the count does not find the wrong ones.
+  - *The control differs from v99 on 798 roofs with no switch set.* The
+    reader is not the cause: 40 roofs read twice, and against the
+    afternoon's reading, are identical file for file. Open: what else
+    differs between the v99 Cashmere build and a build of the same
+    readings now (the readings v99 was built from were overwritten by the
+    candidate run and cannot be compared).
+  - *Third rule (5 Dec): the lean's faces must lie on planes no less
+    well.* #2101366 passed the returns test by 8 returns of 245 with a
+    lean 0.57 m off; its faces fell from 65% on plane to 44% and the build
+    left both north faces bare (46 panels to 23). `lean_holds` now reads
+    each roof both ways and keeps the lean only where its reading holds at
+    least as many returns inside its edge and its faces' on-plane share is
+    no more than 0.02 lower: 211 of the 2,395 fail it, leaving 2,189 with
+    the lean. The lean's own faces laid at both positions do not stand in
+    for the second reading (129 of the 339 roofs whose planes got worse),
+    so the reading time doubles for roofs with a lean.
+  - *All three rules over the region (`cash_hybrid2`, 5 Dec).* 117,799
+    panels (v99 112,931); 739 roofs under 0.9 confidence (1,045); against
+    v99 1,270 roofs with more panels and 851 with fewer, 315 losing 5 or
+    more (336 with two rules, 138 in the control) and 682 gaining 5 or
+    more. The reported roofs keep 74, 40, 32, 19; #2101366 is back at 46,
+    #2132565 at 69 (v99 71). Of the 336 losers under two rules 307 still
+    lose: the third rule moves few roofs.
+  - *Owner's blind review, 5 Dec: v99 over the candidate, and the pictures
+    were not what the map draws.* 20 homes (60 to 350 m2 of roof faces:
+    Cashmere has no zones file), seed 512: 8 that lost 5 or more panels, 8
+    that gained 5 or more, 4 with a smaller change. Outline v99 10,
+    candidate 3, same 4, unsure 3; lines 11, 3, 3, 3; obstructions 10, 3,
+    4, 3; panels 9, 4, 4, 3. Among the 8 gainers lines went to v99 4 to 1.
+    The agent's calls (candidate 7, v99 2, same 11) agreed on 6 to 8 of 17
+    an aspect. Notes: "outline misaligned", "both quite bad" on two.
+    The pictures (`tools/render_built.py`) draw the survey photo with no
+    shift. A reading made with the roof's lean is stored moved back by it,
+    0.3 to 1.2 m on 17 of the 20, so the candidate was drawn that far from
+    where it was traced; the 3 roofs the owner gave to the candidate are
+    3 of the 4 whose reading moved 0.36 m or less.
+  - *The map would have drawn them off too: fixed (5 Dec).* The drawing
+    shift skipped the slide of any reader roof that also has point faces
+    (`register_imagery._point_faces_lead`), though the build takes the
+    reader's reading first under `SOLAR_STUDENT_LEADS=1`: 2,514 of 3,234
+    Cashmere roofs. It now follows the switch
+    (`tests/test_reading_shift_frame.py`). The candidate's emitted data
+    carries the old shift and is not to be published; the layout stages
+    that sample the photo by the drawing shift (`src/demolished.py`,
+    heat map) ran with it too.
+  - *Owner's second blind review, 5 Dec: drawn as the map draws it, the
+    candidate leads on outline and lines.* The same 20 roofs on the map's
+    tiles, each version moved by its own corrected drawing shift. Outline
+    candidate 8, v99 5, same 6, unsure 1; lines 9, 5, 5, 1; obstructions
+    6, 5, 8, 1; panels 6, 7, 6, 1 (first review, drawn wrong: lines 3 to
+    11). Among the 8 roofs that lost 5 or more panels, lines went to the
+    candidate 5 to 2: fewer panels on better lines. Notes: "both
+    terrible", "both are bad", "both not good" on three. The agent's
+    calls agreed on 4 to 8 of 19 an aspect, so its eye decides nothing
+    here. 9 to 5 on 20 roofs is a lead, not a verdict to ship on.
+  - *Rebuilt with the drawing fix (`cash_hybrid3`, 5 Dec 11:17Z).* Same
+    readings (`~/student_faces_hybrid2`), commit d6804928. Panel counts
+    equal `cash_hybrid2` on every one of the 3,632 roofs (117,799 panels,
+    739 roofs under 0.9 confidence, 315 lost 5 or more against v99, 682
+    gained 5 or more): the fix moves where a roof is drawn, not what is
+    built. The second review's pictures therefore showed this build.
+  - *Third blind verdict (6 Dec, 30 of 30 answered).* Outline and roof
+    lines: candidate 12, v99 5, same 13 (identical picks on both aspects).
+    Panels: candidate 11, v99 9, same 10. Obstructions: candidate 13,
+    v99 5, same 12. By group, outline and lines: roofs that gained 5 or
+    more panels, candidate 7, v99 1, same 2; roofs that lost 5 or more,
+    candidate 4, v99 3, same 3; small movers, candidate 1, v99 1, same 8.
+    Panels on the losers: v99 5, candidate 3, same 2. The agent's calls
+    agreed on 17 of 30 for outline and lines, 15 for panels. v99 was
+    better on outline and lines at #2146391, #2146400, #1942143 (losers),
+    #2028229 (gainer) and #2131741 (small): these five are the failures
+    to reason from before a wider build. Noted bad on both sides and
+    logged as cases: #2086306, #2146400, #2086395 (outline not on the
+    building), #2147013. With the second set (9 to 5 on 20 roofs) the
+    candidate leads on lines 21 to 10 over 50 homes; the losers are
+    still an even split, so the rule that sets a lean aside is not yet
+    right on them. Answers in `data/blind_check/owner_cash_lean3_6dec*`
+    on the Mac.
+  - *Third blind set (6 Dec).* 30 homes (60 to 350 m2
+    of faces in both versions, seed 613, none held back, none from the
+    first two sets): 10 that lost 5 or more panels, 10 that gained 5 or
+    more, 10 that moved less. Drawn on the map's tiles, each version by
+    its own drawing shift. Page
+    https://claude.ai/artifact/S3nhdZRg7cTdfeErEZieUV; the agent's calls
+    (v99 7, candidate 5, same 18) and the answer key are in
+    `data/blind_check/` on the Mac (`cash_lean3_6dec`).
+  - *Fixed.* `tools/cases_sheet.py snap --layouts` read `image_shift.json`
+    only, so the case sheets of the candidate sent on 5 Dec were drawn
+    without the reading's slide. It now takes `drawing_shifts` of the kept
+    copy, run with the build's readings folder and `SOLAR_STUDENT_LEADS`
+    (`tests/test_cases_sheet.py`); the sheets are redone with `cash_hybrid3`.
+  - *Open.* Why the control differs from v99 on 798 roofs with no rule on.
+  - *37 Holliss Avenue's north face (#2132247): marginal, not the shift.*
+    Read 4.25 m deep along the slope at its deepest; two upright rows need
+    4.12 m (two panels of 1.961 m and the 0.1 m setbacks) across the whole
+    row, and the face narrows. The returns on its plane span 4.53 m: the
+    ridge is read 0.24 m north of where the returns end, and the south face
+    (4.46 m, two rows) has the 0.11 m the north lacks. Moving read ridges
+    onto the planes' meeting line is `SOLAR_RIDGE_SNAP`, off since 25 Oct
+    (it put correct ridges 1 to 2 m off on the 131 drawn roofs). Open.
+  - *The standing houses under the newer survey: first look.* In the full
+    merge (`cash_merged41`) #2092186 and #2147028 are one bare face each
+    (8 and 10 degrees), #2146671 three faces. None of the three has a
+    reader's reading or point faces: the merge withholds the older returns
+    and the reader skips a roof with too few returns, so the build falls
+    back to the 1 m surface's own partition. In v98 #2092186's 41 panels
+    stood on faces of 1 and 2 degrees from the older survey, on a building
+    the surveys show changed by over 1 m on 60% of its roof: the older
+    result may itself be a roof that was not there yet. Not yet rendered.
+    Next: read these from the newer 1 m surface (the reader with the
+    surface's cells as returns) on three houses.
+  - *Open.* The share of Cashmere roofs
+    carrying the placement warning (36% in v98) before and after; the same
+    read for Hillcrest, Somerfield and Island Bay; Wanaka and Hawea, where
+    the lean reads 0.0 to 0.2 m.
+
+- **v99 is live: 16 Cashmere buildings taken down since the survey are
+  withheld (5 Dec 2026).** v99 is v98 with those 16 marked "demolished"
+  (375 panels removed, 1,895,625 on the map); every other building is
+  unchanged and the gate listed only them. Site on `main` (65c75676).
+  Checked live: 2 Wherstead Road (#2029229) shows "Demolished or replaced
+  since the survey" and no panels. Bucket: v99, v98, v97, v95, v91, v90.
+  - *The rule* (`src/merge_surfaces.py`, `is_gone`): a building the two
+    surveys show changed, that dropped by over 1 m and stands under 1.5 m
+    above the low ground around it in the newer surface. Cashmere: 16 of 41
+    changed buildings, 15 under 0.5 m, the next lowest at 1.7 m; all stood
+    1.8 m or more in 2020-21. `src/demolished.py` withholds them without the
+    photo screen or the paid referee.
+  - *The full merge was built and not shipped.* With the newer surface
+    pasted over all 41 (kept on the VM as `cash_merged41`), the 25 standing
+    buildings were mixed in the renders: #1976591, #1976561 and #2131731
+    read better, #2092186 (41 -> 0 panels) and #2147028 (13 -> 0) are
+    standing houses that lost everything, #2146671 fell 52 -> 11. Cashmere
+    is on `--gone-only` (older survey for every standing building) until
+    those are understood. **Open:** why a standing house built from the
+    1 m surface ends with no panels.
+  - **Open:** three sites the photo shows cleared or under construction
+    still stand over 1.5 m in the newer surface and keep panels (#2085997
+    92 panels at 2.9 m, #2132266 at 2.5 m, #2101663 at 2.9 m): on a slope
+    the low-ground measure reads high. Island Bay (merged 2 Dec) has not
+    been run through the gone rule. The card's text says "today's aerial
+    photo" for a building the survey, not the photo, showed gone. Cashmere's
+    41 changed readings were removed for the merged build; the next full
+    `reader_build.sh` reads them again.
+- **v98 is live: Cashmere, Christchurch added (4 Dec 2026).** Region
+  `christchurch-city/christchurch/cashmere`, built for 9 Karitane Drive
+  (#2029283) with `SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1` at
+  0a6b6f00: 3,251 of 3,298 outlines of 30 m2 or more read, 3,505 of 3,632
+  buildings with an estimate, 113,306 panels, 8,079 addresses. 39 regions,
+  48,348 buildings, 1,896,000 panels; the 38 regions of v97 are unchanged
+  and the gate listed nothing. Site switched on `main` (d1f81e47), Cashmere
+  in `towns` and on price region 30. Checked live: the search finds 9
+  Karitane Drive, it opens with 57 panels and the placement warning, and 3D
+  draws. Bucket: v98, v97, v96, v95, v91, v90. Open from this release:
+  - *Newer survey not merged.* `merge_surfaces.py --dry` finds 41 of 3,069
+    buildings (1.3%) changed between the 2020-2021 and 2024-2025 surfaces;
+    they are drawn from the older one. Merge, re-read and rebuild, then
+    publish as a new version.
+  - *Placement warning on 1,174 of 3,291 roofs (36%)*, against 9% across
+    v97. Cashmere is hill suburb with steep roofs; whether the faces or the
+    measure is at fault there is not yet looked at.
+  - *Terrain tiles at a seam.* A new region beside a published one shares
+    tiles with it at every zoom, so tiles built for the new region alone
+    would replace the neighbour's half. Cashmere's and Somerfield's were
+    built together (1,396 tiles each, surface and ground) and laid over
+    v98 before the site switched. The runbook now says so.
+- **Roof Improvement Game, second version (4 Dec 2026).** `rate_roofs.html`
+  renamed and reworked on the owner's notes: rounds of ten (then confetti
+  and a new ten; the start page no longer shows the set's size); four
+  answers, "Near perfect" (streamers, straight on), "Good(ish)", "Small
+  faults" and "Wrong" (each opens "Any comments?" with a Next button); a
+  robot's line pops in on each answer (`PHRASES` in `tools/rate_game.py`:
+  two of the owner's for Wrong, one for Near perfect, the rest written in
+  that voice for him to replace); a level title by roofs rated; "See
+  examples of ratings" shows two roofs a rating from his 30-home review,
+  drawn as he rated them (`data/review/rate_roofs1/examples.json`: the
+  picks and captions are the agent's reading of his ratings and notes, for
+  him to confirm); the picture zooms by pinch, trackpad, double tap and
+  buttons and swaps in a 1280 px picture (`<key>_p2/_d2.jpg`), pins holding
+  their place. "Copy my answers" is gone: answers go to the bucket as given
+  and an unsent one goes again on the next visit. Checked live in desktop
+  Chrome (zoom, sharp picture, phrase, answer stored and read back); the
+  phone layout was checked at 375 px in the preview, the touch gestures
+  only through synthetic events, not on a real phone. First real answers
+  are in: 11 from one reader.
+  Third pass, same day: from 880 px wide the roof sits on the left, sized
+  to the window's height, with answers, comments and Next on the right (no
+  scrolling at 1280 x 720 or 1382 x 729); a phone gets a smaller picture
+  and the four answers in one row, Next on screen at 375 x 812. A click on
+  the picture opens a comment box at that spot (points carry `text`, the
+  kind chips are gone); the three lower answers ask for a click; the
+  general box stays as "Any other comments?". The owner confirmed the eight
+  example roofs and captions.
+- **Cashmere, Christchurch: building (4 Dec 2026).** Asked for to serve 9
+  Karitane Drive. `christchurch-city/christchurch/cashmere`, 3,632
+  buildings. Pinned to Somerfield's sources (Christchurch 2020-2021 survey
+  and point cloud, 2025 0.075 m photos); the planner's first choice was the
+  Canterbury 2020-2025 survey, whose surface holds none of the buildings, so
+  `tools/plan_sources.py` now counts the buildings a surface holds (90% or
+  it moves on). Fetch clean, audit `ok` at 100% on every source, 16 of 16
+  smoke roofs read. Reader-led build started on the build VM at 04:21 UTC
+  with `SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1` as Somerfield has;
+  no survey merge, as Somerfield's is not published. Left to do: 3D terrain
+  tiles, `check_region`, combine, gate, publish as v98, `site-config.js`
+  (`towns`: Cashmere at 172.6347, -43.5737; `priceRegionByArea`: 30, Orion),
+  `methodology.json`, live check of the address.
+- **The map links to the rate-a-roof page** ("Help check roofs" beside "How
+  this map is made", `main` b5a3b0a2). The page was a 404 for about an hour
+  after the link went in: the site is published from `tools/site_assets.py`
+  and neither `rate_roofs.html` nor `mark_roofs.html` was listed (the markup
+  tool had been a 404 too). Both are listed now, with a test, and return
+  200 after the publish workflow (`main` 3b8be392).
+- **Steep roofs read from their section (4 Dec 2026, `SOLAR_PRISM_ROOF`,
+  off; awaiting the owner's blind review).** Reported on 25 Stanley Street
+  (#5371147): panels across the ridges of a steep sawtooth roof.
+  - *Measured.* Of 346 roofs with half their faces at 45 degrees or more,
+    151 (44%) are 40% or more off the survey (`tools/roof_fit.py`), against
+    10% of the other 38,442. The pitch on these roofs is read right (57
+    degrees); the lines are not. Stanley Street's five gabled bays have
+    slopes 2 m wide in plan: the live reading has 8 faces where there are
+    10 and they explain 53% of its returns. On a 57 degree face a line 0.5 m
+    out is 0.77 m off the roof in height.
+  - *The reading.* `src/prism_roof.py`: the returns seen along the ridges
+    fall on one broken line; its pieces are the faces and its corners the
+    ridges and valleys. Stanley Street: 10 faces, 97% of returns explained.
+    0.02 s a roof. It replaces the leading reading (whichever it is: the
+    live Stanley Street reading is a paid one) only when the roof is a
+    prism (85% of returns within 0.25 m of the line), steep (half its area
+    at 27 degrees or more) and the section explains 10 points more of the
+    returns. `tools/prism_pass.py` applies it to regions already read.
+  - *Against the markup.* Without the steep rule it took 3 of the 181 drawn
+    roofs and 2 came out wrong, both flat town-centre roofs drawn as 2
+    faces and built as 4 (#5372590, #5370320: line F 1.00 to 0.00). That is
+    why it is limited to steep roofs. With the rule it takes one drawn roof
+    (#5371581, line F 0.86 to 0.87). The markup holds almost no steep
+    roofs, so it cannot say whether the reading is right on them.
+  - *Reach.* 324 of 44,716 live roofs (0.7%), 315 of them homes: Wanaka 67,
+    Arrowtown 62, Speargrass 23, Somerfield 22, Fernhill 19, Island Bay 19.
+    44% of all roofs are prisms; most are shallow and keep their reading.
+  - *Built.* Three houses through the build's own code
+    (`data/review/steep_4dec/three_houses.jpg`): Stanley Street 55 to 73
+    panels, none across a ridge; #4724317 (Wanaka) a missed ridge found, 24
+    to 30; #4747685 (Gorge Road) kept its reading. A seeded random 24 of
+    the 324, live beside section: `data/review/steep_4dec/sample_24.jpg`.
+    The agent's calls before review: section better on 8, live on 3, the
+    same on 13 (`data/review/steep_4dec/pairs.json`).
+  - *Owner's blind review, 24 homes (4 Dec 2026): not good enough to
+    ship.* Roof lines: section better on 9, live on 5, the same on 7, 3 he
+    could not judge (trees; no building). Panels 9, 6, 6. Outline 8, 5, 8.
+    (`data/blind_check/owner_steep_4dec.json`; the agent's own calls agreed
+    on 13 of 21 for lines.) Five roofs worse is a regression rate of one in
+    four, and on 9 of the 21 he called both drawings bad or terrible: steep
+    roofs are poor under either reading. The share of returns explained
+    does not separate his picks: the five where live won have the section
+    at 0.90 to 0.98 (#3491169, #3490621, #2098633, #4725170, #4747921).
+    Three of those five are plain two-face gables where both readings have
+    two faces, so the difference is where the lines and outline sit, not
+    how many there are. His notes point at two things to test next:
+    (1) "middle roof line is not aligned with the ridge in photo
+    underneath": the section's ridge is where the LiDAR has it, and on a
+    steep roof the photo shows the ridge leaning away from the eaves by the
+    photo's lean times the ridge's height, so a true line can look wrong on
+    the photo the map draws on. Measure the lean per line height before
+    judging these as wrong. (2) "a wrong building outline is having too
+    much influence": the section cuts its faces from the surveyed outline
+    as it lies, with no slide onto the returns. The switch stays off and
+    nothing is built with it.
+  - *Not covered.* Steep roofs that are not one prism: L-shaped and
+    multi-wing roofs (#5371144, next door to Stanley Street: best direction
+    explains 53%; #4741366 Kelvin Heights 79%). Next: read each wing's own
+    section. A roof with a small hip or front gable can pass as a prism and
+    lose it (#3491169 Island Bay in the sample).
+- **Rate a roof: a public review page (4 Dec 2026).** Live at
+  https://rewiring-nz.github.io/nz-solar-potential/rate_roofs.html
+  (`rate_roofs.html` on `main`, built by `tools/rate_game.py`). A reader
+  picks homes, businesses or both, sees one roof at a time as v97 draws it
+  (the plain photo one tap away), answers with one tap (looks right, small
+  faults, wrong) and can click the picture to pin a comment of a named kind.
+  Confetti every ten roofs. The set is 200 homes and 100 other buildings,
+  seeded and random over every built region, no held-back roof, named by
+  town only (`data/review/rate_roofs1/manifest.json`); pictures are in
+  `gs://solar-potential-map-tiles/rate/roofs1/`. Each answer is sent to
+  `gs://solar-potential-map-answers` (made on the owner's word, 4 Dec):
+  anyone may add an object, nobody outside the project can read, list,
+  replace or delete one (tested: write 200, overwrite 401, read 403, list
+  401, delete 401), and an answer sent from the live page arrived.
+  `tools/rate_game.py fetch --out <dir>` then `tally` reads them; "Copy my
+  answers" still works. Open: nothing limits how much a stranger can write
+  to the bucket; nothing on the map links to the page yet.
+- **v97 is live: the placement warning, set from the owner's review (4 Dec
+  2026).** v97 is v96 plus `data/roof_fit.json` (same 44,716 buildings and
+  1,782,694 panels; the gate listed nothing); site switched on `main`
+  (08143095). The note shows from 40% of the roof off the survey
+  (`ROOF_FIT_WARN` in `rooftop-solar.html`), on 4,079 roofs (9%); the file
+  still carries every roof over 20% (7,327). Checked live: 25 Stanley Street
+  and 11 Monarch Avenue show it, 86 Severn Street (rated right throughout)
+  does not. Bucket: v97, v96, v95, v91, v90.
+- **Owner's review of 30 homes against the roof-fit measure (3-4 Dec
+  2026).** Ratings in `data/blind_check/owner_roof_fit_3dec.json`. Outline:
+  20 right, 3 minor, 7 wrong. Lines: 17 right, 5 minor, 7 wrong, 1 unsure.
+  Obstructions: 12 right, 9 minor, 6 wrong, 3 unsure. Panels: 15 right, 8
+  minor, 7 wrong. Against the measure: all 7 roofs with panels rated wrong
+  were 42% off or more; of the 8 roofs at 40% or more, 7 had panels wrong
+  and 1 minor (#3371787, shape rated right at 52% off). At the 20% flag, 15
+  were flagged: 7 wrong in shape, 3 minor, 5 right. One roof wrong in
+  outline and lines scored 6% off (#3371961): the measure cannot see a roof
+  whose wrong faces still lie on the surface. What he asked for in the
+  notes, beyond lines and outline: (1) fill the face, then centre the array
+  on it, never stop it in a visually odd place; (2) mirrored faces get the
+  same panel orientation; (3) one array, not two with a gap, where nothing
+  is in the way; (4) obstructions are drawn too large; a ridge was marked
+  as one; (5) roof lines should be straight, not squiggly, with no short
+  stray lines; (6) panels were laid over a missed ridge and a missed
+  valley, and over a tree; (7) outlines run into empty space beside the
+  roof. The seven roofs rated wrong throughout (#3845257, #3845907,
+  #3864186, #2101519, #1995839, #3371961, #3527312) are the next cases.
+- **Placement warning on the map (4 Dec 2026).** `tools/roof_fit.py` now
+  scores every region and the flagged roofs are served as
+  `data/roof_fit.json` (`{building id: [percent of the roof off the survey,
+  percent on faces that fail the fit]}`; the emit step writes each region's,
+  the combine joins them, `check_region.py` fails a region without one). The
+  building panel says "Panel placement here may not be accurate" on a
+  flagged roof that has a layout, and says which fault it is: faces that do
+  not match the survey, or roof with no face drawn. 7,327 of 44,716 roofs
+  carry it (16%): 5,851 for failing faces, 1,476 for undrawn roof. By
+  region it runs from 2-5% (Glenorchy, Cromwell, Bannockburn) through 13-28%
+  (most of the district, Island Bay 15%, Somerfield 23%) to Hillcrest 34%
+  and Kingston 84%. Kingston is one cause: its faces cover a median 69% of
+  each outline, and 235 of its 270 flagged roofs have no failing face. The
+  measure is still the agent's and is not yet checked against the owner's
+  blind review (`roof_fit_3dec`); the threshold (20% of the roof) is the 3D
+  view's. 25 Stanley Street (#5371147), reported the same day, scores 100%
+  off, 89% on failing faces. Two faults fixed on the way: a region owns
+  roofs its own `dsm_mosaic.tif` does not reach (Arrowtown hills came out
+  100% flagged), so each roof is read from whichever region's raster holds
+  it; and the outline takes the photo lean before it is compared with the
+  faces. Open: 361 roofs are not scored because no region's raster on the VM
+  holds them (Arrowtown hills 52, Arrowtown east 176, Albert Town 123,
+  Kingston 10): find what surface their layouts were built from.
+- **Reported: steep sawtooth roofs (4 Dec 2026).** 25 Stanley Street
+  (#5371147, case logged): faces wrong on a steep sawtooth roof and panels
+  laid across its ridges. Steep faces are read badly in general. Two ideas
+  to try, three houses first: read the tooth without LiDAR (photo lines
+  only), or take the LiDAR at the bottom and the top of each tooth and
+  calculate one slope between them.
+- **v96 is live: finer near-field shade in the three new suburbs (4 Dec
+  2026).** Published on the owner's word after the before/after sheets; the
+  `nz5` rebuilds, site switched on `main` (42cc9fd6). Panels 1,787,261 →
+  1,782,694, Queenstown Lakes unchanged. The gate listed 7 big drops, 5
+  newly withheld and 5 roofs with less face area, all in the three suburbs.
+  Checked live: the page reads `v96/`, 31 Trent Street (#5129652) opens with
+  its first 28 panels on the two main faces, and its 3D view draws.
+  `SOLAR_NEAR_SHADE_FINE` is still off by default and Queenstown Lakes has
+  not been rebuilt with it. Open from this release: about 11 roofs that lost
+  panels with nothing tall beside them; why 5 roofs lost face area when the
+  readings were restored unchanged (#5155076: 198 → 109 m2). Kept on the VM
+  as `pub_v96_3suburbs`. Versions in the bucket: v96, v95, v94, v91, v90.
+- **Review page for one drawing reworked (4 Dec 2026).** The roof-fit blind
+  page showed "A fits better" under a single drawing and asked for one score
+  out of 10. Each aspect is now rated right / small fault / wrong, and a
+  click drops a numbered point with a kind and comment
+  (`tools/review_page.py`, `tools/score_review.py`). One answer (r01) was
+  given in the old form and is kept.
+
+- **Finer shade, corrected, rebuilt on all three new suburbs; not published,
+  waiting for review (3 Dec 2026).** Clones, tag `nz5`, commit a2b431ab,
+  `SOLAR_READ_FACE_GRID=1 SOLAR_NEAR_SHADE_FINE=1`, distant terrain present.
+  All three pass `tools/check_region.py`. Against the published v95:
+
+  | | Island Bay | Hillcrest | Somerfield |
+  | --- | --- | --- | --- |
+  | Panels | 96,251 → 95,517 | 138,803 → 138,218 | 121,954 → 118,706 |
+  | Roofs with 6+ panels that lost all | 0 | 0 | 3 |
+  | Roofs down over 30% | 13 | 5 | 121 |
+  | Tall surroundings, dropped roofs vs unchanged (median) | 25% vs 3% | 25% vs 5% | 19% vs 4% |
+
+  "Tall surroundings" is the share of 1 m surface cells in the 6 m ring
+  outside the outline standing more than 2 m above the roof's median height.
+  The roofs that lost panels sit beside trees and taller buildings; 8% of
+  them (about 10 in Somerfield, 1 in Island Bay) have none, and whether
+  those are the roof's own higher parts or a fault is not yet separated.
+  31 Trent Street (#5129652) fills west (shade 0.984), east (0.997), then
+  the lean-to (0.906); published it filled the lean-to second at 0.961.
+  Sheets: `data/review/fine_shade_3dec/`. The rebuilds are in
+  `gs://solar-potential-map-data/split_nz5/` (Island Bay also kept on the VM
+  as `fine_shade_nz5`); the VM's regions are back at `pub_v95_3suburbs`.
+  Still unreviewed, so the switch stays off by default. Three launches of
+  five were taken back by Google. Two tool faults found and fixed: `collect`
+  took a region's build log from the wrong clone (a stale open-horizon
+  warning failed Island Bay's check), and `keep_regions.sh save` kept only
+  the first of several regions given as separate words.
+- **Long-term sunlight cells for the new cities (3 Dec 2026).** 76 ERA5
+  cells packed (22 before). Five are still owed (the archive answered 429):
+  rerun `tools/fetch_era5_cells.py --region <r>`. Station maps for dark days
+  exist for the Wakatipu only; each city needs a NIWA daily radiation file.
+
+- **The finer shade buried panels where the plane was not the surface;
+  corrected, rebuild relaunched (3 Dec 2026).** First rebuild of Island Bay
+  and Somerfield with `SOLAR_NEAR_SHADE_FINE=1` and distant terrain (tag
+  `nz4`): 31 Trent Street filled west face, east face, then the lean-to.
+  But Somerfield went from 121,954 to 116,030 panels, 45 roofs with six or
+  more lost every panel and 165 lost over 30%; Island Bay 96,251 to 95,073,
+  8 and 23. On six Somerfield roofs that lost all, the 1 m surface at the
+  panels sat 1.7 to 10 m above the stored face plane (a nominal plane on a
+  face with too few returns, or canopy over the roof), so an observer on
+  the plane had every cell around it above it: near-field factor 0.71-0.98
+  by the default scan, 0.00-0.32 by the finer one. The finer scan now
+  applies only where the surface at the point is within 1 m of the plane
+  (`src/building_shading.py` `_plane_is_the_surface`); those six keep
+  0.50-0.98 and 31 Trent Street keeps its finer shade. The `nz4` builds are
+  discarded, the published state is back on the VM
+  (`~/kept_regions/pub_v95_3suburbs`), and all three suburbs are rebuilding
+  as `nz5`. **Open:** a face whose plane lies metres from the surface is a
+  fault of its own (which faces carry a nominal plane, and why they take
+  panels); and a roof under canopy keeps the default scan, which reads the
+  canopy as the observer's height.
+  - *Why the address step fails on clones:* "LINZ_API_KEY not set and not
+    readable from Secret Manager" (the clone's own build log, now
+    uploaded). Clones are created with storage and compute scopes only.
+    `tools/split_reader.sh collect` now adds addresses on the build VM and
+    brings each region's build log from its clone.
+  - Clones lost to preemption this run: 3 of 6 launches (zone -b twice,
+    zone -c once). With the readings restored from the bucket each loss
+    cost a build, not the three-hour read.
+
+- **Open faults worked through; every roof scored against the survey
+  (3 Dec 2026).**
+  - *Roof fit.* `tools/roof_fit.py` applies the 3D view's test (70% of the
+    1 m surface samples under a face within 0.3 m of its plane, photo lean
+    taken off) to every roof of a region and flags one with over a fifth of
+    its area failing or uncovered. Flagged: Island Bay 469 of 3,042 (15%),
+    Hillcrest 1,209 of 3,551 (34%), Somerfield 881 of 3,877 (23%), pilot
+    304 of 981 (31%), town_west_fernhill 334 of 1,183 (28%), frankton_flats
+    150 of 751 (20%), wanaka_town 1,038 of 7,560 (14%), arrowtown_east 218
+    of 342 (64%: a region the reader could not read). The measure is
+    unverified: 30 homes (five flagged and five not, at random, from each
+    new suburb) are on a blind one-drawing page for the owner, the flags
+    recorded first in `data/blind_check/roof_fit_3dec_calls.json`.
+    **Next, if the verdicts agree:** a second reading for flagged roofs,
+    and flagged roofs first when marking each new city.
+  - *Page (main):* a home away from a metered town takes its regional
+    council's yearly use (`bill_tool.js` `btCouncilAt`, nearest of the
+    council's main towns; an approximation at council borders); the money
+    cache's signature includes the curve set and the band under the map's
+    centre is loaded as the map moves; the sunlight-file cache is bounded;
+    a missing sunlight file says so; `index.html` no longer says Queenstown.
+  - *Not reproduced:* the black 3D map after a jump between cities. Seen
+    twice while driving the page by script on 3 Dec; jumps between cities
+    and within Queenstown rendered in a clean test.
+  - *Stages that go on after an error* (`register_imagery`, `demolished`)
+    now leave `data/regions/<r>/stage_warnings.json`, and
+    `tools/check_region.py` fails the region on it.
+  - *Weather cells:* `tools/pack_era5_daily.py` merges into the index and
+    keeps the station maps; cells around the three new regions are being
+    fetched with `tools/fetch_era5_cells.py`. A new cell has no station
+    map, so it is raw ERA5 until `tools/station_qmap.py` is run with a
+    pyranometer near it.
+  - *One horizon for a region, measured:* direct sun lost to the centre's
+    horizon beyond the roof's own, 250 roofs each: Island Bay 0.20 points
+    (max 0.40), Hillcrest and Somerfield 0, town_west_fernhill 1.20 (max
+    2.97, 18% of roofs over 2). Not changed.
+  - *Rebuild of the three suburbs* with distant terrain and
+    `SOLAR_NEAR_SHADE_FINE=1` (tag `nz4`): the clones restored the readings
+    from the bucket and skipped the read, as designed; two of three were
+    preempted within an hour and relaunched in other zones.
+  - *Somerfield's survey merge* (71 buildings): 39 gained panels, 27 lost,
+    9 of 4,227 others moved; 58 of the 71 could be read from the older
+    returns, so most are not new buildings. Kept as
+    `~/kept_regions/somerfield_merged_v1`, not published.
+
+- **Audit for faults that pass in silence on a new region (3 Dec 2026).**
+  Four read-only audits (inputs, sun and shade model, build-to-publish,
+  page) after the first three cities outside Queenstown. An audit's claim
+  is a reading of the code; the ones marked *measured* were checked.
+  `tools/check_region.py` is the acceptance check a region now passes
+  before it is combined or published; on the build VM it failed Island Bay
+  and Somerfield (no distant terrain) and passed Hillcrest.
+
+  **Fixed in this change set**
+  - A region whose stage failed was still emitted, and the next combine
+    published it (`src/run_district_build.sh`).
+  - The deploy gate says almost nothing about a region that is not yet
+    live: `tools/check_region.py` (pins, point cloud, photos, surface,
+    distant terrain, roofs read, photo lean, estimates, emitted files and
+    addresses, build log, price region, published 3D tiles).
+  - Clone job: went on with the image's code when the checkout failed;
+    packed every file under `data/` (its own combined map, a failed earlier
+    region's files); restored faces were left out of the tar; the read was
+    lost with a preempted clone (`tools/split_reader.sh`).
+  - Pins lived only on the build VM's disk: now `pins/<flat id>.json`,
+    tracked (`src/surveys.py`), written by `tools/plan_sources.py --write`.
+  - The wide DEM's coverage check (bounds, not heights); a refetch for new
+    regions alone would have removed the old regions' terrain.
+  - A sharded address index left the build before's flat file to be
+    published (`src/combine_regions.py`).
+  - 3D terrain tiles for new regions (v95); the panel editor dropping
+    panels; the reader's summary not adding up; `collect` unpacking twice.
+
+  **Measured, not yet fixed: before more regions**
+  - *Near-field shade under-counted beside a higher roof.* 0.961 kept
+    against 0.910 on 31 Trent Street's lean-to. `SOLAR_NEAR_SHADE_FINE=1`;
+    the three suburbs are rebuilding with it for the owner's review.
+  - *No distant terrain in Island Bay and Somerfield (v92 to v95).* At
+    Island Bay's centre the terrain stands up to 11.6 degrees (mean 5.3) and
+    removes about 3% of the direct sun that those versions counted. Fetched
+    on the VM; in the same rebuild.
+  - *About one roof in five is drawn from faces that disagree with the
+    survey.* The 3D view's own fit test (70% of samples within 0.3 m) sends
+    more than a fifth of a roof to the raw surface on 19% of Island Bay
+    buildings, 25% in Hillcrest, 9% in Somerfield and 31% in a Fernhill and
+    Frankton sample: the jagged 3D roofs are the bad roof lines made
+    visible. **Next:** compute the same fit at build time for every roof,
+    send a blind set of flagged and unflagged roofs, give flagged roofs a
+    second reading, and train the reader on roofs from each new city.
+  - *One horizon for a whole region.* Each roof's direct sun is capped by
+    the horizon at the region's centre (`src/solar_model.py`
+    `_pilot_horizon_profile`, baked into the yield table). Measured loss
+    against the roof's own horizon: Island Bay 0.2 points (max 0.4),
+    Hillcrest and Somerfield none, Fernhill 1.2 (max 3.0; 18% of roofs lose
+    over 2). Small; a table with no terrain cut plus the per-building
+    horizon would remove it, and changes every region.
+  - *No weather cell for Wellington or Christchurch* (`climate/era5/`):
+    the sun there is the nearest station's, unscaled; the page has no
+    long-term record and its year view falls back to an average year.
+    `tools/fetch_era5_cells.py` is not tracked, and
+    `tools/pack_era5_daily.py` rewrites the index from one folder alone.
+  - *The page's 3D goes black after a jump between cities* (seen 3 Dec).
+  - *Household use for Auckland and Christchurch* takes the national
+    profile (`bill_tool.js` `btEmiRegion` knows Queenstown and Wellington
+    only): Canterbury about 12% low.
+  - *Money totals when zoomed out* use whichever seasonal curve was loaded
+    last (`rooftop-solar.html` `econShape`; the cache key has no curve in
+    it), and `SUN_DOCS` is unbounded: every region's sun file is fetched
+    for a national total.
+  - *Scripts load with no version* (`site-config.js` included): a browser
+    holding an old `site-config.js` asks for a version folder that has
+    been pruned. Pages caches for ten minutes, which limits it.
+  - *The address step failed on every clone.* Likeliest cause, unverified:
+    no key reachable (clones lack the scope for Secret Manager). The next
+    clones upload their build logs.
+  - *`register_imagery` and `demolished` catch every error, exit 0 and are
+    marked done*; the paid demolition referee never runs on a clone, so
+    buildings gone since the survey stay on the map in new cities.
+  - *Building types outside Queenstown come from roof size alone*
+    (`tools/fetch_zoning.py` knows one council; `tools/fetch_osm_uses.py`
+    is untracked and does not import).
+
+  **Read in the code, not measured: later**
+  - Saved rasters are reused by file name whatever survey or pin they came
+    from (`src/fetch_regions.py`); the shared `data/pointcloud` folder is
+    read whole (`check_region` fails a region whose tiles have a twin of
+    another year); the S3 tile index is cached for ever.
+  - Point-cloud fetch failures only warn; photos for a whole region are
+    dropped when one footprint is off the survey's edge; preflight's
+    surface coverage is by bounds.
+  - Address and outline WFS stop at 10,000 features without saying.
+  - Grid north is treated as true north (about 3 degrees at Queenstown,
+    1 at Auckland); one loss figure calibrated at Queenstown; the heat
+    map's colour scale tops out at 1,650 kWh/m2, below a good Auckland
+    roof; sunny-side thresholds tuned at latitude 45 south.
+  - Seasonal curves are averaged by whole degree of latitude across the
+    map: a new region in a band moves the curve of the regions already in
+    it, and the gate does not see it.
+  - Resume markers and build keys do not record the reader-recipe
+    switches: a plain incremental build on the VM would re-lay the
+    clone-built regions under the default recipe.
+  - A stray file (`.DS_Store`) in `data/out/<council>/` hides the council's
+    localities from the combine (`src/region_ids.py`).
+  - Page title "Queenstown Rooftop Solar Potential" (`index.html`); a
+    missing sun file shows "still loading" for ever; no GW unit.
+
+- **31 Trent Street, Island Bay (#5129652), and what it showed about the
+  new cities (3 Dec 2026).** Reported: no 3D, panels on the lower south
+  roof before the main roof's east face, panels disappearing in the editor.
+  - *3D:* a publish copies the terrain tiles of the version before
+    (`tools/publish_served.py`), and none were ever built for the new
+    regions. Built on the VM for the three (`tools/build_terrain_tiles.py`,
+    with and without `--ground`, 1,162 tiles each) and added to **v95**
+    (same buildings and panels as v94); checked live. The Mac's
+    `data/terrain` is stale (5,020 tiles against 13,439 published), so
+    `--fresh-terrain` from this Mac would have removed tiles. **Open:** build
+    terrain tiles in the new-region path, and no overview tiles below z15
+    exist for Wellington and Christchurch (the wide DEM has none there).
+  - *Editor:* entering edit mode kept only the panels on show and dropped
+    the rest the build placed; they are now parked within the slider's
+    reach (`panel_editor.js`, on main). `panel_editor.js` is loaded with no
+    version in its URL, so a browser can hold the old one. **Open.**
+  - *Fill order, and the shade behind it:* the lean-to is read as a 3 degree
+    face at 6.8 m, under the main roof's gable (9.0 m) to its north. The
+    build kept 0.961 of its sun; read from the face's own plane in 0.5 m
+    steps it keeps 0.910, and the two panels beside the wall 0.711 and
+    0.791 against 0.894 and 0.897. Three causes in
+    `src/building_shading.py`: a 2 m first sample, the observer on the 1 m
+    surface cell, and everything within 1 m of the face up to 2.5 m above
+    the observer masked as the face's own roof. `SOLAR_NEAR_SHADE_FINE=1`
+    (off) fixes all three; at 0.910 the east face out-yields the lean-to.
+    `SOLAR_ARRAY_SUN_BAND` (off) fills the larger of equally sunny arrays
+    first. **Open:** rebuild one region both ways, count and render the
+    roofs that move, then the owner's review; it changes every building's
+    shade.
+  - *No distant-terrain horizon in Island Bay and Somerfield (v92 to v95).*
+    The wide DEM is a VRT over tiles near each region; its bounds, one
+    rectangle round Queenstown and Auckland, contain Wellington and
+    Christchurch, so the coverage check passed with no tile there and the
+    build went on with an open horizon. The check now needs a height at
+    each region (`src/fetch_dem_wide.py` `mosaic_has_terrain`), and a
+    refetch covers every region on disk. **Open:** refetch on the VM and
+    rebuild both regions; Hillcrest not yet checked.
+
+- **v94 live: Island Bay with the two-survey merge (3 Dec 2026).** The 39
+  buildings that changed between the 2019-2020 and 2025 surveys take the
+  2025 surface (`src/merge_surfaces.py`); the owner approved the before and
+  after sheet (`data/review/v92/island_merge2.jpg`). Gate against v93: 16
+  roofs listed (1 zeroed and withheld, #5122295, 7 panels to none; 15 of 18
+  with less roof-face area), every one among the 39; published by hand past
+  the gate on that review. Every other building is unchanged. Checked live:
+  17 Valley Street (#5119620), no layout in v93, opens with one. The build
+  VM's Island Bay inputs carry the merge, so a rebuild gives the same.
+  - *The first gate run compared nothing:* the pull from the VM dropped
+    partway ("could not pull building_detail") and the script stopped; run
+    again, it passed through. **Open:** `tools/deploy_from_vm.sh` pushes
+    `origin main` from whatever branch is checked out, so from a branch the
+    site switch is still made by hand in a checkout of main.
+  - **Open:** Somerfield has 71 buildings under the same rule, not merged.
+
+- **v93 live: Somerfield joins (3 Dec 2026).** 38 regions, 44,716
+  buildings. Gate against v92: the 40,318 existing buildings identical
+  (1,664,573 panels both, nothing flagged). Somerfield: 4,398 buildings,
+  4,295 with a layout, 3,831 read (45 too few returns, 1 error), 8,942
+  addresses; on its third clone (read 3 h 15 min, build 1 h 50 min).
+  Fifteen random homes in `data/review/v92/somerfield.jpg`. Checked live:
+  the search finds a Somerfield address and its building opens with Orion's
+  prices (Central Canterbury, 30).
+  - *The address step failed on this clone too* (three of three); run again
+    on the VM. The clone predates the log upload, so the cause is still
+    unknown. **Open:** read the next clone's uploaded build log.
+  - *One roof (1989849) was not read:* a display tile of the photo could not
+    be opened (`display_tiles/20_1027081_665543.webp`). **Open:** find how a
+    corrupt tile is written and have the reader skip to the mosaic.
+  - *Thin vertical lines in three render tiles* of Somerfield: a seam in the
+    photo mosaic stitched from S3 footprints
+    (`src/fetch_regions.py` `fetch_s3_footprints`). **Open:** not traced.
+  - *Survey merge, second rule, built on Island Bay:* 39 buildings, 30
+    gained panels and 6 lost (287 to 1,019), 4 of 3,484 other buildings
+    moved. Sheet of all 39 in `data/review/v92/island_merge2.jpg`, sent to
+    the owner; kept on the VM as `~/kept_regions/island_merged_v2`, not
+    published. Roofs fitted from the 1 m surface carry fewer lines than
+    read ones. `src/merge_surfaces.py --undo` puts a region's inputs back.
+  - `tools/split_reader.sh collect` unpacks each region once: a second
+    collect would have overwritten Island Bay and Hillcrest as repaired on
+    the VM.
+
+- **v92 live: Island Bay and Hillcrest on the Queenstown map (2 Dec 2026).**
+  37 regions, 40,318 buildings. Gate against v91: Queenstown identical
+  (1,430,253 panels both, nothing flagged), after the basin regions were
+  rebuilt without `SOLAR_READ_FACE_GRID`. Island Bay: 3,607 buildings, 3,506
+  with a layout, 2,993 read by the reader (49 too few returns). Hillcrest:
+  3,873, 3,687, 3,503 (48). Both were built with `SOLAR_READ_FACE_GRID=1`,
+  on the owner's request for every upgrade; that switch is still unreviewed
+  on Queenstown (basin test: 10 big drops, 41 of 74 reported roofs changed,
+  sheets in `data/review/basin_grid/`). Fifteen random homes of each suburb
+  are rendered in `data/review/v92/`; nothing in either city is measured
+  against markup, because none exists there. Per clone: read 2 h 35 min
+  (Island Bay) and 3 h (Hillcrest), build 1.5 h, against Queenstown's two
+  regions an hour. Checked live: both suburbs draw, the search finds the
+  area and its addresses, a building opens with its network's prices.
+  Site settings: `towns` and `priceRegionByArea` keyed by locality id
+  (Hillcrest as Waitemata, inferred).
+  - *Address search was empty* for both: the address step failed on the
+    clones (non-fatal, and the clone's build log is not uploaded, so the
+    cause is unknown). Re-run on the VM (`run_stage.py add_addresses`, then
+    `emit_region`): 36,673 to 50,758 addresses. **Open:** upload each
+    clone's build logs with its tar, and have `reader_build.sh` report a
+    failed non-fatal step.
+  - *Somerfield* lost two clones to preemption (20 minutes in, then about
+    five hours in, mid-build) and is on its third. **Open:** a clone should
+    upload the reader's faces when the read ends, so a preempted build
+    costs the build and not the read.
+  - *`?b=<id>` alone does not fly to a building outside Queenstown*; with
+    `lat`/`lng` it opens. **Open.**
+  - *The merge of two surveys, first rule, made Island Bay worse on roofs
+    that had not changed.* Rebuilt with the 131 buildings of the 30% rule:
+    68 lost panels, 49 gained. New buildings gained a layout (0 to 37-68
+    panels on several); roofs with a tree grown over them or a rough newer
+    surface swapped a good fit from the returns for the 1 m surface. The
+    rule is now 60% of pixels, a newer surface within 0.8 m of one plane,
+    and 40 m2 (`src/merge_surfaces.py`, measurement in its header): 39
+    buildings in Island Bay, 71 in Somerfield. Island Bay is rebuilding
+    with it; the first merged build is kept on the VM as
+    `~/kept_regions/island_merged_v1`, the published one as `island_v92`.
+    Not published: the 39 are to be rendered before and after first.
+  - *`tools/keep_regions.sh save` refused on an idle VM*: its busy check
+    matched the ssh command that called it. Anchored to the build scripts,
+    as is `split_reader.sh collect`.
+
+- **Three cities on clones, and what the first run taught (2 Dec 2026).**
+  Island Bay (Wellington, 3,607 buildings), Hillcrest (Auckland, 3,873) and
+  Somerfield (Christchurch, 4,398) were fetched from LINZ's open S3 stores
+  and launched on three spot clones, reader-led recipe plus
+  `SOLAR_READ_FACE_GRID=1`; results and the published version are recorded
+  in the entry above this one when the run ends. The runbook is
+  `docs/data-maintainers/howto-new-city.md`. Faults found and what changed:
+  - *The LINZ key cannot create exports*, so the raster fetch stopped at the
+    first surface. Sources are now pinned per region
+    (`data/regions/<r>/survey_pins.json`, `src/surveys.py`), with `dsm_s3`
+    and `imagery_s3` read from the open stores with no key.
+  - *The newest survey is not always the one to build from.* Wellington 2025
+    and Christchurch 2024-2025 have no public point cloud, and the reader
+    reads nothing without returns: both build from the survey before
+    (2019-2020, 2020-2021). For Island Bay the automatic photo choice was
+    the 0.2 m rural survey over the 0.075 m urban one. Both are pinned by
+    hand. `tools/plan_sources.py <region> --write` now chooses them
+    from the sources' own metadata (point-cloud store and the year in its
+    file names, S3 collections, urban photos, a newer surface) and gives the
+    same pins as the hand-written ones for all three regions. **Open:** run
+    it inside the fetch for a region with no pins; and rank photo
+    surveys by resolution before recency in `src/surveys.py`
+    `_select_imagery` (not changed here: it would move Queenstown's choice).
+  - *Buildings that changed between two surveys.* `src/merge_surfaces.py`
+    gives a changed building the newer 1 m surface and withholds the older
+    returns over it. Dry run: 131 of 3,306 in Island Bay (4.0%), 324 of
+    4,213 in Somerfield (7.7%). **Open:** apply it, rebuild both regions,
+    and check the thresholds on renders of changed buildings.
+  - *Locality ids hold slashes.* `tools/reader_build.sh` wrote its build log
+    and done-marker, and the clone's upload its tar, to paths holding the
+    id; the folders did not exist, so the build would not have run and the
+    upload would have failed, after which a clone deletes itself. Caught
+    while the clones were reading (folders made by hand on the three);
+    the scripts now use the flat id (`tests/test_split_scripts.py`).
+  - *Spot capacity.* Zone -a had no c2d-standard-16; one clone was taken
+    back 20 minutes in. `tools/vm_start.sh --clone` now moves to the next
+    machine type and zone on a stockout only, `split_reader.sh` records each
+    launch in the bucket and `status` lists launched regions with no upload,
+    and clone names carry the time so a relaunch under one tag does not
+    collide. `SPLIT_COMMIT` builds a pushed commit other than HEAD.
+  - *A test build overwrote live regions.* The basin test of
+    `SOLAR_READ_FACE_GRID` kept only layouts, so restoring the 11 regions
+    for a release meant rebuilding them. `tools/keep_regions.sh` saves and
+    restores a region's built state.
+  - *`tools/sync_vm.sh` with no `--ref` checks out main*, which moved the VM
+    off the branch between two builds; documented in AGENTS.md.
+  - **Open, for scale:** one region is one machine, so a locality larger
+    than a clone builds in 12 hours cannot be split yet (grid selections
+    exist for the web panel but are not combined into the served set);
+    every clone also runs a full 35-region combine it throws away; and the
+    clone image is the whole 600 GB build disk, where a region needs only
+    its own inputs and the model.
+
+- **Queenstown basin rebuilding with `SOLAR_READ_FACE_GRID=1` (2 Dec, VM
+  `~/basin_build.out`).** 11 regions (`pilot town_west_fernhill
+  town_gorge_north town_south_lake frankton_arm frankton_arm_lake
+  frankton_flats frankton_quail_rise frankton_east_lake kelvin_heights
+  kelvin_south`), the reader-led recipe of v91 plus the switch and the weld
+  fix (ac98d032), built from the faces read on 1 Dec (no re-read), at
+  bd47a451. v91's layouts of those regions are in `~/v91_layouts/` on the
+  VM. Next: the deploy gate against v91, before/after sheets of every case
+  roof, then the owner's blind page. Not published.
+
+- **Fewer panels under the reader: the loss is inside the panel fitter, and
+  a third of it is the shared panel grid (2 Dec). `SOLAR_READ_FACE_GRID`
+  added, off.** The 48 homes of the entry below, built both ways and
+  compared face by face (faces matched at 60% overlap both ways): 132 faces
+  match and hold 1,780 panels before against 1,457 with the reader leading;
+  74 old and 72 new faces match nothing and hold 630 against 390. So over
+  half the loss is on faces that are the same face.
+  - Counting panels after each step of the layout on four homes: the fitter
+    itself returns fewer; the array rules after it take the same few either
+    way. Inside the fitter the cause differs by roof: an 18 m2 edge keep-out
+    that is drawn nowhere (#4727097, a 70 m2 face: 12 panels, 27 without
+    it), the building's shared grid (#4747444, 56 m2 face: 12, 25 without),
+    neighbouring faces and obstructions (#4719643, 75 m2 face: 15, about 20
+    without either).
+  - Levers on the 48, reader leading (1,847): shared grid off
+    (`SOLAR_FRAME=0`) 2,039; edge keep-outs off (`SOLAR_EDGE_DROPS=0`)
+    1,917; both 2,094. Built without the reader (2,410) both off gives
+    2,450: the shared grid costs the reader's faces 192 panels and the
+    faces from the returns almost none.
+  - `SOLAR_READ_FACE_GRID=1` gives a face read from the photo a grid along
+    its own edges and leaves other faces on the shared grid: 2,045 panels;
+    37 homes more, 5 fewer (by 1 to 3), 6 the same. Without the reader it
+    moves 2,410 to 2,437. Drawing of three homes three ways:
+    `data/review/v91/read_face_grid.jpg`. Not judged by the owner, no
+    markup on these homes: unverified, off.
+  - Still open: the edge keep-out that is not drawn, about 300 panels on
+    faces the two builds cut differently, and on #4746076 the reader's
+    ridge runs at a slant across the two long faces (a line fault, not a
+    panel one).
+  - A first run of the face comparison showed the two builds 5 to 28 m
+    apart: the script converted each build to metres at its own latitude.
+    One latitude for both removed it.
+
+- **v91 is live (2 Dec): the reader-led district rebuild, published past a
+  failed gate at the owner's request for a live comparison with v90.**
+  `tools/deploy_from_vm.sh --push-reviewed`; the script commits on the
+  current branch and pushes local `main`, so from a work branch the
+  `site-config.js` commit was cherry-picked onto `origin/main` by hand
+  (31af7132). Live site checked: data version 91, layout tiles drawn, the
+  only 404 is `addresses/index.json`, missing in v90 too (the page falls
+  back to `addresses.json`). v88 pruned; v89 and v90 kept for rollback.
+  **Fixed since:** the 5 `failed` houses all raised TopologyException in
+  `face_weld.weld_polygons`; `weld_faces` now retries on a 1 mm grid and
+  otherwise keeps the faces as read (ac98d032, in the next build).
+  **Big drops by cause** (424 roofs, layouts before and after): 260 keep
+  their faces and hold fewer panels, 96 have faces left empty, 68 lost face
+  area. Renders: `data/review/v91/cause_{fewer,bare,lost}.jpg`. On two
+  Millbrook houses the one switch that moves the count is
+  `SOLAR_STUDENT_LEADS` (4736155: 43 panels and 0 obstructions without it,
+  22 and 3 with it, faces within 3 m2 and 2 degrees of each other): read
+  faces skip the seam stages (`SOLAR_KEEP_READINGS`), and
+  `build_layout_geojson.py` records that a seam off the plane crossing makes
+  obstruction detection mark the neighbour's slope. A wrong slide of the
+  reading is ruled out in arrowtown_millbrook (stored position best on 951
+  of 1,045 roofs with a slide of 0.3 m or more) and open in pilot and
+  frankton_flats (half the slide matches the point faces best).
+  **48 fewer-panel houses built four ways** (millbrook, pilot,
+  frankton_flats, speargrass_hayes; `_build_one_inner` per switch set):
+  old order 2,410 panels and 158 obstructions; reader leading 1,847 and
+  182; reader leading with `SOLAR_KEEP_READINGS=0` 2,005 and 187; reader
+  leading with `SOLAR_OBS_PLANE_CHECK=0` 1,799 and 197. The seam stages
+  recover 158 of the 563 panels. Areas, old against reader: faces 9,268
+  against 9,181 m2, faces holding panels 8,511 against 8,140 m2,
+  obstructions 215 against 464 m2, panels 5,052 against 3,905 m2. So the
+  roof is not smaller; obstruction area more than doubles, and that plus
+  the seams does not account for the whole loss. Next: render the
+  obstructions of both builds on these 48, and compare panel grid direction
+  per face.
+
+- **Reader-led district rebuild finished; the deploy gate failed (2 Dec).** 35 of 35 regions built, 0 failed stages (30 Nov 11:34
+  to 1 Dec 14:59 UTC, one 16-core VM). Gate against live v90: 32,838
+  buildings, none vanished; 32 zeroed, 454 big drops, 40 of 74 case roofs
+  changed, 0 workings faults. From the summaries: 408 of 415 drops are in
+  regions the reader read, 412 of them on roofs with more than 28 panels
+  live, and 2,938 roofs gained over 30%. Renders
+  (`data/review/v91/zeroed.jpg`, `drops.jpg`, 12 roofs each, from
+  `tools/render_built.py --before ~/v89_layouts`): houses with no face at
+  all where the old build had a full roof (5373715, 4742421, 5371987,
+  4739546, 4726450: reason `failed`), and large commercial roofs with a
+  whole section left without panels or without a face (4734728, 4729243,
+  4743551, 4737355). Two zeroed roofs are right (926940268 is trees).
+  Case sheets: `data/review/v91/sheets/` (snapshots `pre_reader`,
+  `v91_reader` on the VM).
+  **The reader read nothing where there are no point returns:** 0 roofs in
+  cromwell_east, cromwell_west, bannockburn, glenorchy, glenorchy_north,
+  kinloch, kingston and arrowtown_hills, 159 of 390 in arrowtown_east
+  (`MIN_RETURNS_PER_M2` in `tools/line_reader_faces.py`). Those regions were
+  rebuilt by the older method. A national run needs a reader path that does
+  not need returns.
+  Open: why a read house ends `failed`; whether the reader should lead on
+  roofs over the home size, which the blind review (homes only) did not
+  cover.
+
+- **3D view: no-survey roofs drawn from the tiles' faces at a set pitch;
+  photo on the roofs by default (1 Dec). On the branch, not on main.**
   Where a building is `pitch_guessed` (Cromwell, Bannockburn) the 3D view
   fitted each face to the stand-in hip surface and drew that surface where a
   face disagreed, so a roof looked surveyed (36 Antrim St, #1549074).
@@ -915,6 +1977,611 @@ roofs still on the map lost face area, and about 10 big drops were rendered.
     (`test_mapped_job_handoff...`: no GDAL tools on the Mac;
     `test_pipeline_web_data.py` line 860, "move it aside" blocker).
 
+  - **Live is v90**, published from main (be2ccd5b); the reader-led district
+    rebuild will be v91. The "v89" side of the 1 Dec blind page was the build
+    VM's layouts before the rebuild, not checked against v90.
+
+- **Blind picks on Frankton Flats homes: the reader on every aspect; a
+  split run over clones is written, not yet run (1 Dec).** 21 homes, v89
+  against the reader build (`J_all.pt`), sides hidden
+  (`data/blind_check/owner_ff_reader_1dec.json`):
+
+  | aspect | reader | v89 | unsure / same | agent's call agreed |
+  | --- | --- | --- | --- | --- |
+  | outline | 15 | 4 | 2 | 14 of 20 |
+  | lines | 11 | 8 | 2 | 12 of 20 |
+  | obstructions | 10 | 6 | 5 | 12 of 18 |
+  | panels | 12 | 5 | 4 | 13 of 19 |
+
+  - **Outline is the clear gain; lines are close.** v89 kept the lines on
+    4731387, 4730443, 5371700, 4730642, 4730995, 4730530, 4730596 and
+    4730515. The two rendered again are plain two-face gables the reader
+    bent: 4731387 has both eave corners cut off and a notch in one side
+    (a tree overhangs the eave), 4730995 has the ridge a metre off the
+    middle, leaving one face too narrow for its panels. Open: a plain
+    rectangle with one straight ridge should not come out with more corners
+    than its surveyed outline; measure how many read roofs gain corners.
+  - **The agent's call matched on 60% of line picks**, no better than on the
+    street of 24 Nov: the agent's eye is not a stand-in for the blind page.
+  - 5372219: the reader's panels would win but for one part of the roof
+    where the panels are laid at the wrong angle.
+  - **Split run.** `tools/reader_build.sh "<regions>"` is the district
+    script as a tracked tool (read, build, marker per region);
+    `tools/split_reader.sh launch <tag> "<regions>" "<regions>" ...` starts
+    one spot clone per list through `tools/vm_start.sh --clone`, each
+    uploads a tar per finished region to
+    `gs://solar-potential-map-data/split_<tag>/<clone>/` and deletes itself;
+    `collect <tag>` unpacks them on the build VM. Checked only by a dry run
+    (no machine started). Before a first real run: `tools/fleet.sh image`
+    once the district run has ended (the image was deleted on 19 Nov), then
+    one clone on one small region, compared file by file with the build
+    VM's copy of that region. Unproven: that a clone's job finds the LINZ
+    key (the 16 Nov clones did not; `tools/clone_startup.sh` now runs the
+    job as j inside the checkout, where `.env` is), and that c2d spot has
+    capacity in zone -a (`CLONE_MACHINE=n2-standard-16` ran on 16 Nov).
+  - District run at 20:58 UTC 30 Nov: 14 of 35 regions built, none failed.
+
+- **Frankton Flats built with the reader leading: clean; blind page out;
+  district script ready (1 Dec).** `~/ff_reader.sh` on the VM: 750 of 841
+  outlines read with `J_all.pt` (2 too few returns, no errors), the region
+  built with no failed stage in 28 minutes. Rendered against v89's layouts
+  (`tools/render_built.py --before ~/v89_layouts`) on 21 homes: the three
+  fold-0 homes (4726034, 4730603, 5372219) and 18 drawn at random (seed 41)
+  from the 132 zoned homes that were read, built and not held back. The
+  readings sit on the roofs; the 0.4 m offset seen on 5372219 in the
+  scratch render was the render, not the build. Blind page, one pick per
+  aspect: https://claude.ai/artifact/D7wg2jDcPuoLnJv9Qm3hFb, key in
+  `data/blind_check/ff_reader_1dec/answer_key.json` (the agent's calls:
+  reader on 16, v89 on 5). No verdict yet. Main is merged into the branch
+  (conflicts: this file and `src/line_graph.py`, where `fit_edges` and
+  main's `fit_sides` were both kept). Fast tests on the Mac: one failure,
+  `test_mapped_job_handoff_reaches_real_worker_under_its_reservation`,
+  which needs the native GDAL tools this Mac lacks. `~/district_reader.sh`
+  reads then builds each of the 35 non-Auckland regions in turn with
+  `L_all.pt`, a marker per finished region in `~/dr_done` so a run cut by
+  the 40-hour limit resumes; about 25 hours of reading and 16 of building.
+  Started 13:26 UTC 30 Nov with `L_all.pt` (1,504 training roofs, best
+  validation F1 0.947), log `~/district_reader.out`, a build log per region
+  in `~/dr_build_<region>.out`, v89's layouts for all 35 regions in
+  `~/v89_layouts`. The VM booted 11:34 UTC 30 Nov, so it stops itself at
+  03:34 UTC 2 Dec; restart with `tools/vm_start.sh` and run the script
+  again. Full tests on the VM after the merge: failures only in tests from
+  main (`markdown_it` not installed; two raster tests whose GDAL calls
+  fail there) and the goldens, recorded at v52 (0 of 28 match). Not
+  checked: whether the same tests fail on main alone.
+- **Run L on all five folds: lines on larger roofs up, nothing down; L is
+  the reader for the next build (1 Dec).** All 167 unseen drawn roofs, each
+  read by the fold that never saw it, round switches, paired against J:
+
+  | class (roofs) | face IoU | line F |
+  | --- | --- | --- |
+  | all (167) | 0.741 to 0.746, +0.005 [-0.005, +0.015] | 0.799 to 0.819, +0.020 [-0.000, +0.044] |
+  | home (71) | 0.796 to 0.801 | 0.923 to 0.918, -0.005 [-0.026, +0.012] |
+  | centre home (42) | 0.744 to 0.753 | 0.764 to 0.789 |
+  | larger (54) | 0.667 to 0.668, +0.002 [-0.016, +0.019] | 0.664 to 0.711, +0.048 [+0.006, +0.099] |
+
+  Edge overlap on larger roofs 0.876 to 0.893. Faces on larger roofs do not
+  move: US$96 of large-building readings bought line recall, not faces, and
+  more of the same will not change that. `L_all.pt` (every drawn roof three
+  times, the vision readings and the 288, J's schedule) is training on the
+  Mac for the build. Trial under way on the VM (`~/ff_reader.sh`): Frankton
+  Flats read with `J_all.pt`, round switches and
+  `SOLAR_LINE_READER_SURVEY_EDGE=1`, then built with v89's switches plus the
+  24 Nov reader-build ones (`SOLAR_READ_MAIN_PLANE=1 SOLAR_KEEP_READ_FACES=1
+  SOLAR_STUDENT_LEADS=1 SOLAR_KEEP_UNREAD_FACE=1`); v89's layouts for the
+  region are kept in `~/v89_layouts`, its readings in `~/student_faces_v89`.
+  The branch is behind main by the front-end changes since v89; merge
+  before any publish.
+- **The reader through the build's own path, on the VM (30 Nov).**
+  `SOLAR_LINE_READER=graph tools/line_reader_faces.py <region>` with reader
+  J and the round switches writes readings in the form the build takes
+  (`data/student_faces`). Frankton Flats, 16 cores: 841 buildings in 33.5
+  minutes, 765 read, no errors: 2.4 s a building, 33 CPU-seconds. The 35
+  non-Auckland regions on the VM hold 37,010 outlines: about 25 VM-hours
+  for the district (about NZ$25). At that rate 3 million buildings is about
+  27,000 CPU-hours (1,700 hours of this VM); the 16 forward passes a roof
+  (8 turns, read twice) are the cost, so fewer turns or a GPU is the lever
+  for a national build, not measured. Three unseen fold-0 homes (4726034,
+  4730603, 5372219) read this way against the scored readings
+  (`data/preview/roof100/build_path_3homes.jpg`): same faces, a less square
+  edge, because the tool hands the reader the edge fitted to the returns
+  where the scores came from the surveyed outline.
+  `SOLAR_LINE_READER_SURVEY_EDGE=1` (off) hands it the surveyed outline;
+  not yet run. Not checked: the readings placed by a build (the stored
+  slide) on these three homes.
+- **Run L: 288 large-building readings added to training, fold 0 scored;
+  line recall up on the coarsest pictures, faces level, not a gain yet
+  (30 Nov).** The 300 further readings cost US$56.55; 199 rated 0.5 or over
+  became samples, 288 in all (US$96.46 spent on 476 buildings). The first
+  run (89 samples, three times an epoch) was killed after 2 of 16 epochs
+  with no error, most likely for memory: the sample builder ran beside it
+  on the 19 GB Mac. Its score is void. Run L as scored: J's recipe on set 9
+  plus the 288 once each (`data/line_set/typed_set9L`), 16 epochs, about
+  400 s each, best validation F1 0.829. Read on the 35 unseen fold-0 drawn
+  roofs with the round switches, paired against J (mean, 95% interval):
+
+  | class (roofs) | face IoU | line F | lines found | lines real |
+  | --- | --- | --- | --- | --- |
+  | home (13) | 0.818 to 0.828, +0.010 [-0.014, +0.034] | 0.938 to 0.946 | 0.954 to 0.954 | 0.913 to 0.932 |
+  | centre home (7) | 0.823 to 0.839, +0.016 [+0.001, +0.042] | 0.961 to 0.969 | 0.954 to 0.991 | 0.999 to 0.997 |
+  | larger (15) | 0.756 to 0.742, -0.014 [-0.051, +0.022] | 0.742 to 0.777, +0.035 [-0.025, +0.118] | 0.726 to 0.757 | 0.728 to 0.700, 9 of 15 worse |
+
+  Homes hold. On larger buildings the reader finds more of the drawn lines
+  and adds more that are not drawn; face IoU is level. The 7 larger roofs
+  pictured coarser than 0.15 m/px, which the samples were bought for: line
+  F 0.696 to 0.798, face IoU 0.742 to 0.750 (5372239 at 0.46 m/px: line F
+  0.42 to 0.92; 5372566: 0.58 to 0.81 with face IoU 0.80 to 0.90). The 8
+  finer ones lose a little (face IoU 0.768 to 0.736). Fifteen roofs of one
+  fold do not settle it: every interval on larger spans zero. Sheet:
+  `data/preview/roof100/retrain_L_larger.jpg` (drawn, J, L). Owner verdict
+  on the sheet: L about the same as J, slightly better on some; it agrees
+  with the measure. Open: the
+  paid readings draw more lines than the hand drawings on large roofs
+  (parapets, plant, step lines), which would explain "lines real" falling;
+  not measured. Next, all free: the other four folds (about 2 hours each,
+  alone on the Mac) to put 54 larger roofs behind the comparison, and the
+  count of extra lines by kind against the drawings.
+- **Large-building readings: first batch in, retrain running, 300 more
+  bought (30 Nov).** The 160 batch readings: 155 came back (US$29.67,
+  US$0.19 a roof), 89 rated 0.5 or over became training samples
+  (`data/line_set/large_set/vision`: median 0.141 m/px, 36 coarser than
+  0.15, 9 beyond 0.25; 31 Frankton Quail Rise, 22 Frankton Flats, 17 pilot,
+  14 Town Gorge North, 5 Town West Fernhill). Owner verdict on the check
+  sheet: the paid reader is great on most large buildings. Run L, fold 0:
+  reader J's recipe (ViT-B, batch 4, 16 epochs, hand roofs three times)
+  on set 9 plus the 89, each seen three times an epoch
+  (`data/line_set/typed_set9L`, 1,381 training roofs against 1,115), about
+  430 s an epoch. Not scored yet. On the owner's word to do more, 300
+  further large buildings are with the batch service (about US$57 at the
+  measured rate): 76 Shotover Lake Hayes, 51 Frankton Quail Rise, 51
+  Frankton Arm, 46 Arrowtown Millbrook, 45 Speargrass Hayes, 17 Frankton
+  Flats, 11 Town West Fernhill, 3 Town Gorge North
+  (`data/vision_work/large2_*`). Spent so far: US$39.91.
+- **Paid readings of large buildings as training labels (30 Nov).** The
+  owner approved about 300 readings (about US$53). Check first, on 21
+  hand-drawn larger pilot roofs the paid reader was never shown the markup
+  of (`data/vision_work/large_check`, sheet
+  `data/preview/roof100/paid_reader_large_check.jpg`): face IoU 0.646 and
+  line F 0.767 against reader J's 0.536 and 0.517 on the same roofs; the 10
+  it rated 0.5 or over score 0.762 and 0.851. Good enough to teach from.
+  Cost US$0.49 a roof at full price (4.7k tokens in, 11.2k out), three
+  times a home, so the money buys 181 and not 300: 21 read at full price
+  (US$10.24) and 160 sent as half-price batches, buildings wider than 35 m
+  with no drawing, no reading and not held back: 50 pilot, 35 Frankton
+  Flats, 35 Frankton Quail Rise, 20 Town Gorge North, 20 Town West Fernhill
+  (`tools/experiments/large_crops.py` cuts the crops from the map's photo
+  tiles, since only the pilot's mosaic is on the Mac).
+  `tools/experiments/large_tiles.py` turns readings rated 0.5 or over into
+  training samples under `data/line_set/large_set/vision`, never into
+  `data/vision_faces`, which the build reads. Next: retrain fold 0 with
+  them added and compare on the unseen larger roofs. The reader key in
+  Secret Manager `Claude-API` of project solar-potential-map-512020 is
+  rejected (401); the working key is in the secret of the same name in
+  downloads-417521.
+- **Fixed-scale pictures for large roofs: small gain; the gap is training
+  roofs (30 Nov).** `tools/experiments/fixed_scale_maps.py` cuts a large
+  roof's ground square again from the source photo and LiDAR at 0.08 m/px
+  (up to 3 times the 384 px picture; rebuilt at its own scale it matches
+  the stored picture exactly), runs the reader on the whole of it and
+  shrinks the maps back. Reader J, each roof read by the fold that never
+  saw it, the 25 pilot-region roofs coarser than 0.10 m/px (the source
+  tiles of the other regions are not on the Mac), round switches on: face
+  IoU 0.551 to 0.541 (-0.009 [-0.048, +0.034], 10 better, 9 worse), line F
+  0.531 to 0.587 (+0.055 [-0.023, +0.155], 13 better, 7 worse), edge 0.854
+  to 0.836. The 16 beyond 0.15 m/px: line F +0.057 [+0.004, +0.110], 11
+  better, 2 worse; face IoU +0.003. A small gain on lines at about 20 s a
+  roof on a laptop; stays an experiment. The scale is not the main cause.
+  The training roofs are: of the 716 paid readings and 1,000 reader-labelled
+  roofs the reader trains on, 72 are pictured coarser than 0.10 m/px, 2
+  coarser than 0.15 and none beyond 0.25; of the 168 hand-drawn roofs 57,
+  25 and 7 are. The reader has seen almost no large building except the
+  hand-drawn ones of its own training folds. Next: labels for large
+  buildings (paid readings at about US$0.175 a roof, or more hand markup),
+  then a retrain; the paid reading costs money and is the owner's call.
+- **Larger buildings are read coarser, and windows do not fix it (30 Nov).**
+  Owner verdict on the larger-building and town-centre sheets: most are
+  okay but not great. Main faces of 20 m2 or more, by area: homes 73%
+  right, 18% split; town-centre homes 59%, 23%; larger 41%, 51% split, and
+  30% of the reader's line length on larger roofs lies on no drawn line.
+  Every roof is framed whole in 384 px, so homes are read at a median
+  0.075 m/px, larger buildings at 0.143 and a quarter beyond 0.3. Larger
+  roofs at 0.10 to 0.15 m/px (22): face IoU 0.75, line F 0.76; beyond 0.15
+  (25): 0.60 and 0.56. Building size and kind change with the scale, so
+  this is a lead and not a cause shown. Tried on four larger roofs
+  (`tools/experiments/windowed_maps.py`: the picture enlarged to 0.08 m/px,
+  read in overlapping 384 px windows, maps blended and shrunk back). All
+  maps from the windows: the roof map marks neighbours and lawn, since a
+  window does not centre one building, and faces collapse (face IoU 0.19
+  against 0.49). Line maps from the windows with the whole-picture roof and
+  outline maps: lines are crisper by eye but weaker, fewer faces close,
+  face IoU up on two roofs (0.19 to 0.43, 0.28 to 0.47) and down on two
+  (0.68 to 0.51, 0.82 to 0.44), line F down on all four. Not usable as a
+  reading-time change. Two limits of the test: the enlarged picture holds
+  no more detail than the 384 px one (the source photo is 0.1 m/px), and
+  the reader never trained on part of a building. The real test is tiles
+  cut at a fixed scale from the source photo with the reader trained on
+  them, which needs the tile build (not on the Mac).
+- **Owner verdict on the nine homes marked wrong (30 Nov).** Nine of the
+  41 homes with a main face (20 m2 or more) under 0.8 IoU, spread from most
+  to least wrong area, shown as drawing against reading. Verdict: the
+  reading is very good on almost all of them; one is bad, on a blurry
+  photo. The nine score 0.33 to 0.85 face IoU and their smallest main-face
+  IoU is 0.31 to 0.61, so no cut on either number separates the accepted
+  from the rejected: the per-face 0.8 rule and the ledger's faces-right
+  count understate the reader on homes and cannot be used to rank home
+  work. If eight in nine of the 41 are acceptable, about 66 of 71 homes
+  are (not a random sample, so a rough figure). Next: the same sheets for
+  larger buildings (46 of 54 with a main face marked wrong) and town-centre
+  homes (22 of 42), `data/preview/roof100/larger_main_faces_wrong.jpg` and
+  `centre_main_faces_wrong.jpg`, sent for a verdict; a measure that agrees
+  with the verdicts is needed before any further face work is scored.
+- **Where the reader's faces are wrong, by size and class (30 Nov).** J on
+  the 167 unseen roofs, round switches on, each drawn face against the read
+  face that fits it best (right: IoU 0.8 or more):
+
+  | Drawn face | Faces | Share of roof area | Right | Merged into a neighbour | Split or missing |
+  | --- | --- | --- | --- | --- | --- |
+  | under 5 m2 | 245 | 0.7% | 2% | 56% | 40% |
+  | 5 to 20 m2 | 547 | 6.9% | 24% | 33% | 36% |
+  | 20 to 50 m2 | 388 | 14.1% | 57% | 18% | 21% |
+  | 50 m2 or more | 352 | 78.1% | 52% | 9% | 35% |
+
+  Faces of 20 m2 or more, by class: homes 72% right (285 faces), town-centre
+  homes 58% (111), larger buildings 39% (344). Small faces are 7.6% of the
+  area and nearly all wrong; the larger buildings hold most of the lost
+  area. 41 of 71 homes have a main face marked wrong. Nine of those, spread
+  from worst to least (`data/preview/roof100/home_main_faces_wrong.jpg`):
+  on six the reading is close to the drawing by eye and fails on a small
+  offset, a dormer cut from the face or one extra short line; the real
+  misses are a side in deep shadow read as one face (#4731569), a wing
+  under a tree (#4747778) and a slope the drawing divides where the photo
+  shows no line (#4747778, #4746110). The 0.8 rule per face may be stricter
+  than the owner's eye on homes: his verdict on such a sheet is the check.
+
+- **LiDAR planes laid on the photo as a 3D shape (30 Nov, measured, nothing in the build).**
+  Asked whether a different representation gives a large gain: faces as
+  planes with lines where planes meet is what `src/point_roof.py` already
+  does, and it scores under the reader. One thing it lacks: its faces are
+  in the LiDAR's true position and the markup is drawn on a photo in which
+  a ridge is displaced by its height. `tools/experiments/planes_on_photo.py`
+  gives each roof one slide and one lean (metres per metre of height), moves
+  every corner by its own height, and fits the four numbers to the reader's
+  line maps (or to the drawn lines, the upper bound). 67 unseen roofs of
+  folds 0 and 1 with returns on the Mac, simple measures at 0.5 m:
+
+  | 67 unseen roofs | Face IoU | Line F |
+  | --- | --- | --- |
+  | Reader J, the round's switches on | 0.756 | 0.868 |
+  | Point planes as built | 0.630 | 0.671 |
+  | Point planes, slide and lean fitted to the reader's maps | 0.697 | 0.772 |
+  | Point planes, slide and lean fitted to the drawn lines | 0.731 | 0.823 |
+  | Better of reader and fitted planes, per roof | 0.798 | 0.884 |
+  | Better of reader and best-placed planes, per roof | 0.817 | 0.906 |
+
+  - Placement is over half of the plane method's gap to the reader (faces
+    0.630 to 0.697 of 0.756; best placement median 0.35 m slide, 0.11 m/m
+    lean). The fit lands within 0.25 m of the best slide on 61% of roofs.
+  - Even placed perfectly the planes only equal the reader on faces
+    (-0.025 [-0.074, +0.026]) and trail on lines (-0.045 [-0.085, -0.002]).
+    Fitted to the reader's maps they are behind on both (faces -0.059
+    [-0.108, -0.013]). Not a replacement.
+  - The two err on different roofs (best-placed planes better on 24,
+    worse on 33), so a per-roof choice is worth +0.04 to +0.06 face IoU if something can
+    make it. On 25 Nov no cheap signal did; with the planes placed, how
+    well each reading's lines sit on the photo is a candidate not yet
+    tried.
+  - Neither gets the number of faces right on more than a third of roofs
+    (planes 22 of 67, reader 21). The three homes first looked at
+    (#4741639, #4733916, #4741798; `data/preview/roof100/three_planes.jpg`)
+    favoured the planes, 0.83 against 0.72: the 67 do not bear that out.
+
+- **The maps-to-faces step on perfect input: where the outline is lost (28 Nov).**
+  Run on the public benchmark alone, no VM (`tools/roof_ledger.py ceiling
+  <label>` feeds each roof's drawn targets in as the reading; round 0 and
+  round 1 reproduce there exactly, 13 and 15 of 100). The benchmark's
+  targets give a ceiling of 51 of 100 (outline 74, lines 70, faces 59)
+  with straight lines on. The outline, stage by stage on the 100: the roof
+  map's own contour is the drawn edge on 91 (of the other 9, one roof,
+  4739261, has an empty roof target and 8 differ from the reference:
+  4719759, 5372219, 5371107, 5371176, 5372585, 4735249, 4735316, 5372566);
+  after `straighten` 84; after the faces step 73.
+  - *The faces step moves the edge it was given* on 11 roofs;
+    `SOLAR_ST_KEEP_EDGE=1` (already used in round 2) leaves 1 (4747530).
+  - *`straighten` squares up edges that are not square.* It turns every
+    edge within 15 degrees of the main direction onto it whatever its
+    length, which moved 7 correct outlines by 1.1 to 4.8 m (5370347: a
+    roof with sides at 68 and 62 degrees). New switch
+    `SOLAR_LINE_OUTLINE_SNAP_MOVE=<px>` (off by default): an edge is turned
+    only if that moves its ends by this much or less. 3, 4, 6 and 8 px give
+    the same result: 87 of the 91 after `straighten`.
+  - Both switches at the ceiling: right 51 -> 58, outline 74 -> 87 (lines
+    70 -> 69, faces 59, invented lines on 2 -> 7 roofs).
+  - **On real readings the snap rule changes nothing** (all 168 unseen
+    roofs, J folds, plane check on, reader's own edge, off against 4 px):
+    outline right 45 -> 45 (one gained, one lost), face IoU +0.001
+    [-0.000, +0.001], line F +0.002; on the 100, right 15 -> 15. The
+    reader's soft edge, not the straightening, is what loses the outline
+    there, which is what round 2's slid surveyed outline addresses. So the
+    rule is correct on a correct edge and stays a switch until it is tried
+    with the slid outline (`ROOF100_EDGE=regions_fit`), which needs the
+    surveyed outlines.
+  - *Also seen:* `straighten` reads the main direction off one-degree bins
+    at their centres, so a square edge is itself turned by up to half a
+    degree (1.4 px on a 300 px edge). Not changed.
+  - **Merged faces at the ceiling: two mechanisms, neither moves unseen
+    roofs (29 Nov; corrected 30 Nov).** `ROOF100_CLOSED=1
+    tools/roof_ledger.py ceiling` feeds in the edges of the reference faces
+    (closed lines). With it and the two outline switches: 63 of 100, 88
+    drawn faces merged into a neighbour. (1) *A line map that stops short
+    of the roof edge*: the faces either side are one basin of the smoothed
+    map through the gap, and no later step divides a basin (5372064: a
+    gable's two 34 m2 sides came out as one face). `SOLAR_LINE_RIM=6`
+    carries the map across the band: 63 -> 67, merged 88 -> 74 (4 px 65,
+    8 px 63). (2) *A face under 150 px2 joins its neighbour whatever line
+    is round it*: every dormer face. `SOLAR_LINE_SEED_ENCLOSED=0.5` keeps a
+    small region whose every boundary carries a line: merged 74 -> 57,
+    roofs right 67 -> 67. Both off by default.
+    **On the J reader's maps of all 168 unseen roofs, plane check on:**
+    carry to the edge, right on the 100 15 -> 14, face IoU -0.001
+    [-0.003, +0.000], merged +22; enclosed rule 15 -> 15; both 15 -> 14;
+    `SOLAR_LINE_COMPLETE=1` changes one face in 168 roofs. Missing lines
+    stay on 50 of the 100 with every switch.
+    **Correction: the training targets are NOT cleared near the roof edge.**
+    The 29 Nov entry said `tools/line_targets.py` clears the line map within
+    3 to 4 px of the edge and proposed retraining with lines run to the
+    edge. Measured per line end that meets the edge (981 ends on 123 drawn
+    roofs, benchmark tiles): the target's line starts within 1 px of the
+    edge at the median and 3 px or more inside on 8% of ends. The gap in
+    the closed-line ceiling maps is `closed_lines`' own 4 px erosion, so
+    most of mechanism (1)'s gain there was that test's artefact; the 8% are
+    lines the hand left short. That retrain is not worth running.
+    **What is true on the reader's side (30 Nov, 981 line ends that meet
+    the edge, 123 drawn roofs, J folds):** the reader's line map starts 3 px
+    or more inside the edge on 392 ends (40%). Of those, 217 are lines it
+    has (60% or more of the line read) that fade over the last stretch
+    (median 7 px, 0.63 m; the map falls from 0.50 at 11 px in to 0.14 at
+    the edge, while its edge map there is as strong as on ends that reach,
+    0.73 against 0.70), 127 are lines missed whole (under 30% read), 48 in
+    between.
+    **The fade costs nothing.** The roof is cut on any crest of the line
+    map, however weak, and two regions join on the AVERAGE of the map along
+    their whole boundary, so a line that fades at the eave still divides.
+    `SOLAR_LINE_COMPLETE=1` was meant for this and never fired on real
+    readings (its "another line leaves this end" test was true of every
+    soft line: a line carried on for 3 of 40 roofs); with the test fixed it
+    fires on 9 of 40 and moves one face in 167 roofs. Left as a switch.
+    **So on unseen roofs the losses are the lines missed whole and the
+    roof edge**, not gaps, fades, dormer size or the straightening: every
+    converter switch tried on 29 and 30 Nov leaves the 100 at 15. The next
+    gain has to come from what the reader sees (a line it misses whole
+    cannot be cut) and from the edge (the slid surveyed outline, round 2).
+  - **12 of the 100 reference roofs hold a face marked as never able to
+    take a panel** (4719759, 5372219, 4733721, 5371107, 4735623, 5371176,
+    5372585, 4735249, 4735316, 5372566, 5370837, 4739261).
+    `tools/line_targets.py` takes such a face out of the roof the reader is
+    taught; the ledger scores it as roof and as a face to find. On 9 of
+    the 12 the benchmark tile's roof target leaves the face out, so the
+    drawn lines themselves fail the outline there (these are the whole of
+    the "8 differ from the reference" and the empty target above); on 3
+    (4733721, 4735623, 4719759) the tile's target still has it, so the
+    tiles and the labels are of different dates. `ROOF100_USABLE_ONLY=1`
+    scores without those faces: at the ceiling 6 of the 12 gain a part and
+    3 lose one (the three stale tiles). Off by default: it changes the
+    yardstick. To settle: which rule is meant (a canopy is not roof, or it
+    is a face), then re-export the tiles from the current labels and
+    re-pack the benchmark as a new version.
+  - **Round 2 on the 99-roof rule: 18 of 99 right against 14, outline 47
+    against 34 (29 Nov, on the Mac).** J reader's maps of unseen roofs,
+    `SOLAR_LINE_STRAIGHT=1 SOLAR_LINE_PLANES=1 SOLAR_LINE_EDGE_FIT=1
+    SOLAR_ST_KEEP_EDGE=1`:
+
+    | edge (`ROOF100_EDGE`) | right | outline | lines | faces |
+    | --- | --- | --- | --- | --- |
+    | `regions_own`, the reader's own (round `r2_new_own`) | 14 | 34 | 41 | 24 |
+    | `regions_fit`, the slid surveyed outline (round `r2_new`) | 18 | 47 | 41 | 25 |
+
+    By class, right: homes 10 and 10, centre homes 4 and 5, larger 0 and 3
+    (larger outline 0 -> 9). Outline gained 18, lost 5; newly right 5370347,
+    4735130, 4735015, 5370340, 4749465; no longer right 4736600. Paired on
+    all 167 unseen roofs with a drawing, own -> slid: face IoU +0.008
+    [+0.003, +0.013] (better 37, worse 14, sign p 0.00), line F +0.009
+    [-0.003, +0.024]; outline right 48 -> 77, roofs right 19 -> 24. The gain
+    is on the larger roofs (face IoU +0.015 [+0.006, +0.028]) and centre
+    homes (+0.010 [+0.001, +0.019]); homes +0.001 [-0.005, +0.007]. The slid
+    outline merges more faces (+53) and shifts fewer (-68).
+    **The surveyed outlines file holds 168 of 168.** This Mac's
+    `data/regions` gave 159; the other 9 (4724923, 4732904, 4736995,
+    4741892, 4743267, 4748924, 5374910, 5375171, 5375740) are Wanaka, Hawea
+    and Kingston roofs, built only on the VM, whose
+    `building_outlines.geojson` were copied from it and read with
+    `roof_benchmark.py survey --also <dir>`. None of the 9 is in the 99.
+    `roof_compare.py`'s `survey()` now reads the region files first and the
+    file for any roof they lack (before, it read the file only when there
+    were no region files, so those 9 kept the reader's edge). The file is
+    ignored by Git. **Waiting on the owner:** `pack` and publish as a new
+    version (bump `VERSION`; never over v1).
+  - **The three ceiling switches on the slid outline: nothing outside
+    noise (29 Nov).** All 167, paired against the slid outline alone:
+
+    | switch | face IoU | line F | outline right | right on the 99 |
+    | --- | --- | --- | --- | --- |
+    | none | | | 77 | 18 |
+    | `SOLAR_LINE_OUTLINE_SNAP_MOVE=4` | +0.000 [-0.001, +0.001] | +0.001 [-0.000, +0.004] | 78 | 19 |
+    | `SOLAR_LINE_SEED_ENCLOSED=0.5` | +0.000 [-0.000, +0.000] | +0.001 [-0.000, +0.002] | 77 | 18 |
+    | `SOLAR_LINE_RIM=6` | -0.001 [-0.003, +0.002] | -0.000 [-0.004, +0.004] | 76 | 19 |
+    | all three | -0.001 [-0.003, +0.002] | +0.000 [-0.003, +0.004] | 77 | 20 |
+
+    The 20 is two roofs (4729367 from the snap rule's lines, 4736600 from
+    the rim's faces) and none lost; on every roof the three move 9 better
+    and 8 worse on face IoU, and the rim makes larger roofs worse (face IoU
+    -0.005 [-0.011, +0.001]; all three -0.005 [-0.011, -0.001]; merged +11
+    and +9). Snap: outline gained 4735075, 4741892, 4747486, lost 4743267,
+    4750934. Rim: lines gained 4740551, 4741798, lost 4719731, 4730603,
+    4735263; outline lost 4718601. The enclosed rule changes no part on any
+    roof. All three stay switches, off.
+  - **Why the outline is still wrong on 90 of the 167 (52 of the 99) with
+    the slid outline (29 Nov).** `tools/experiments/outline_causes.py
+    data/line_set/heldout_J <score.json>` applies the ledger's outline test
+    to each candidate edge. Edge right, of 167: surveyed outline as it lies
+    32, reader's own 48, slid 65, **at its best position 92**, the one
+    `best_edge` takes 78, the better of own and slid each time 89.
+
+    | cause | roofs | of the 99 |
+    | --- | --- | --- |
+    | survey wrong at any position: larger by 8% or more | 17 | 12 |
+    | survey wrong at any position: smaller by 8% or more | 10 | 3 |
+    | survey wrong at any position: same area, different shape | 15 | 9 |
+    | survey a near miss: same area, 85 to 95% of the edge within 0.5 m | 16 | 11 |
+    | survey right at its best position, slid to the wrong place | 19 | 7 |
+    | slid survey taken, the reader's own was right | 8 | 5 |
+    | reader's own kept, the slid survey was right | 3 | 3 |
+    | chosen edge right, moved by a later step | 2 | 2 |
+
+    - *Survey the wrong shape, 58.* Larger: a deck, terrace or canopy is in
+      the surveyed outline and not in the drawn roof (4741338, a roof
+      terrace, 1.36 times the drawn area; 4726047, a lower triangle beside
+      the roof, 1.30; 4740503, 1.95). 8 of the 17 hold a face flagged
+      not-roof. Smaller: part of the roof is not in the survey (4731569,
+      0.74; 4742252, a link between two wings, 0.88; 4725292, 0.86). Whether
+      those are additions since the survey has not been checked against the
+      survey dates. Near miss and same area: the survey's corners and
+      returns differ from the drawn ones by 0.5 to 1 m (4724740, 4728128,
+      4740662). The example readings are from a render, not a measurement.
+    - *Slid to the wrong place, 19.* Of the 92 roofs whose survey is right
+      at its best position the slide lands within 0.25 m of that position
+      on 53, 0.25 to 0.5 m on 23, 0.5 to 1 m on 10, over 1 m on 6
+      (5372392, 0.5 m; 4751041, 1.0 m; 4735106, 1.7 m on a blurred photo
+      where the drawing itself sits off the roof in the picture). The
+      building's own offset is 0.59 m at the median, so the slide is needed.
+      **Tuning the slide does not fix it:** roof-map weight 0, 0.5, 1, 2, 4,
+      a 1 px against a 2 px step and a blur of 1 or 2 px give 62 to 70 slid
+      outlines right of 167 (both halves alike). The reader's edge map does
+      not place a rigid outline better than this.
+    - *The choice, 11.* Where the slid survey was taken and the reader's
+      own was right (8) the slid one is itself close: IoU 0.91 to 0.95,
+      87 to 92% of the edge within 0.5 m (4727413, 4746196, 4735075). Where
+      the reader's own was kept (3) its edge map was 0.2 or more stronger
+      along its own soft edge (4742423, 5370320).
+    - *Seen in passing:* where a not-roof face is the only link between two
+      parts of a roof, the ledger scores the larger part alone as the
+      outline (5372219, parts of 111 and 58 m2; 4726050, 2,266 and 622 m2;
+      one of them in the 99). Not changed.
+  - **Each edge of the slid outline fitted on its own: no gain (29 Nov).**
+    `SOLAR_LINE_EDGE_EACH=<metres>` (`line_graph.fit_edges`, off): after the
+    slide, each straight edge 1 m or longer moves along its own normal,
+    within the reach, to where the edge map is strongest along it, if the
+    map there is 0.5 or more and 0.3 or more above the map where the edge
+    lies; corners are re-cut where neighbouring edges' lines cross. Paired
+    on the 167 against the slid outline:
+
+    | reach | face IoU | line F | outline right (167) | right (99) |
+    | --- | --- | --- | --- | --- |
+    | none | | | 77 | 18 |
+    | 0.5 m | -0.001 [-0.005, +0.001] | -0.002 [-0.007, +0.002] | 80 | 19 |
+    | 1.5 m | -0.001 [-0.005, +0.003] | +0.000 [-0.004, +0.005] | 77 | 17 |
+
+    At 0.5 m the outline gained 4727413, 4732043, 4735378, 4747492, 5370320,
+    5371581 and lost 4734696, 4740680, 5371118; right gained 4735378,
+    5371581. At 1.5 m outline gained 7 and lost 7. Before the later steps
+    (`outline_causes.py`), the fitted slid outline is right on 71 to 73 of
+    167 against 65, and with looser thresholds (map 0.25, gain 0.05) on 65
+    to 68 with as many lost as gained (13 and 13 at 1 m). Stays a switch,
+    off.
+
+    **Why: the edge map itself is off on some edges.**
+    `tools/experiments/outline_crest.py data/line_set/heldout_J <score.json>`
+    finds, for each drawn outer edge 1 m or longer (2,196 edges, 16.4 km),
+    where the edge map is strongest within 1.5 m. The map reaches 0.5
+    somewhere on 76% of the length; of that, the crest is 0.25 m or more
+    from the drawn edge on 33%, 0.5 m or more on 13%, 1 m or more on 3%
+    (upper bounds: a parallel edge within 1.5 m can be taken for the crest),
+    with no lean in or out (+0.03 m). 48 of 167 roofs have an edge 2 m or
+    longer whose crest is 0.5 m or more off. The outline test wants 95% of
+    the edge within 0.5 m, so an edge moved onto the crest fails where the
+    crest does, and the rigid slide is the better of the two there because
+    it averages the map over the whole outline. Seen in renders (not
+    measured): on 5370320 the map runs along the inside of a parapet the
+    drawing puts outside; on 4735015 it follows a lower roof's edge beside
+    the drawn one.
+
+    **Next: the reader's edge map, not the fitting.** Slide tuning, the
+    choice rule and the per-edge fit all end between 77 and 80 outlines
+    right of 167; the survey at its best position gives 92. An edge map that
+    lies on the drawn edge looked like the way forward, measured with
+    `outline_crest.py` (13% of seen length 0.5 m or more off, 24% unseen);
+    the runs below tried it and it did not move the outline. The 27 roofs where the survey is larger or smaller need the
+    reader's roof map to cut or extend the outline; that is separate.
+
+    **The edge map is learnable; the loss is from seen to unseen (29 Nov).**
+    `outline_crest.py` on fold 0's 35 roofs, read by a reader that trained
+    on them and by one that did not:
+
+    | Fold 0, 35 roofs | Edge seen | Crest 0.5 m+ off | Roofs with a bad edge |
+    | --- | --- | --- | --- |
+    | J trained on them | 95% | 4% | 4 |
+    | J, unseen | 81% | 18% | 11 |
+
+    So the target and the loss are not the fault, and a thinner target or
+    a crest-distance loss would not address the gap. The fold-0 maps of the
+    earlier runs, measured the same way (seen / 0.5 m+ off / roofs): no
+    hand roofs 80% / 26% / 14, half the hand roofs 82% / 15% / 13, any-angle
+    rotation 79% / 12% / 12, RoofVIP 82% / 13% / 11, sharp LiDAR
+    77% / 13% / 11, line direction 83% / 11% / 11, ViT-S 84% / 16% / 14.
+    All sit at 10 to 18% off with 10 to 14 roofs; 35 roofs cannot separate
+    them. More training of the same kind does not move the edge.
+
+    **Two reader runs aimed at the edge, fold 0 (29 Nov).** Both behind
+    switches in `tools/train_roof_lines.py`, off by default, J's schedule
+    (ViT-B/14, 16 epochs, 1,115 training roofs), scored on the same 35
+    unseen roofs with the round's switches and the survey slid:
+
+    | Run | Edge seen | Crest 0.5 m+ off | Bad-edge roofs | Outline right | Edge found / real | Face IoU vs J | Line F vs J |
+    | --- | --- | --- | --- | --- | --- | --- | --- |
+    | J | 81% | 18% | 11 | 13 | 0.847 / 0.842 | | |
+    | U: paid-reader roofs do not teach the edge (`SOLAR_LINES_VISION_EDGE=0`) | 76% | 9% | 10 | 13 | 0.864 / 0.864 | -0.007 [-0.030, +0.015] | -0.006 [-0.044, +0.025] |
+    | V: surveyed outline as a ninth input picture (`SOLAR_LINES_SURVEY=1`, set from `tools/experiments/add_survey_channel.py`) | 80% | 12% | 13 | 12 | 0.830 / 0.822 | -0.011 [-0.023, +0.001] | +0.002 [-0.020, +0.026] |
+
+    - U: the 716 paid-reader roofs teach the edge channel from the rim of
+      the paid reader's faces, which is unchecked (IoU with the survey:
+      median 0.90). Without them the crest lies closer to the drawn edge
+      where the map sees it, and the map sees less. Paired outline change
+      +0.017 found [-0.011, +0.051], +0.023 real [-0.005, +0.058]: a lean,
+      not a gain. Faces and lines unchanged.
+    - V: the reader is given the outline as surveyed, shifted up to 1 m on
+      half the training samples so the photo decides its position. No gain
+      on any measure; its own edge gets 8 outlines right against 13. Giving
+      the shape as an input does not make the reader place it. Stays off.
+
+    **U repeated on fold 1: a cleaner edge map, the same outlines (30 Nov).**
+
+    | Run U against J | Fold 0 (35) | Fold 1 (34) | Both (69) |
+    | --- | --- | --- | --- |
+    | Crest 0.5 m+ off, J to U | 18% to 9% | 9% to 4% | |
+    | Edge seen, J to U | 81% to 76% | 76% to 72% | |
+    | Outline edge found | +0.017 | +0.024 | +0.021 [-0.002, +0.046] |
+    | Outline edge real | +0.023 | +0.027 | +0.025 [+0.003, +0.051] |
+    | Outline right, J to U | 13 to 13 | 19 to 19 | 32 to 32 (4 gained, 4 lost) |
+    | Face IoU | -0.007 | -0.016 | -0.011 [-0.032, +0.006] |
+    | Line F | -0.006 | -0.033 | -0.019 [-0.061, +0.013] |
+
+    The crest error halves on both folds, so the paid-reader edges do pull
+    the edge map off the drawn edge. It does not carry through: outlines
+    right stay at 32 of 69, and faces and lines lean down. J's maps with
+    only the edge channel taken from U score the same as J (edge found
+    +0.001, real +0.004, 30 outlines right against 32). U stays off and
+    the other three folds are not trained.
+
+    **What this rules out.** The crest of the edge map is not what holds
+    the outline back: halving its error moved no outline to right. With
+    the per-edge fit (no gain) and the survey input (no gain) that closes
+    the "better edge map" line. What is left from `outline_causes.py` is
+    the surveyed shape itself: the 27 roofs where it is larger or smaller
+    than the drawn roof, which need the reader's roof map to cut or extend
+    it.
+  - `scikit-image` was in no requirements file though `src/line_graph.py`,
+    `src/face_regions.py` and the ledger import it; added to
+    `requirements.txt`. The lock still lacks it (and torch): freeze both
+    from the VM's venv.
 - **Every face where panels fit takes them (29 Nov, ba71b956).** A face
   under `SUN_SIDE_ABS` (65% of the best sun at the site) took no panels;
   it is now laid out like the rest of the shady side, ranked after every
@@ -3458,8 +5125,26 @@ corner joins); missed joins; folds 1-4; final model on all labels; street.
   the coverage ladder uses plan area against true panel density (about 10%
   conservative on a 25 deg roof); the three horizon products reach 20 or
   30 km; colours and economic size ignore a saved battery.
-- **Browser checks before a front-end release:** tools/contrast_check.js,
-  overflow_check.js, econ_check.js, text_check.js (run each on the page).
+- **Browser checks before a front-end release: one command (29 Nov).**
+  `node tools/browser_checks.js` serves the checkout, opens a roof in
+  headless Chromium and runs all six checks at desktop and phone width
+  (about three minutes; needs the playwright package and the network). On
+  v89 with this checkout: all pass. It also fails on a script error and on
+  the page's own "[money]" log.
+  - *Fixed with it:* selecting another roof re-rendered the roof being left
+    (`syncModeUI`, reached through `selectBuilding` before the new panel is
+    shown) against the new selection's state: the old card showed mixed
+    figures until the new one replaced it, each change of roof paid for a
+    whole extra card and curve render, and the "[money] card 350, map 8500"
+    log fired three times a click, so nobody could read it. The recompute
+    now runs only when the open panel's roof is the selected one; a change
+    of map mode still recomputes the open card.
+  - `tools/money_check.js` clicked the average of a roof's corners, which is
+    off an L-shaped roof ("card did not open"); it now clicks a point it
+    has checked is on that roof.
+  - Not in CI: it needs a browser and the published data. Not covered: the
+    dark theme at phone width as a separate pass, Heat Map mode, the
+    lightboxes (A day in each season, Resilience, How this map is made).
 
 - **3D view.** Solids are drawn over the map, so a hill or tree between the
   camera and a building does not hide it. Cars in the DSM stand as blobs.

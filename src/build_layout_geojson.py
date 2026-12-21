@@ -679,7 +679,8 @@ def _build_one_at(building_id, nudge_m):
                                       model.horizon_profile, _bld_far)
             _fs = facet_sun(dsm_band, dsm_ds.transform, dsm_ds.nodata,
                             facet_centroid.x, facet_centroid.y, model.hourly, _sctx,
-                            own_geom=f["geometry"], terrain_horizon_profile=model.horizon_profile)
+                            own_geom=f["geometry"], terrain_horizon_profile=model.horizon_profile,
+                            plane=(f.get("plane_a"), f.get("plane_b"), f.get("plane_c")))
             shading_factor = model.kept_sun(f["slope_deg"], f["aspect_deg"], _fs["beam"], _fs["sky"])
             facet_poa = model.annual_poa_kwh_per_m2(f["slope_deg"], f["aspect_deg"])
             if not modelled:
@@ -757,6 +758,16 @@ def _build_one_at(building_id, nudge_m):
             # #4725584 (4,032), and 1 Memorial Street, one of the two roofs he
             # first showed me as wrong.
             drawn = f.get("from_labels")
+            # SOLAR_READ_FACE_GRID=1 (off): a face read from the photo lays its
+            # panels along its own edges, not on the building's shared grid.
+            # The shared grid takes one direction from the whole roof; a read
+            # face's edges come from the photo and can sit a few degrees off
+            # it (#4747444: panel rows at 17.4 degrees on the read face
+            # against 15.0), and a grid skewed to the face loses rows at both
+            # edges. On 48 homes that lost panels in the 1 Dec reader-led
+            # rebuild it gave 2,045 panels against 1,847 (37 homes more, 5
+            # fewer by 1 to 3, 6 the same; 2,410 before the reader led).
+            _f_frame = None if (READ_FACE_GRID and f.get("from_reading")) else _frame
             # A low plane-fit big-roof facet used to get NO panels at all. 100%
             # panel density must fill every possible area -- and
             # #4735613 shipped its 372 and 337 m2 facets EMPTY through this skip
@@ -785,14 +796,14 @@ def _build_one_at(building_id, nudge_m):
                     panels = fit_panels_on_facet(f, obstructions=obstructions,
                                                  sibling_facets=siblings,
                                                  fold_keepouts=_keepouts,
-                                                 frame=_frame)
+                                                 frame=_f_frame)
                     for pnl in panels:
                         pnl["shady_side"] = True
             else:
                 panels = fit_panels_on_facet(f, obstructions=obstructions,
                                              sibling_facets=siblings,
                                              fold_keepouts=_keepouts,
-                                             frame=_frame)
+                                             frame=_f_frame)
             if low_fit:
                 for pnl in panels:
                     pnl["straggler"] = True
@@ -808,7 +819,8 @@ def _build_one_at(building_id, nudge_m):
                 cpt = pnl["geometry"].centroid
                 _ps = facet_sun(dsm_band, dsm_ds.transform, dsm_ds.nodata,
                                 cpt.x, cpt.y, model.hourly, _sctx, own_geom=f["geometry"],
-                                terrain_horizon_profile=model.horizon_profile)
+                                terrain_horizon_profile=model.horizon_profile,
+                                plane=(f.get("plane_a"), f.get("plane_b"), f.get("plane_c")))
                 # deep-shade veto stays a NEAR-FIELD direct-sun test: the far
                 # terrain lowers yield but must not delete panels a valley
                 # still deserves
@@ -958,6 +970,7 @@ SUN_SIDE_SECTOR_DEG = 112.5   # off north: east-south-east through west-south-we
 # SUN_SIDE_ABS still decides which faces can be a roof's sunny side.
 # SOLAR_SHADY_SIDE_PANELS=0: the shady side stays bare.
 SHADY_SIDE_PANELS = os.environ.get("SOLAR_SHADY_SIDE_PANELS", "1") != "0"
+READ_FACE_GRID = os.environ.get("SOLAR_READ_FACE_GRID", "0") == "1"
 SUN_SIDE_MIN_FACE_M2 = 10.0   # a face this small does not make a roof's sunny side
 SUN_SIDE_MIN_SHARE = float(os.environ.get("SOLAR_SUN_SIDE_MIN_SHARE", "0.25"))  # nor a sunny side
 # this small a share of the roof it would leave bare (second pass)

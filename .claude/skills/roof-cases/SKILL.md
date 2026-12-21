@@ -37,6 +37,11 @@ sheets with the gate result **before** asking about publishing, without
 waiting to be asked. Every roof appears every time: none is dropped for
 being fixed.
 
+For a saved build (`tools/keep_regions.sh`), `snap <label> --layouts <dir>`
+reads its layouts. Run it with the readings folder and switches that build
+had (`SOLAR_STUDENT_FACES_DIR`, `SOLAR_STUDENT_LEADS`): a roof built from a
+reading is drawn by its reading's slide, which comes from those.
+
 ## Other commands
 
 - `tools/cases.py check [--render]` re-measures every case against the

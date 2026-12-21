@@ -365,6 +365,18 @@ def detect(region, paths):
     return recs
 
 
+def survey_gone(paths):
+    """Buildings a newer LiDAR survey shows taken down (src/merge_surfaces.py,
+    `gone` in surface_merge.json): they dropped by a storey and no longer
+    stand above the ground around them. Measured, so withheld without the
+    photo screen or the referee. Drawn roofs are standing and stay."""
+    try:
+        gone = json.loads((paths["dir"] / "surface_merge.json").read_text()).get("gone") or []
+    except (OSError, ValueError):
+        return set()
+    return {int(b) for b in gone} - drawn_ids()
+
+
 def main():
     region = sys.argv[1]
     from src.preflight import preflight
@@ -374,12 +386,16 @@ def main():
     if os.environ.get("SOLAR_DEMOLISHED", "1") == "0" or not lay_path.exists():
         return 0
     # A failure here only means nothing is withheld; it must never stop a build.
+    from src.region_build import stage_warning
     try:
         recs = detect(region, paths)
+        stage_warning(region, "demolished")
     except Exception as exc:
         print(f"[{region}] WARNING: demolished-building check failed ({exc!r}) -- nothing withheld")
-        return 0
-    ids = {int(b) for b, r in recs.items() if withheld_by(r.get("verdict"))}
+        stage_warning(region, "demolished", f"failed ({exc!r}): no building gone since the survey is withheld")
+        recs = {}
+    by_survey = survey_gone(paths)
+    ids = {int(b) for b, r in recs.items() if withheld_by(r.get("verdict"))} | by_survey
     d = json.loads(lay_path.read_text())
     import geopandas as gpd
     from src.derive_solar_potential import _REASON_TEXT
@@ -390,7 +406,7 @@ def main():
     d["features"] = withhold(d["features"], ids, wgs, _REASON_TEXT[REASON])
     write_json_atomic(lay_path, d)
     print(f"[{region}] {len(ids)} buildings withheld as demolished or replaced "
-          f"({before} panels removed)", flush=True)
+          f"({before} panels removed; {len(by_survey)} of them gone in the newer survey)", flush=True)
     return 0
 
 

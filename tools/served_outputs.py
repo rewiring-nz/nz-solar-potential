@@ -10,6 +10,8 @@ SERVED_FILES = [
     "build_summary.json",
     "map_layers.json",
     "markup_lines.geojson",
+    # roofs whose drawn faces do not match the survey (tools/roof_fit.py)
+    "roof_fit.json",
 ]
 SERVED_DIRS = [
     "building_detail",

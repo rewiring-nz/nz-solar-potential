@@ -39,12 +39,40 @@ is usable at all.
    agent's rules. Send a small blind set, including roofs your measure
    dropped, and check the measure against the verdicts.
 5. **Held-back roofs.** Score the 30 in `data/roof_set.json` `holdout`
-   once, at the end. A fix that helps the 100 and not the 30 fitted the
-   100.
+   once, at the end (`tools/markup_benchmark.py score --set holdout`). A
+   fix that helps the 100 and not the 30 fitted the 100. While fixing,
+   leave the benchmark on its default set (`open`: no held-back roof).
 
 Before a full build, also run the build's own code on a sample with the
 change off and on (`tools/layout_ab.py`, each change behind a `SOLAR_*`
 switch) and score both with `tools/layout_health.py`.
+
+A change that only swaps one reading for another on some roofs (as
+`tools/prism_pass.py` does for steep prism roofs) can be tried without
+reading again: write the swapped readings to a new folder, point
+`SOLAR_STUDENT_FACES_DIR` at it, and run `tools/markup_benchmark.py run` and
+`score` with it off and on. Compare `score.json` roof by roof: the summary
+moved 0.01 while two drawn roofs went from line F 1.00 to 0.00 (4 Dec 2026).
+
+## Building a district with the method
+
+- **One recipe, one place.** The switches of the reader-led build live in
+  `tools/reader_build.sh` and nowhere else: it reads then builds each
+  region, on the build VM or on each clone of a split run
+  (`tools/split_reader.sh`). A switch that is not yet reviewed is passed in
+  from the launch, never added to the recipe.
+- **A test on live regions is saved first.**
+  `tools/keep_regions.sh save <label> "<regions>"` before the build,
+  `restore <label>` before any combine that is to be published. The combine
+  publishes what is on disk, reviewed or not.
+- **A new city is a new test.** The reader was trained on Queenstown roofs.
+  Before a region in another city goes to a clone, read 16 of its roofs
+  (`tools/line_reader_faces.py <region> --ids ...`) and check its sources
+  ([howto-new-city.md](../../../docs/data-maintainers/howto-new-city.md)):
+  a survey with no public point cloud reads nothing.
+- The gate's lists name roofs to render. A changed reported roof is sent to
+  the owner as a before/after sheet (`tools/cases_sheet.py`) whatever the
+  counts say.
 
 ## Without cloud access: the public benchmark
 
@@ -56,8 +84,34 @@ public, no account needed). The 30 held-back roofs are not in it.
 ```bash
 python tools/roof_benchmark.py fetch
 SOLAR_LINE_STRAIGHT=1 python tools/roof_ledger.py round baseline data/line_set/heldout_J
-# expect: all 100 right 13, outline 32, lines 37, faces 24
+# expect: all 99 right 13, outline 31, lines 38, faces 24
 ```
+
+A round with the surveyed outline slid onto the reader's edge
+(`ROOF100_EDGE=regions_fit`) needs the surveyed outlines:
+`data/regions/*/building_outlines.geojson`, then
+`data/line_set/survey_outlines.geojson` for any roof those lack. A
+maintainer writes that file with `python tools/roof_benchmark.py survey`
+(`--also <dir>` adds region outline files copied from the VM; a checkout
+holds only the regions built on it); it is not in benchmark v1. Without
+either the round stops and says so. It gives 18 of 99 right against 14
+with the reader's own edge. `python tools/experiments/outline_causes.py
+data/line_set/heldout_J <score.json>` then says, roof by roof, why an
+outline is still wrong: the survey's shape, where it was slid to, or
+which edge was chosen. `python tools/experiments/outline_crest.py
+data/line_set/heldout_J <score.json>` measures how far the reader's edge
+map lies from the drawn edge, the ceiling of any rule that moves an
+outline onto that map; measure a new reader with it first.
+
+`python tools/roof_ledger.py ceiling <label>` runs the same round on the
+drawn lines themselves, fed in as a perfect reading (51 of 99 with
+`SOLAR_LINE_STRAIGHT=1`). A roof wrong there is lost by the maps-to-faces
+step (`src/line_graph.py`), not by the reader, and can be worked on without
+a model. `ROOF100_CLOSED=1` feeds in the edges of the reference faces
+instead of the lines as drawn. A gain at the ceiling is not a gain: score
+the same switch on `data/line_set/heldout_J` with
+`tools/experiments/roof_compare.py` (three switches that took the ceiling
+from 51 to 67 moved nothing there).
 
 That baseline is what a change has to beat. To score your own method,
 write one `<id>.npz` per roof holding `maps` (uint8, 8 x 384 x 384, in the

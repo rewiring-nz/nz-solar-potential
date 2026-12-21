@@ -361,6 +361,12 @@ figure for the same thing. Code enforces this:
   its price is shared across the panels and the split comes from the
   battery run). `economicsFor` in
   `economics.js` is not used for map figures.
+- **The deploy gate reads summaries only.** `emit_region` writes each
+  building's `ladder` row, roof-face area (`face_m2`) and no-estimate reason
+  (`withheld`) into the region summary; `tools/predeploy_check.py` compares
+  live against new from those, finds nested locality summaries, and reads a
+  checkout's `data/regions` reasons only for a summary emitted before
+  `withheld` existed (`tests/test_predeploy_gate.py`).
 - **Four locks:** (1) `emit_region` re-derives every panel's kWh from the
   shipped inputs and refuses to emit on a mismatch; (2) `predeploy_check`
   fails a release whose summaries lack that check or disagree; (3) CI runs
@@ -426,7 +432,26 @@ figure for the same thing. Code enforces this:
 - **Never change code on the VM while it is building.** Each stage is a new
   process, so a mid-build change mixes code across regions without trace.
   The VM's `~/solar-map` is a git checkout: push, then `tools/sync_vm.sh` (or
-  `--ref <branch>`) pulls it; it refuses while the VM is busy.
+  `--ref <branch>`) pulls it; it refuses while the VM is busy. With no
+  `--ref` it checks out `main`: when the work is on a branch, pass the branch
+  every time, or the VM silently goes back to `main` (2 Dec 2026).
+- **A test build of live regions saves them first.** A build overwrites
+  `data/regions/<r>` and `data/out/<r>`, and the combine publishes whatever
+  is on disk. `tools/keep_regions.sh save <label> "<regions>"` before the
+  test, `restore <label>` before the next combine that is to be published.
+  Without it the 2 Dec 2026 basin test had to be undone by rebuilding 11
+  regions.
+- **Regions build in parallel on clones of the build VM**
+  (`tools/split_reader.sh`, limits in `tools/vm_start.sh --clone`). The
+  runbook for a region in a new city, from choosing its surveys to
+  publishing, is
+  [docs/data-maintainers/howto-new-city.md](docs/data-maintainers/howto-new-city.md).
+  The unit is one region on one machine. `status` lists launched regions
+  with no upload: with no clone alive, those were lost to a preemption and
+  are launched again. A script that writes a file named after a region uses
+  the id's flat form (`region_ids.file_slug`, `/` to `__`): a locality id
+  holds slashes, and a path built from it names folders that do not exist
+  (`tests/test_split_scripts.py`).
 - **Publish through the deploy gate.** `tools/deploy_from_vm.sh` pulls the
   VM's served set and runs `tools/predeploy_check.py` against the live
   build. `--push` publishes a new version folder to
@@ -467,16 +492,22 @@ figure for the same thing. Code enforces this:
   `tools/layout_ab.py <region> --n 200 --sample-file s.json --out on.json`
   (each change has a `SOLAR_*` switch), score both with
   `tools/layout_health.py`, and render them side by side on the photo. After
-  a build, also run `tools/face_area_check.py` against the previous layouts
-  (a building should not lose roof-face area) and the deploy gate, and render
-  every roof either flags.
+  a build, run the deploy gate and render every roof it flags. The gate
+  lists LOST ROOF-FACE AREA (a building should not lose roof-face area)
+  from the `face_m2` each region summary carries; where the live or the new
+  summaries predate `face_m2` it says so, and
+  `tools/face_area_check.py` against saved layouts covers those.
 - **The roof set.** `data/roof_set.json` (written by `tools/make_roof_set.py`)
   holds 100 development roofs (every roof in `data/roof_cases.json`, render
   review finds, new roofs of each failing kind, drawn roofs round-robin by
   region) and 30 held-back roofs drawn at random from the whole map. Fix
   rules against the 100, scored blind against the markup
   (`SOLAR_HIDE_LABELS=1`, `tools/markup_benchmark.py`). Never render or study
-  the 30 while fixing; score them once, at the end.
+  the 30 while fixing; score them once, at the end. The benchmark's `--set`
+  enforces it: `open` (default) is every drawn roof not held back, `dev` the
+  100, `holdout` the 30, `all` a summary with no per-roof rows
+  (`tests/test_markup_benchmark.py`). Figures recorded before `--set`
+  ("195 drawn roofs") include 14 drawn held-back roofs.
 - **Score a roof-method change by stage.** `tools/stage_scorecard.py run
   <label>` builds the marked roofs in `data/roof_split.json` blind (each read
   by its unseen fold model, `data/line_set/runs/J_fold<k>.pt`) and with
@@ -485,11 +516,9 @@ figure for the same thing. Code enforces this:
   (`SOLAR_HIDE_LABELS=lines`), isolating the later stages; `diff <a> <b>`
   compares two runs roof by roof with a sign test. Tune on the `tune` 100; a
   change ships only if the `test` roofs improve. It needs every region's
-  photo, so it runs on the VM. The live map's switches are
-  the twelve in `tools/reader_build.sh` on branch
-  `claude/loving-tesla-d3qouz` (PR #185 brings them to main); until it
-  merges, a run on main sets four of them and does not score the live
-  method: score the live method on branch `scorecard-on-live`.
+  photo, so it runs on the VM. The scorecard's `LIVE_ENV` and
+  `READER_ENV` are the twelve switches the live map was built with
+  (`tools/reader_build.sh`); a run with fewer does not score the live method.
 - **An agent's reading of a render is not a measurement.** "Better" and
   "worse" come from the markup (scored blind) or from the owner's verdict
   in a blind side-by-side (both versions shuffled left/right, no counts or
@@ -537,7 +566,27 @@ figure for the same thing. Code enforces this:
   the `v<N>/` folders that publishing prunes) holds the 168 hand-drawn
   line-set roofs as tiles, the folds, the rebuilt reference faces and the
   J reader's unseen-roof maps. `fetch` plus `SOLAR_LINE_STRAIGHT=1
-  tools/roof_ledger.py round` reproduces round 0 (13 of 100 right). `pack`
+  tools/roof_ledger.py round` reproduces round 0 (13 of 99 right), and
+  `tools/roof_ledger.py ceiling` scores the maps-to-faces step on the drawn
+  lines themselves (51 of 99). A drawn face flagged as never able to take a
+  panel (balcony, canopy, wall) is not roof: the ledger leaves it out, as
+  `tools/line_targets.py` does (`ROOF100_USABLE_ONLY=0` for the old rule).
+  A round on the slid surveyed outline (`ROOF100_EDGE=regions_fit`) reads
+  `data/regions/*/building_outlines.geojson`, then
+  `data/line_set/survey_outlines.geojson` for any roof those lack (written
+  by `roof_benchmark.py survey` where the regions are, with `--also <dir>`
+  for region outline files copied from the VM: 9 of the 168 are Wanaka,
+  Hawea and Kingston roofs; in the `core` part, not in v1), and stops when
+  it has neither. It gives 18 of 99 right against 14 with the reader's own
+  edge (outline 47 against 34); `tools/experiments/outline_causes.py` says
+  why each remaining outline is wrong. Fitting each edge of the slid
+  outline on its own (`SOLAR_LINE_EDGE_EACH`, off) gains nothing: the edge
+  map's crest is 0.5 m or more off the drawn edge on up to 13% of its
+  length (`tools/experiments/outline_crest.py`). A reader whose
+  paid-reader roofs do not teach the edge (`SOLAR_LINES_VISION_EDGE=0`)
+  halves that and moves no outline to right (32 of 69 on two folds); the
+  surveyed outline as an input picture (`SOLAR_LINES_SURVEY=1`) gains
+  nothing. Both are off. `pack`
   refuses an archive that holds a held-back roof. Re-pack as a new version
   when the line set, folds or reference faces change, and never overwrite
   a published version.
@@ -687,6 +736,23 @@ figure for the same thing. Code enforces this:
   every LINZ outline and keeps its id when a later run finds it again. LINZ's file is kept as
   `building_outlines.linz.geojson`. Not a build stage: run it by hand before
   a region's build. The outgrown rule is judged by eye only.
+- **A region's sources can be pinned** in
+  `data/regions/<region>/survey_pins.json` (`src/surveys.py` `region_pins`;
+  same keys as `SOLAR_SURVEY_OVERRIDES` for one region, which wins when
+  set). The file is read by every process that resolves the survey, on the
+  VM and on clones. `dsm_s3` and `imagery_s3` name LINZ's open S3
+  collections, fetched with no key: the route while the LINZ key cannot
+  create exports (it cannot, 2 Dec 2026; `session-check.sh` reports it).
+  Pin when the automatic choice is wrong for the build: the newest survey
+  with no public point cloud (the roof reader reads nothing without point
+  returns), or rural photos chosen over urban ones.
+- **Two surveys merge per building** (`src/merge_surfaces.py`, run by hand
+  on a region whose pins name `newer_dsm_s3`). A building that changed
+  between the surveys takes the newer 1 m surface in `dsm_mosaic.tif`, and
+  the older returns over it are withheld from every reader of the point
+  cloud (`data/pointcloud_superseded/`, read by `src/pointcloud_source.py`).
+  The thresholds (30% of roof pixels over 1 m off, after removing the
+  offset between the surveys) are first values, not yet checked on renders.
 - `src/s3_rasters.py` probes LERC decoding with system GDAL and Rasterio;
   preflight runs the probe before fetching and falls back from `GTiff` to
   `LIBERTIFF`. `SOLAR_TIFF_READER` overrides it. Native GDAL tools are in
@@ -887,6 +953,11 @@ figure for the same thing. Code enforces this:
   homes the local model's raw regions beat the selected faces on lines
   13 to 6; the straightened version in the build is not yet judged, and
   the local model is untested outside central Queenstown.
+  The roof-line reader writes the same files:
+  `SOLAR_LINE_READER=graph SOLAR_LINE_READER_MODEL=<model.pt>
+  tools/line_reader_faces.py <region> --out <dir>` (2.4 s a building on the
+  16-core VM); `SOLAR_LINE_READER_SURVEY_EDGE=1` (off) hands it the surveyed
+  outline as the edge instead of the edge fitted to the returns.
   A building outline drawn in `mark_roofs.html` (its outline tools; the
   label's `outline` ring) replaces the surveyed and the fitted outline in
   `outline_fit.fitted_outlines` (`roof_line_source.hand_outline`).
@@ -899,7 +970,9 @@ figure for the same thing. Code enforces this:
   (`src/roof_skeleton.py`). Ridge snap and the plant-deck rule are off by
   default (`SOLAR_RIDGE_SNAP`, `SOLAR_PLANT_DECKS`), as are a plane per
   section on faces that curve in plan (`SOLAR_CURVED_SPLIT`) and refitting the
-  tilt of an empty face its returns reject (`SOLAR_EMPTY_FACE_REFIT`). A
+  tilt of an empty face its returns reject (`SOLAR_EMPTY_FACE_REFIT`), and a
+  panel grid along a read face's own edges instead of the building's shared
+  grid (`SOLAR_READ_FACE_GRID`). Arrays within `SOLAR_ARRAY_SUN_BAND` (off at 0; a share such as 0.03) of each other's yield fill largest first (`src/panel_fitting.py` `_larger_first_among_equals`). `SOLAR_NEAR_SHADE_FINE=1` (off) reads the near horizon from the face's own plane in 0.5 m steps, so a higher roof beside a low one shades it (`src/building_shading.py`). A
   drawn line end within 1 m of another drawn line is joined to it
   (`SOLAR_DANGLE_JOIN_M`, 0 turns it off). The
   3D view takes obstruction box tops from the DSM where `SITE.obstTopFromDsm`
@@ -1267,6 +1340,51 @@ The national candidate-area snapshot is maintained in
 from LINZ locality attributes using the pipeline's region-id helpers.
 It excludes lakes and inland bays, matching `tools/find_area.py` defaults;
 it does not certify building presence or survey coverage.
+
+**Roof fit and the placement warning.** `tools/roof_fit.py` scores each built
+roof against the 1 m survey surface (a face fits when 70% of its samples are
+within 0.3 m of its plane; a roof is flagged when over 20% of it is on
+failing faces or under no face). The emit step writes the region's flagged
+roofs to `data/out/<region>/roof_fit.json`, the combine joins them into the
+served `data/roof_fit.json`, and the building panel warns that panel
+placement may not be accurate. It is a caution to the reader and the agent's
+measure, not a verdict: it changes no layout and decides nothing in a build.
+Each roof is read from whichever region's `dsm_mosaic.tif` holds it, because
+a region owns roofs its own raster does not reach; a roof no raster holds is
+not scored. First served in v97 (4 Dec 2026): 7,327 of 44,716 roofs.
+
+**Prism roofs read from their section (`SOLAR_PRISM_ROOF`, off by default).**
+`src/prism_roof.py` projects a roof's returns onto the axis across the
+building, fits the broken line that explains them, and makes one face per
+piece; a roof is a prism when 85% of its returns lie within 0.25 m of that
+line. The section's faces replace a reading only when they explain 10
+points more of the returns than its faces do. Two entry points:
+`tools/line_reader_faces.py` applies it to the reader's own faces at read
+time, and `tools/prism_pass.py <region> --out <dir>` applies it to whichever
+reading leads a roof already read (0.1 s a roof, no reader), writing a
+readings folder for `SOLAR_STUDENT_FACES_DIR`. A doc marked `"prism":
+{"prism": true}` leads every other reading, the paid reader's included
+(`vision_roof.prism_leads`): the four places that encode which reading
+leads (`roof_partition.selected_doc`, `register_imagery._reading_shifts`,
+`vision_roof.reading_path`, `build_keys.reading_hash`) all ask it. Not
+reviewed blind by the owner; not in `tools/reader_build.sh`.
+
+**A page is on the live site only if `tools/site_assets.py` lists it.** The
+"Publish static site" workflow replaces the whole-repository Pages build a few
+minutes after each push to `main`, so a page checked straight after a push
+can be gone ten minutes later: check after that workflow has finished.
+
+**Roof Improvement Game.** `rate_roofs.html` is generated, not hand-edited
+(answers, robot lines and round size are constants in the tool; the examples
+sheet is `--examples`; zoom needs each roof's `_p2`/`_d2` pictures at 1280 px):
+`tools/rate_game.py sample` and `render` run on the build VM (they read
+`data/out` and `data/regions`), `page` writes the file, and the pictures go to
+`gs://solar-potential-map-tiles/rate/<set>/`. A new set is a new set name:
+answers in a browser are keyed by it. Answers arrive in the write-only
+bucket `gs://solar-potential-map-answers` (`tools/rate_game.py fetch`). The public's answers are opinion, to be
+weighed against the markup and the owner's verdicts
+(`tools/rate_game.py tally`); a pinned roof worth fixing is logged with
+`tools/cases.py add`.
 
 ## Open questions
 

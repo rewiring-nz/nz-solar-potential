@@ -359,6 +359,20 @@ _READING_SHIFTS = []
 
 
 def _point_faces_lead(building_id):
+    """True when the build takes the faces from the returns before the
+    local reader's reading (roof_partition.selected_doc).
+
+    With SOLAR_STUDENT_LEADS=1 the reader's reading comes first, so the roof
+    is built from it and its drawing moves by its slide. Cashmere, 5 Dec
+    2026: this asked only whether point faces exist, so 2,514 of 3,234
+    reader roofs were built from the reading and drawn by the outline's
+    lean instead. Harmless while a reading's slide was its drawing shift;
+    read with the roof's own lean (SOLAR_READ_LEAN) the slide is 0.3 to
+    1.2 m, and the faces were drawn that far off the photo (owner's blind
+    review, 5 Dec: "outline misaligned", v99 over the candidate on lines
+    11 to 3)."""
+    if os.environ.get("SOLAR_STUDENT_LEADS", "0") == "1":
+        return False
     from src.point_roof import POINT_FACES_DIR, USE_POINT_ROOF
     return USE_POINT_ROOF and (POINT_FACES_DIR / f"{building_id}.json").exists()
 
@@ -387,7 +401,11 @@ def _reading_shifts():
                     # faces from the returns lead the free model's reading
                     # (roof_partition.selected_doc): that roof is not built
                     # from this reading, so it does not move by its slide
-                    if d == STUDENT_FACES_DIR and _point_faces_lead(f.stem):
+                    from src.vision_roof import prism_leads
+                    if d == STUDENT_FACES_DIR and _point_faces_lead(f.stem) and not prism_leads(f.stem):
+                        continue
+                    # a section reading leads the paid reader's (vision_roof.prism_leads)
+                    if d == VISION_FACES_DIR and prism_leads(f.stem):
                         continue
                     # ... and so do they a reader's reading of a simple
                     # roof (vision_roof.reader_leads)
@@ -424,7 +442,7 @@ def _labelled_ids():
     return {int(b) for b, v in B.items() if v.get("faces") or v.get("lines") or v.get("obstructions")}
 
 
-def _point_leans(out, building_ids, tiles, reference=None):
+def _point_leans(out, building_ids, tiles, reference=None, lead_any=False, lean_of=None):
     """Replace the shift of every roof built from the returns
     (src/point_roof.py) with the lean read off the map's own photo
     (src/photo_lean.py), in `out`. Returns how many.
@@ -482,7 +500,9 @@ def _point_leans(out, building_ids, tiles, reference=None):
         # a roof another reading leads (the reader's on a complex roof, a
         # fuller one where the point reading is thin: selected_doc) is not
         # built from these faces
-        if not drawn and (roof_partition.selected_doc(int(bid)) or {}).get("source") != "points":
+        # (lead_any: every roof with point faces is measured, whichever
+        # reading leads it -- the shift a reader reads with, read_shifts)
+        if not drawn and not lead_any and (roof_partition.selected_doc(int(bid)) or {}).get("source") != "points":
             continue
         try:
             doc = json.loads(f.read_text())
@@ -494,7 +514,8 @@ def _point_leans(out, building_ids, tiles, reference=None):
                 out[str(int(bid))] = [round(s[0] - r[0], 2), round(s[1] - r[1], 2), min(s[2], r[2])]
                 n += 1
                 continue
-            k = photo_lean.drawing_lean(doc, photo)
+            # (lean_of: leans measured beforehand, in parallel -- read_shifts)
+            k = lean_of[int(bid)] if lean_of is not None and int(bid) in lean_of else photo_lean.drawing_lean(doc, photo)
             if k is not None:
                 leans[int(bid)] = (float(doc["origin"][0]), float(doc["origin"][1]), *k)
         except Exception as exc:
@@ -538,6 +559,83 @@ def _point_leans(out, building_ids, tiles, reference=None):
         print(f"  register_imagery: {replaced} leans replaced by their neighbours' median, "
               f"{dropped} at the search limit dropped", flush=True)
     return n
+
+
+READ_SHIFT_FILE = "read_shift.json"
+
+
+_LEAN_TILES = []
+
+
+def _lean_init(tiles_dir):
+    _LEAN_TILES[:] = [_Tiles(tiles_dir)]
+
+
+def _lean_one(bid):
+    """(building id, its lean in the map's photo or None), in a worker."""
+    from src import photo_lean
+    from src.point_roof import POINT_FACES_DIR
+    tiles = _LEAN_TILES[0]
+    try:
+        doc = json.loads((POINT_FACES_DIR / f"{int(bid)}.json").read_text())
+        return int(bid), photo_lean.drawing_lean(doc, lambda x0, y0, x1, y1: tiles.window(
+            (x0, y0, x1, y1), int(round((y1 - y0) / RES_M)), int(round((x1 - x0) / RES_M))))
+    except Exception:
+        return int(bid), None
+
+
+def read_shifts(region, jobs=None):
+    """{building_id: [dx, dy, sharpness]}: where each roof stands in the map's
+    photo, for the roof-line reader to read it there (tools/line_reader_faces.py,
+    SOLAR_READ_LEAN=1). Written once to data/regions/<r>/read_shift.json and
+    read from there afterwards.
+
+    WHY. The reader traces on the map's photo with the returns laid over it,
+    so the returns must first be moved to where the photo shows the roof. It
+    took that move from drawing_shifts(), which holds a lean only for roofs
+    BUILT from point faces. A region read before it was ever built has none
+    (and once read, its roofs are led by the reading and never get one): the
+    reader then lays unmoved returns over a leaning photo, and its lines are
+    stored off the surveyed roof by the lean. Cashmere, the first hillside
+    region read this way (v98): 2,207 of 3,298 roofs read with no shift,
+    where the lean of 49 sharp roofs in a sample of 148 is a median 0.66 m
+    (p90 1.32 m). The fitter then finds returns far below each face's plane
+    along one edge and keeps panels off a strip about a metre wide (edge
+    drops, obstruction_detection): 58 Rossmore Terrace's north face held one
+    row of 6 where two rows of 11 fit, 9 Karitane Drive's main face 23 where
+    32 fit.
+
+    THE RULE. Every roof with point faces is measured by the lean of its own
+    lines in the map's photo (_point_leans, with its neighbour rule for a
+    lean at the search limit or out of line), whichever reading leads it.
+    Roofs with hand-drawn markup and roofs without point faces are left out
+    and read with their drawing shift as before."""
+    paths = area_paths(region)
+    f = paths["dir"] / READ_SHIFT_FILE
+    if f.exists():
+        try:
+            return json.loads(f.read_text())
+        except ValueError:
+            pass
+    import geopandas as gpd
+    dd = paths["dir"] / "building_outlines_dedup.geojson"
+    gdf = gpd.read_file(dd if dd.exists() else paths["outlines"])
+    ids = [int(b) for b, g in zip(gdf["building_id"], gdf.geometry)
+           if g is not None and not g.is_empty and g.area >= MIN_AREA_M2]
+    # the leans are measured across the cores (0.5 s a roof on one): the
+    # rules that follow need every roof's neighbours, so they run after
+    from concurrent.futures import ProcessPoolExecutor
+    from src.point_roof import POINT_FACES_DIR
+    tiles_dir = paths["dir"] / "display_tiles"
+    have = [b for b in ids if (POINT_FACES_DIR / f"{b}.json").exists()]
+    jobs = jobs or max(1, (os.cpu_count() or 2) - 2)
+    with ProcessPoolExecutor(jobs, initializer=_lean_init, initargs=(tiles_dir,)) as ex:
+        lean_of = dict(ex.map(_lean_one, have, chunksize=8))
+    out = {}
+    n = _point_leans(out, ids, _Tiles(tiles_dir), lead_any=True, lean_of=lean_of)
+    write_json_atomic(f, out)
+    print(f"[{region}] read shifts: {n} of {len(ids)} roofs measured by the lean of their own lines", flush=True)
+    return out
 
 
 def _lean_pass(region, paths, out, reference=None):
@@ -674,11 +772,14 @@ def main():
     preflight("register_imagery", region)
     # A failure here only means the drawing stays where the LiDAR is; it
     # must never stop a build.
+    from src.region_build import stage_warning
     try:
         register(region)
+        stage_warning(region, "register_imagery")
     except Exception as exc:
         print(f"[{region}] WARNING: image registration failed ({exc!r}) -- drawing unshifted")
         write_json_atomic(area_paths(region)["dir"] / "image_shift.json", {})
+        stage_warning(region, "register_imagery", f"failed ({exc!r}): every roof is drawn at the LiDAR position")
     return 0
 
 
