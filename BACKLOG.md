@@ -1,5 +1,31 @@
 # Backlog
 
+Outline rules tried on saved reader maps: none ships; the reader's maps are
+the limit (21 Dec). `tools/experiments/outline_lab.py` rebuilds the edges the
+reader chooses from out of maps saved by a scorecard run
+(`SOLAR_LINE_READER_DUMP`) and scores each against the drawn outline, on the
+Mac, in a minute. Outline right, 100 tuning / 40 unseen roofs: the surveyed
+outline with the photo shift 33 / 16, the reader's own roof area 31 / 6, the
+surveyed outline slid onto the edge map 43 / 12, the live choice between the
+last two 46 / 14; the best of the three for each roof would be 61 / 21.
+Tried: (1) the slid outline less its bodies the roof map scores low, plus
+bodies of the reader's area it scores high: 33 of 100, worse. Of 109 bodies
+the slid outline has and the reader's area lacks, 65 are drawn roof and 30
+are not, and the roof map's mean over them is 0.32 against 0.16 at the
+median; of 56 the reader's area has and the outline lacks, 13 are roof and
+37 are not, at 0.77 against 0.70. The roof map does not tell a deck from a
+lean-to. (2) The roof map with LiDAR height above ground: the only clean
+cell is roof map under 0.15 and under 1 m, 5 bodies in 100 roofs. Fourteen
+bodies that are not drawn roof stand over 2 m with a low roof map (covered
+decks, canopies: not judged by render). (3) Keeping the surveyed outline as
+it lies unless sliding gains edge strength: 50 of 100 at the best setting,
+14 of 40 unseen, no gain unseen. Sliding makes 7 of 40 unseen outlines wrong
+that were right as they lay, and 3 right that were wrong. Open: the 15 tuning
+and 7 unseen roofs where one of the three edges is right and the live choice
+is not; no measure taken from the present maps picks them. The scorecard's
+reader groups now run four at a time: 40 minutes a run against 80, the same
+scores roof for roof (`dump_21dec` against `merged_21dec`).
+
 The live method scored by stage, and the 20 Dec figures corrected (21 Dec).
 The live map was read and built by `tools/reader_build.sh` on branch
 `claude/loving-tesla-d3qouz` with twelve switches; that branch is 146 commits
