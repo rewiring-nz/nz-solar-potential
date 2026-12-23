@@ -712,10 +712,11 @@ def tidy_small(comp, plane_of, inside, minpx):
     return comp, plane_of
 
 
-def fit_roof(R, move=None, seed=0, detail=False, refine=True, regions=True):
-    """Faces (drawn frame). `move`: the LiDAR's move onto the photo; found from the outline and the lines when None."""
+def fit_roof(R, move=None, seed=0, detail=False, refine=True, regions=True, move_only=False):
+    """Faces (drawn frame). `move`: the LiDAR's move onto the photo; found from the outline and the lines when None.
+    `move_only`: the move alone (zeros where there is too little to find one), no faces."""
     rng = np.random.default_rng(seed)
-    fail = lambda note, mv=np.zeros(2): ([R["od"]], dict(move=mv, planes=[], note=note)) if detail else [R["od"]]
+    fail = lambda note, mv=np.zeros(2): np.array(mv, float) if move_only else (([R["od"]], dict(move=mv, planes=[], note=note)) if detail else [R["od"]])
     near = shapely.contains_xy(R["od"].buffer(3.0), R["pts"][:, 0], R["pts"][:, 1]) & (R["cls"] != 2)
     Pall = R["pts"][near].copy()
     if len(Pall) < 60:
@@ -755,6 +756,8 @@ def fit_roof(R, move=None, seed=0, detail=False, refine=True, regions=True):
             if np.hypot(*extra) < 0.075:
                 break
             move = move + extra
+    if move_only:
+        return move
     if STRONG > 0:
         comp, plane_of = strong_split(R, FR, G, comp, plane_of)
     if ISLAND_M2 > 0:

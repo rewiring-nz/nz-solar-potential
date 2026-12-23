@@ -291,6 +291,19 @@ def _load(fp):
     return out
 
 
+def moved_back(built, mv):
+    """A blind roof with its reading's LiDAR move taken off (`mv`, metres; None or zeros: as it is).
+
+    A reading stored with the LiDAR's move onto the photo (src/lidar_move.py) is built that far from where
+    the same faces stood without it, and the drawn build has no such move: the two are compared where the
+    photo shows them. The move comes off every blind face of the roof, which is wrong by the move for a
+    roof the build did not take from its reading."""
+    if not mv or not (mv[0] or mv[1]):
+        return built
+    from shapely.affinity import translate
+    return dict(built, facet=[(translate(g, mv[0], mv[1]), s) for g, s in built["facet"]])
+
+
 def score(a):
     out = OUT / a.label
     rows = {}
@@ -304,7 +317,12 @@ def score(a):
         blind, drawn = score.cache[key]
         if str(r["id"]) not in blind["_ids"] or str(r["id"]) not in drawn["_ids"]:
             continue            # not built under this label
-        row = score_roof(drawn[str(r["id"])], blind[str(r["id"])])
+        try:
+            mv = json.loads((out / "readings" / f"{r['id']}.json").read_text()).get("lidar_move")
+        except (OSError, ValueError):
+            mv = None
+        built = moved_back(blind[str(r["id"])], mv)
+        row = score_roof(drawn[str(r["id"])], built)
         if row is None:
             continue            # the drawn build made no faces: no reference
         row.update(set=r["set"], region=r["region"], cls=r.get("cls"),

@@ -527,7 +527,14 @@ figure for the same thing. Code enforces this:
   move from the outline and the reader's line map (0.15 m off the true
   move at the median) and tries roof faces from planes and lines together
   on saved maps and returns, on the Mac; it is an experiment, not a build
-  step.
+  step. `SOLAR_LIDAR_MOVE=1` (off) stores each reading with that move
+  (`src/lidar_move.py`, found after the read in `tools/line_reader_faces.py`):
+  the reader's lines do not change with it, the returns under its faces lie
+  on their planes more often (better on 16 of 33 unseen roofs, worse on 5),
+  and the scorecard shows no stage gained. The scorecard takes a reading's
+  move off before comparing (`moved_back`), and its pitch and panel
+  references come from a drawn build laid without the move, so it cannot
+  say whether a changed tilt is nearer the roof.
 - **An agent's reading of a render is not a measurement.** "Better" and
   "worse" come from the markup (scored blind) or from the owner's verdict
   in a blind side-by-side (both versions shuffled left/right, no counts or

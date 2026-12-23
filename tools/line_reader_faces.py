@@ -19,6 +19,8 @@ SOLAR_READ_LEAN=1 lays each roof's returns on the photo by the lean of its own
 point faces (register_imagery.read_shifts) instead of its drawing shift.
 SOLAR_PRISM_ROOF=1 reads a prism roof from the section of its returns instead,
 where that explains them better (src/prism_roof.py).
+SOLAR_LIDAR_MOVE=1 stores each reading with the slide that lays its returns on
+the photo, found from the read edge and the reader's lines (src/lidar_move.py).
 """
 import argparse
 import json
@@ -47,6 +49,7 @@ SURVEY_EDGE = os.environ.get("SOLAR_LINE_READER_SURVEY_EDGE", "0") == "1"
 # the roof is then read both ways, twice the reading time).
 READ_LEAN = os.environ.get("SOLAR_READ_LEAN", "0") == "1"
 _W = {}
+_MAPS = {}
 
 
 def _init(region):
@@ -140,6 +143,8 @@ def _read(geom, P, sx, sy):
         # the typed reader, read twice (src/line_reader.py)
         from src import line_reader as lr
         faces, lines = lr.roof_faces(translate(geom, sx, sy), _W["tiles"], pts)
+        # this reading's maps and their frame, for the move found after it (src/lidar_move.py)
+        _MAPS[(sx, sy)] = lr.LAST[0] if lr.LAST else None
         faces = [f for f in faces if f.is_valid and f.geom_type == "Polygon" and f.area >= 1.0]
     else:
         faces = [f for f in fr.straight_faces(translate(geom, sx, sy), _W["img"], pts, (0.0, 0.0))
@@ -182,6 +187,7 @@ def _one(job):
         if on_roof < MIN_RETURNS_PER_M2 * geom.area:
             return bid, -2
         sx, sy = (lean or [dx, dy])[:2]
+        _MAPS.clear()
         faces, lines, note, edge = _read(geom, P, sx, sy)
         used = "lean" if lean else "drawing"
         if lean and (sx, sy) != (dx, dy):
@@ -194,10 +200,25 @@ def _one(job):
                 used = "drawing, lean set aside"
         if not faces:
             return bid, 0
+        move = None
+        from src import lidar_move
+        if lidar_move.USE and GRAPH and not (note or {}).get("prism"):
+            # the returns laid on the photo by the read edge and the reader's
+            # lines (src/lidar_move.py): the faces stay where they were read,
+            # and the slide they are stored with takes the move
+            if _MAPS.get((sx, sy)):
+                m, b, mpp = _MAPS[(sx, sy)]
+                G = _W["pc"].ground_points_in_bbox(x0 - 6, y0 - 6, x1 + 6, y1 + 6)
+                at = np.array([sx, sy, 0.0])
+                move = lidar_move.found(edge, P + at, (G + at) if len(G) else G, m, b, mpp)
+            if move:
+                sx, sy = sx + move[0], sy + move[1]
         ring = lambda q: [[round(x - sx, 2), round(y - sy, 2)] for x, y in q.exterior.coords]
         doc = {"source": "student", "reader": "lines", "score": 1.0, "shift": [-sx, -sy], "outline": ring(edge),
                "faces": [ring(f) for f in faces], "obstructions": [],
                **({"read_with": used} if READ_LEAN else {}),
+               # the part of the slide found after the read (metres); tools/stage_scorecard.py takes it off
+               **({"lidar_move": [round(move[0], 3), round(move[1], 3)]} if move else {}),
                **({"prism": note} if note else {}),
                # the reader's lines, for a markup draft (build_label_bundle --seed-lines)
                "lines": [{"a": [round(a[0] - sx, 2), round(a[1] - sy, 2)], "b": [round(q[0] - sx, 2), round(q[1] - sy, 2)], "kind": k}

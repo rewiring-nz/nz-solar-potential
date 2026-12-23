@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT))
 
 from shapely.geometry import box  # noqa: E402
 
-from tools.stage_scorecard import score_roof  # noqa: E402
+from tools.stage_scorecard import moved_back, score_roof  # noqa: E402
 
 
 def gable(ridge_x=5.0, w=10.0, d=8.0, panels=20, x0=0.0):
@@ -32,6 +32,13 @@ class Stages(unittest.TestCase):
         self.assertIsNone(r["lost_at"])
         self.assertEqual(r["ridge_err_m"], 0.0)
         self.assertEqual(r["panel_err"], 0)
+
+    def test_a_reading_built_with_its_lidar_move_is_compared_with_the_move_off(self):
+        from shapely.affinity import translate
+        built = dict(DRAWN, facet=[(translate(g, -0.9, 0.6), s) for g, s in DRAWN["facet"]])
+        self.assertIsNotNone(score_roof(DRAWN, built)["lost_at"])           # compared as built: off the drawing
+        self.assertIsNone(score_roof(DRAWN, moved_back(built, [0.9, -0.6]))["lost_at"])
+        self.assertIs(moved_back(built, None), built)
 
     def test_outline_a_metre_wide_is_lost_at_outline(self):
         r = score_roof(DRAWN, gable(ridge_x=5.0, w=11.5))
