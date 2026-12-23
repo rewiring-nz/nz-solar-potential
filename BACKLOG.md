@@ -38,6 +38,19 @@ maps and returns, with the drawn outline given
    shows them. The drawn build still lays its returns without the move, so
    its panel counts are not a reference for a tilt that changed.
 
+The LiDAR returns do not pick the roof edge either (23 Dec, tuning roofs
+only; `tools/experiments/outline_by_returns.py`). Each of the three edges
+the reader can choose from was scored after the LiDAR's best move onto it:
+the share of roof-high planar returns inside it, less the share in the
+1.5 m band outside, less a price on its area with no return. Taking the
+top score: outline right on 38 to 41 of 100 across the prices tried,
+against 46 for the live choice and 61 for the best of the three; overlap
+better on 23 roofs and worse on 36. Overriding the live choice only where
+the top score leads by a margin: 47 at the best margin (4 gained, 3 lost),
+46 at every wider one. With the maps (21 Dec) and the returns both ruled
+out as the chooser, the outline needs a reader that sees the edge better,
+not a better rule over what this one gives.
+
 The LiDAR sits 0.66 m off the drawings and can be put on them; planes and
 lines fitted together are level with the reader, not ahead (22 Dec).
 `tools/experiments/plane_lab/` works on the Mac from saved reader maps and
