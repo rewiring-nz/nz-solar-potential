@@ -38,6 +38,32 @@ maps and returns, with the drawn outline given
    shows them. The drawn build still lays its returns without the move, so
    its panel counts are not a reference for a tilt that changed.
 
+6. Scored on the VM with the switch on, all 140 marked roofs
+   (`move_23dec` against `merged_21dec`; with the drawn outline given,
+   `move_given_23dec` against `live_given_21dec`). 127 of 140 readings
+   took a move. No stage gains: right at every stage 5 to 4 of 100 and 0
+   to 0 of 40 unseen (outline given: 14 to 9, and 1 to 2). Unseen roofs,
+   blind: outline, lines and faces unchanged roof for roof; face overlap
+   better on 10 and worse on 7, ridge error better on 11 and worse on 9
+   (sign test p 0.6, 0.8). Tuning roofs: face overlap better on 29 and
+   worse on 18 (p 0.14), ridge error 29 and 20 (p 0.25). Pitch error is
+   worse on 59 of 100 and 15 of 40 unseen (p under 0.02), and panels are
+   lost on more roofs than gained (14 and 12; unseen 5 and 3). The switch
+   stays off.
+7. Two things that run cannot say. (a) Pitch and panels are measured
+   against the drawn build, which fits each drawn face's tilt to returns
+   laid without the move: a tilt that changed counts as an error whichever
+   is nearer the roof. The returns under the same faces lie on their
+   planes more often with the move (the table above), and no measure here
+   says which tilt is right. (b) With the outline given, the outline's
+   overlap is worse on 14 of 40 unseen roofs and better on 1 (p 0.001):
+   the hand outline is laid by the markup's own shift while the reading's
+   faces move, so the build cuts moved faces with an outline that did not
+   move. To judge the move, markup has to be laid on the returns by the
+   same move as the reading (drawn build and blind build alike), and the
+   two builds compared again. Not started: the outline loses more roofs
+   than tilt does.
+
 The LiDAR returns do not pick the roof edge either (23 Dec, tuning roofs
 only; `tools/experiments/outline_by_returns.py`). Each of the three edges
 the reader can choose from was scored after the LiDAR's best move onto it:
@@ -96,10 +122,9 @@ roofs for lines, 89 for faces). Roofs over 1,500 m2 are left out (2 of the
    Choosing between the two per roof by pitch and by how well planes
    explain the returns reaches 35 against 36: no gain. Nothing ships.
 
-Next: carry the move into the build, where the reader's faces and the
-point roof's planes are combined (the reader has the maps), and score it
-with the scorecard on the VM. Then the two places the planes lose: flat
-roofs and roofs over 29 degrees.
+Next (23 Dec): the move is in the build behind a switch and scored, above;
+it gains no stage. The two places the planes lose are flat roofs and roofs
+over 29 degrees.
 
 Outline rules tried on saved reader maps: none ships; the reader's maps are
 the limit (21 Dec). `tools/experiments/outline_lab.py` rebuilds the edges the
