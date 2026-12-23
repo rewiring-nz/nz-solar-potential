@@ -156,6 +156,7 @@ def read_twice(img, mpp):
     return maps(moved(img, dx, dy) if (dx or dy) else img), (dx, dy)
 
 
+LAST = []
 EDGE = os.environ.get("SOLAR_LINE_READER_EDGE", "reader")
 EDGE_MIN_IOU = 0.6
 EDGE_FIT = int(os.environ.get("SOLAR_LINE_EDGE_FIT", "0"))
@@ -260,6 +261,8 @@ def roof_faces(geom, tiles, pts):
     if EDGE != "reader":
         faces = fill_edge(faces, edge_px, step=0.1 / mpp)
     to_m = [mpp, 0, 0, -mpp, b[0], b[3]]
+    # the maps of this reading and their frame, for the move of the LiDAR onto the photo (src/lidar_move.py)
+    LAST[:] = [(p, b, mpp)]
     return [affine_transform(f, to_m) for f in faces], face_lines(faces, p, to_m)
 
 

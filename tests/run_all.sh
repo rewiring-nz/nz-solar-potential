@@ -172,6 +172,7 @@ run "wide DEM holds terrain"       $PY tests/test_dem_wide_terrain.py
 run "stage warnings are kept"      $PY tests/test_stage_warning.py
 run "roof fit against the survey"  $PY tests/test_roof_fit.py
 run "a prism roof read from its section"  $PY tests/test_prism_roof.py
+run "the LiDAR moved onto the photo after a read"  $PY tests/test_lidar_move.py
 run "the public rate-a-roof page"  $PY tests/test_rate_game.py
 run "diagram vs code"       $PY tools/check_diagram.py
 run "methodology vs code"   $PY tests/test_methodology.py
