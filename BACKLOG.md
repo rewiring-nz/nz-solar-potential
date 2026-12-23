@@ -1,5 +1,43 @@
 # Backlog
 
+The LiDAR's move onto the photo, in the build behind `SOLAR_LIDAR_MOVE`
+(off) (23 Dec). What the move changes was measured first on the Mac's saved
+maps and returns, with the drawn outline given
+(`tools/experiments/plane_lab/reader_moved.py`, `face_planes.py`):
+
+| measure | tuning roofs (98) | unseen roofs (33) |
+| --- | --- | --- |
+| reader's lines right, heights as laid / moved | 36 / 38 | 5 / 7 |
+| reader's faces right | 28 / 26 | 4 / 6 |
+| worst of line length found and real: roofs better / worse | 6 / 4 (p 0.75) | 4 / 2 (p 0.69) |
+| returns within 0.1 m of their face's plane, mean of roofs | 0.633 / 0.703 | 0.619 / 0.664 |
+| the same: roofs better / worse | 50 / 9 (p 5e-8) | 16 / 5 (p 0.03) |
+| faces whose tilt changes by over 2 degrees / over 5 | 31% / 17% | 36% / 21% |
+
+1. The reader's own lines and faces do not change when the heights its
+   plane check uses (`line_graph.PLANES`) are moved: the check joins or
+   keeps apart whole regions, and half a metre moves few of them.
+2. The planes under the reader's faces do: the move belongs in the slide a
+   reading is stored with, which every later step that sets returns against
+   the read faces uses (a face's tilt, obstructions, which faces stand).
+3. `src/lidar_move.py` finds the move after a read from the read edge, the
+   returns and the reader's maps, with the plane lab's finder as measured
+   (about a second a roof; roofs over 1,500 m2 left as they are), and
+   `tools/line_reader_faces.py` stores the reading with it. On building and
+   ground returns alone, as the reader has them, it is 0.15 m off the true
+   move at the median on the 25 tuning roofs (72% within 0.25 m), the same
+   as the lab on all returns.
+4. Creases taken straight from pairs of candidate planes, with no
+   labelling, are not enough for the second step: 0.25 m off at the median
+   (0.30 m with a test that each plane lies on its own side), against
+   0.15 m; the outline step alone gives 0.30 m.
+5. The scorecard compared a blind and a drawn roof in the build's frame. A
+   reading stored with the move is built that far from the drawn build of
+   the same roof, so the scorecard takes the move off before comparing
+   (`stage_scorecard.moved_back`): the two are compared where the photo
+   shows them. The drawn build still lays its returns without the move, so
+   its panel counts are not a reference for a tilt that changed.
+
 The LiDAR sits 0.66 m off the drawings and can be put on them; planes and
 lines fitted together are level with the reader, not ahead (22 Dec).
 `tools/experiments/plane_lab/` works on the Mac from saved reader maps and
