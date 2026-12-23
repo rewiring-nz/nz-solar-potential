@@ -31,7 +31,20 @@ def gable(off, seed=3, w=10.0, d=8.0):
     return box(0, 0, w, d), roof, ground, maps
 
 
+def needs_watershed(test):
+    """The finder cuts the roof at the reader's lines with scikit-image's watershed (src/line_graph.py), which
+    CI's lock file does not hold: skipped there, run by tests/run_all.sh on the Mac and the VM."""
+    def run(self):
+        try:
+            import skimage  # noqa: F401
+        except ImportError:
+            self.skipTest("scikit-image not installed")
+        test(self)
+    return run
+
+
 class LidarMoveTests(unittest.TestCase):
+    @needs_watershed
     def test_returns_laid_off_the_roof_are_moved_back(self):
         off = (-0.5, 0.35)
         mv = lm.found(*gable(off), B, MPP)
@@ -39,6 +52,7 @@ class LidarMoveTests(unittest.TestCase):
         self.assertLess(abs(mv[0] + off[0]), 0.2)
         self.assertLess(abs(mv[1] + off[1]), 0.15)        # the ridge line holds this direction
 
+    @needs_watershed
     def test_returns_already_in_place_are_left(self):
         mv = lm.found(*gable((0.0, 0.0)), B, MPP)
         self.assertTrue(mv is None or float(np.hypot(*mv)) < 0.15)
