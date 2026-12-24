@@ -151,6 +151,8 @@ if [ "${1:-}" = "--gpu" ]; then
   # gpu_max_hours must fit under hours_per_month, so the cap holds if it runs
   # to its limit. Its hours count toward the month's total like any VM's;
   # an L4 spot g2-standard-8 costs about the same an hour as the build VM.
+  # US zones: no Australian zone offers the g2 machine type (24 Dec), and
+  # the job copies under 2 GB from the Sydney bucket.
   # A job that must outlive a preemption writes its results to the bucket as
   # it goes: the disk goes with the machine.
   NAME=${2:?machine name}; STARTUP=${3:?startup script}
@@ -163,7 +165,7 @@ if [ "${1:-}" = "--gpu" ]; then
     || { echo "REFUSED: $MAXH h more would pass the month's cap of $CAP h. The owner raises it in $BUDGET."; exit 2; }
   [ "${CLONE_DRY_RUN:-0}" = "1" ] && { echo "dry run: would create $NAME for up to $MAXH h"; exit 0; }
   ERR=$(mktemp)
-  for zone in ${GPU_ZONES:-australia-southeast1-a australia-southeast1-c australia-southeast1-b}; do
+  for zone in ${GPU_ZONES:-us-west4-a us-west4-c us-central1-a us-central1-b us-central1-c us-west1-a us-west1-b us-east4-a us-east4-c}; do
     if gcloud compute instances create "$NAME" --project="$PROJECT" --zone "$zone" \
       --machine-type "${GPU_MACHINE:-g2-standard-8}" \
       --image-family "${GPU_IMAGE_FAMILY:-pytorch-2-9-cu129-ubuntu-2204-nvidia-580}" --image-project deeplearning-platform-release \
@@ -177,7 +179,7 @@ if [ "${1:-}" = "--gpu" ]; then
       echo "  $NAME is a ${GPU_MACHINE:-g2-standard-8} in $zone, deleted after $MAXH h"; rm -f "$ERR"; exit 0
     fi
     if grep -qiE "stockout|does not have enough resources|ZONE_RESOURCE_POOL_EXHAUSTED|not available in|does not exist in zone" "$ERR"; then
-      echo "  no spot GPU machine in $zone: trying the next"
+      echo "  no spot GPU machine in $zone: $(grep -m1 -iE "stockout|enough resources|EXHAUSTED|not available|does not exist" "$ERR" | cut -c1-220)"
       continue
     fi
     cat "$ERR"; rm -f "$ERR"; exit 1
