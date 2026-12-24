@@ -28,7 +28,7 @@
   "items": [
     {
       "id": "roof-outline",
-      "title": "Most impactful next: a roof reader that sees the roof edge better (the outline loses 56 of 100 roofs, and no rule over today's reading fixes it)",
+      "title": "Most impactful next: a different roof reader model (the outline loses 56 of 100 roofs; no rule over today's reading fixes it, and more drawn roofs stopped helping this reader)",
       "area": "Roof shape",
       "status": "underway",
       "effort": "L",
@@ -41,10 +41,11 @@
         "Done, not shipped: all roof planes fitted at once with the reader's lines in the same sum, ridges rebuilt where planes meet. Level with the live reader on 98 reference roofs (lines right 27 against 36, face overlap 0.79 against 0.78) and on 33 unseen roofs: no gain",
         "Found: the LiDAR sits 0.66 m off the drawings at the median, one move per roof, and the move can be found without the drawing to within 0.15 m. The build's existing plane step given that move is better on 17 of 33 unseen roofs and worse on 6",
         "Done, not shipped: the build can move the LiDAR onto the photo (a switch, off). Scored on all 140 marked roofs: roof lines unchanged, no roof gained at any stage (unseen roofs 0 of 40 before and after). The laser points do sit on the faces more often, so it may matter for panel tilt later", "Done, not shipped: choosing the outline by where the LiDAR's roof-high points fall. Right on 38 to 41 of 100 against 46 for the live choice",
-        "Next: a reader that sees the edge better (more corrected roofs, edge-specific training). The reader's own maps and the LiDAR are both ruled out as a way to choose the outline",
+        "Next: change the reader model, starting with a larger photo backbone trained on a rented or cloud GPU. More drawn roofs are not the lever: this reader stopped learning from them at about 66 (216 are drawn). The reader's own maps and the LiDAR are both ruled out as a way to choose the outline",
         "Then the roof lines, the next largest loss"
       ],
       "evidence": [
+        {"file": "BACKLOG.md", "quote": "this reader has stopped learning from more drawn roofs at about 66"},
         {
           "file": "BACKLOG.md",
           "quote": "The roof map does not tell a deck from a\nlean-to"
