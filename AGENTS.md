@@ -422,6 +422,14 @@ figure for the same thing. Code enforces this:
   `tools/remote_build.sh` starts through it, and a Claude Code PreToolUse
   hook (`.claude/hooks/block_vm_start.py` in the parent folder) blocks a bare
   `gcloud compute instances start|resume|create`.
+  `tools/vm_start.sh --gpu <name> <startup script>` makes the one GPU
+  machine allowed at a time (spot g2-standard-8, one L4), deleted
+  `gpu_max_hours` (default 12) after it starts and counted under the same
+  monthly cap; `tools/gpu_reader_job.sh` is its startup script for training
+  the roof-line reader on every fold, with results kept in
+  `gs://solar-potential-map-data/gpu-runs/<run>/`. The project's
+  GPUS_ALL_REGIONS quota was 0 on 24 Dec 2026: only the owner can request
+  more.
   (2) `tools/vm_idle_stop.sh`, the VMs' `startup-script` metadata, powers a VM
   off after 30 minutes with load under 1.0 and no project process running
   (build, fetch, copy). A running job needs no keep-awake; do not touch it

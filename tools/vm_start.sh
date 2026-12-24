@@ -139,6 +139,54 @@ if [ "${1:-}" = "--clone" ]; then
   echo "no candidate had capacity: $CANDIDATES"; rm -f "$ERR"
   exit 1
 fi
+if [ "${1:-}" = "--gpu" ]; then
+  # ONE GPU MACHINE FOR TRAINING THE ROOF READER, UNDER THE SAME CAP (owner's
+  # approval, 24 Dec).
+  #   tools/vm_start.sh --gpu <name> <startup script>   (GPU_METADATA="k=v,k=v" reaches the script as instance metadata)
+  # A spot g2-standard-8 (one L4, 24 GB) from Google's PyTorch image, deleted
+  # on preemption and gpu_max_hours after it starts whatever it is doing
+  # (data/vm_budget.json, default 12). The reader's larger photo encoder
+  # (ViT-L/14) does not fit the 19 GB Mac, and the build VM has no GPU.
+  # LIMITS: one such machine at a time; the month's hours so far plus
+  # gpu_max_hours must fit under hours_per_month, so the cap holds if it runs
+  # to its limit. Its hours count toward the month's total like any VM's;
+  # an L4 spot g2-standard-8 costs about the same an hour as the build VM.
+  # US zones: no Australian zone offers the g2 machine type (24 Dec), and
+  # the job copies under 2 GB from the Sydney bucket.
+  # A job that must outlive a preemption writes its results to the bucket as
+  # it goes: the disk goes with the machine.
+  NAME=${2:?machine name}; STARTUP=${3:?startup script}
+  MAXH=$(python3 -c "import json;print(json.load(open('$BUDGET')).get('gpu_max_hours',12))")
+  GPUS=$(gcloud compute instances list --project="$PROJECT" --filter="labels.role=solar-gpu" --format="value(name)") \
+    || { echo "could not count GPU machines: refusing to start blind"; exit 1; }
+  ALIVE=$(printf '%s' "$GPUS" | grep -c . || true)
+  [ "$ALIVE" -eq 0 ] || { echo "REFUSED: a GPU machine is alive ($GPUS); one at a time."; exit 2; }
+  python3 -c "import sys;sys.exit(0 if $HOURS + $MAXH <= $CAP else 1)" \
+    || { echo "REFUSED: $MAXH h more would pass the month's cap of $CAP h. The owner raises it in $BUDGET."; exit 2; }
+  [ "${CLONE_DRY_RUN:-0}" = "1" ] && { echo "dry run: would create $NAME for up to $MAXH h"; exit 0; }
+  ERR=$(mktemp)
+  for zone in ${GPU_ZONES:-us-west4-a us-west4-c us-central1-a us-central1-b us-central1-c us-west1-a us-west1-b us-east4-a us-east4-c}; do
+    if gcloud compute instances create "$NAME" --project="$PROJECT" --zone "$zone" \
+      --machine-type "${GPU_MACHINE:-g2-standard-8}" \
+      --image-family "${GPU_IMAGE_FAMILY:-pytorch-2-9-cu129-ubuntu-2204-nvidia-580}" --image-project deeplearning-platform-release \
+      --boot-disk-size 150GB --boot-disk-type pd-balanced \
+      --provisioning-model SPOT --instance-termination-action DELETE \
+      --maintenance-policy TERMINATE --max-run-duration "${MAXH}h" \
+      --scopes storage-rw --labels role=solar-gpu \
+      --metadata "install-nvidia-driver=True${GPU_METADATA:+,$GPU_METADATA}" \
+      --metadata-from-file "startup-script=$STARTUP" \
+      --quiet --format="value(name,status)" 2>"$ERR"; then
+      echo "  $NAME is a ${GPU_MACHINE:-g2-standard-8} in $zone, deleted after $MAXH h"; rm -f "$ERR"; exit 0
+    fi
+    if grep -qiE "stockout|does not have enough resources|ZONE_RESOURCE_POOL_EXHAUSTED|not available in|does not exist in zone" "$ERR"; then
+      echo "  no spot GPU machine in $zone: $(grep -m1 -iE "stockout|enough resources|EXHAUSTED|not available|does not exist" "$ERR" | cut -c1-220)"
+      continue
+    fi
+    cat "$ERR"; rm -f "$ERR"; exit 1
+  done
+  echo "no zone had capacity"; rm -f "$ERR"
+  exit 1
+fi
 if python3 -c "import sys;sys.exit(0 if $HOURS < $CAP else 1)"; then
   gcloud compute instances start "$VM" --zone "$ZONE" --project "$PROJECT"
   echo "Started. It powers itself off after 30 idle minutes (tools/vm_idle_stop.sh)."

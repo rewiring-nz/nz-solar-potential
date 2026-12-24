@@ -143,8 +143,9 @@ def conv(i, o):
                          nn.Conv2d(o, o, 3, padding=1), nn.GroupNorm(8, o), nn.GELU())
 
 
-# The photo encoder: DINOv2 ViT-S/14 (384 features a patch) or ViT-B/14 (768).
-ARCHS = {"vits14": 384, "vitb14": 768}
+# The photo encoder: DINOv2 ViT-S/14 (384 features a patch), ViT-B/14 (768) or
+# ViT-L/14 (1024; does not fit a 19 GB Mac at any useful batch: a GPU).
+ARCHS = {"vits14": 384, "vitb14": 768, "vitl14": 1024}
 ARCH = os.environ.get("SOLAR_LINES_ARCH", "vits14")
 
 
@@ -238,7 +239,7 @@ def main():
     ap.add_argument("--hand-share", type=float, default=1.0, help="with --folds: train on this share of the hand-drawn roofs outside the test fold")
     ap.add_argument("--repeat-val-kind", type=int, default=1, help="times each hand-drawn training roof is seen per epoch")
     a = ap.parse_args()
-    dev = "mps" if torch.backends.mps.is_available() else "cpu"
+    dev = "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
     tr = [f for k in a.train for f in sorted(glob.glob(f"{a.data}/{k}/*.npz"))]
     va = [f for k in a.val for f in sorted(glob.glob(f"{a.data}/{k}/*.npz"))]
     if a.folds:
