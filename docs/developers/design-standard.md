@@ -67,10 +67,10 @@ the roof card's choices, with fallbacks for a page without `ui.css`.
 | Map control | Standard type |
 | --- | --- |
 | Heat Map / Panel Layout (`.toggle-btn`, desktop and phone), Average / Sunny day (`.curve-seg`), the card's choices (`.sx-seg`) | Segmented |
-| Layer switches in Advanced (`.corner-btn.active`, `aria-pressed`), building types (`.btype-chip`), report reasons (`.flag-chip`) | Chips |
+| Layer switches in Advanced (`.corner-btn.active`, `aria-pressed`), the building filter (`.btype-chip`), report reasons (`.flag-chip`) | Chips |
 | Assumptions dialog (`.settings-tab`), chart lightbox (`.sx-bigtabs`) | Tabs |
 | Corner and Advanced buttons, search toggle, card actions (`.flag-btn`, `.sx-btn`, `.sx-explore`), edit-panels bar | Secondary button; the edit bar's current tool and Send are primary |
-| Collapse, "Totals for all buildings", "Building types", card close and share | Ghost |
+| Collapse, "Totals for all buildings", "Filter buildings", card close and share | Ghost |
 
 Left as they are, because their colour carries meaning rather than marking
 a choice: the green saving box and money pills, the heat-map, payback and
